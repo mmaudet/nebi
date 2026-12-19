@@ -1,5 +1,11 @@
 # nebi
 
+> [!NOTE]
+> **Maintained fork of [lukaville/nebi](https://github.com/lukaville/nebi)**, while an
+> [offer to co-maintain it](https://github.com/lukaville/nebi/issues/4) waits for an answer. It publishes nothing to
+> PyPI. Its reference robot is an LZ100 on firmware V26.11.19.01; upstream says it was tested on an LZ110 on firmware
+> V26.10.28. See [ADR 0001](docs/adr/0001-maintained-fork.md) and the [upstream log](docs/upstream.md).
+
 **Control your Beni robot from your computer: a web cockpit, a JSON command line for scripts and AI agents, a Python
 SDK, and a cute robot voice.** Everything talks to the robot directly over your local network. No cloud, no phone app.
 

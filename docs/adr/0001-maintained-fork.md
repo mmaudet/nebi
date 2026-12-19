@@ -14,7 +14,7 @@ waits for an answer, with the decisions below.
 - **Maintained**: nebi-lib, nebi-cockpit and nebi-cli.
 - **Frozen**: nebi-ai, nebi-voice and nebi-patch get security fixes only. Their READMEs say so.
 - **No PyPI**: the fork publishes nothing. The PyPI projects, and the trusted publishing that feeds them, are upstream's
-  (CONTRIBUTING.md, "Releasing"), and the offer asks for ownership of them.
+  (CONTRIBUTING.md, "Releasing"), and the offer asks for ownership of them, nebi-ai's apart.
 - **Protocol reference**: Mondo Robotics documents the robot's protocol in its public
   [Beni-SDK](https://github.com/Mondo-Robotics/Beni-SDK) repository, for example in its
   [protocol reference](https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md), under the

@@ -25,3 +25,7 @@ release.
 - `SECURITY.md`: vulnerabilities are reported through this repository's private vulnerability reporting, in place of the
   placeholder URL.
 - `.github/workflows/publish.yml`: both jobs run only in lukaville/nebi, since the fork publishes nothing.
+
+### Fixed
+
+- nebi-lib: `speech_beats` in `tts_system.py` calls `np.max()`, so that mypy passes with numpy 2.5 (#2).

@@ -12,7 +12,7 @@ Please **do not open a public issue** for security problems. Report them private
 
 Include the affected package and version, how to reproduce, and the impact you expect. Do not include real robot
 serial numbers, identity keys, media tokens, Wi-Fi credentials or packet captures from someone else's device. We aim
-to acknowledge reports within a week. Only the latest released version receives fixes.
+to acknowledge reports within a week. This fork publishes no release: fixes land on its `main` branch.
 
 ## Vulnerabilities in the robot itself
 

@@ -87,8 +87,9 @@ files. Edit the root files, then copy them: `for p in nebi-lib nebi-cockpit nebi
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every push to `main` and every pull request,
-on Linux with Python 3.11–3.14 and on macOS, and builds and smoke-tests the four wheels. To reproduce another
-Python version locally: `PYTHON=python3.11 NEBI_VENV=/tmp/venv311 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv311 scripts/check.sh`.
+on Linux with Python 3.11–3.14 and on macOS, builds and smoke-tests the four wheels, and runs `scripts/check-ui.sh` on
+Linux. To reproduce another Python version locally:
+`PYTHON=python3.11 NEBI_VENV=/tmp/venv311 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv311 scripts/check.sh`.
 
 ## Releasing
 

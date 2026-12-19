@@ -12,6 +12,7 @@ build/
 *.log
 .coverage
 htmlcov/
+test-results/
 .idea/
 .vscode/
 .env

@@ -7,6 +7,8 @@ The former `nebi` CLI (minus `serve`, which is now `nebi-cockpit serve`):
 `setup-wifi`, `pair-ble` and `sim` are also top-level (`nebi setup-wifi ...`); `status`, `discover` and `say` exist
 as agent commands with a different meaning (daemon status, quick discovery, agent speech), so their tool versions
 are reachable only as `nebi tools status|discover|say`. Output: JSON on stdout, progress on stderr.
+
+`pair-ble` and `setup-wifi` print `password_set` where the robot's hotspot (SoftAP) password would be; `--show-secrets` prints it.
 """
 
 from __future__ import annotations
@@ -39,6 +41,31 @@ def _err(msg: str) -> None:
 
 def _print_json(obj: Any) -> None:
     print(json.dumps(obj, indent=2))
+
+
+def _hide_passwords(value: Any) -> Any:
+    """`value` with the `password` of every credentials dict, at any depth, replaced by `password_set`."""
+    # The form of the cockpit's status. Imported here: it is heavy, and `nebi` imports this module on every call.
+    from nebi_cockpit.connection_manager import masked_credentials
+
+    if isinstance(value, dict):
+        if "password" in value:
+            value = masked_credentials(value)
+        return {k: _hide_passwords(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_hide_passwords(v) for v in value]
+    return value
+
+
+def _print_result(obj: dict[str, Any], args: argparse.Namespace) -> None:
+    """Print a result that may carry the robot's hotspot password: whole with `--show-secrets`, else `password_set` stands for it."""
+    _print_json(obj if args.show_secrets else _hide_passwords(obj))
+
+
+def _add_show_secrets(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--show-secrets", action="store_true", help="Print the robot's hotspot (SoftAP) password instead of just `password_set`"
+    )
 
 
 async def _run_sim(args: argparse.Namespace) -> None:
@@ -120,7 +147,7 @@ async def _run_pair_ble(args: argparse.Namespace) -> None:
                 "\n" + BUTTON_PROMPT.format("Hold Nebi's physical button for 3-5 seconds until it chimes!") + "\n"
             ),
         )
-        _print_json({"ok": True, "credentials": creds.to_dict(), "identity": DEFAULT_IDENTITY_STORE.summary_dict()})
+        _print_result({"ok": True, "credentials": creds.to_dict(), "identity": DEFAULT_IDENTITY_STORE.summary_dict()}, args)
     finally:
         await ble.close()
 
@@ -171,7 +198,7 @@ async def _run_setup_wifi(args: argparse.Namespace) -> None:
             ping = await client.system.ping()
         finally:
             await client.close()
-    _print_json({"ok": True, "provision": res, "lan_ping": ping})
+    _print_result({"ok": True, "provision": res, "lan_ping": ping}, args)
 
 
 def _cmd_say(args: argparse.Namespace) -> None:
@@ -216,6 +243,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_pair.add_argument("--country-code", default="US")
     p_pair.add_argument("--wait-button-sec", type=float, default=35.0)
     p_pair.add_argument("--require-md-ts", action="store_true", help="Require encrypted MD-TS handshake")
+    _add_show_secrets(p_pair)
     p_pair.set_defaults(func=_async(_run_pair_ble))
 
     p_say = sub.add_parser("say", help="Speak text (TTS) or play a WAV through Nebi's speaker via the cockpit intercom")
@@ -242,6 +270,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_wifi.add_argument("--timeout-sec", type=int, default=30)
     p_wifi.add_argument("--no-os-wifi-switch", action="store_true", help="Do not switch host OS Wi-Fi to SoftAP")
     p_wifi.add_argument("--no-lan-verify", action="store_true", help="Do not open LAN session after cutover")
+    _add_show_secrets(p_wifi)
     p_wifi.set_defaults(func=_async(_run_setup_wifi))
     return parser
 

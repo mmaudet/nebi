@@ -236,6 +236,14 @@ def test_read_audio_file(tmp_path: Path) -> None:
         tts.read_audio_file(tmp_path / "missing.wav")
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")  # PyAV 19.1 deprecates reading the rate on the stream
+def test_read_audio_file_keeps_the_file_rate(tmp_path: Path) -> None:
+    p = tmp_path / "s.wav"
+    speech_wav(p, rate=22050)
+    utt = tts.read_audio_file(p)
+    assert utt.sample_rate == 22050 and abs(utt.duration - 1.0) < 0.02
+
+
 def test_curate_falls_back_to_english() -> None:
     voices = [Voice("A", "en_US"), Voice("B", "fr_FR")]
     assert tts_system._curate(voices, "ja", "ja_JP") == ["default", "A"]

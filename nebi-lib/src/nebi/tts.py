@@ -318,7 +318,7 @@ def read_audio_file(path: str | os.PathLike[str], *, rate: int | None = None) ->
         if not container.streams.audio:
             raise TtsError(f"{str(path)!r} has no audio stream")
         stream = container.streams.audio[0]
-        out_rate = int(rate or stream.rate or 48000)
+        out_rate = int(rate or stream.codec_context.rate or 48000)
         resampler = av.AudioResampler(format="flt", layout="mono", rate=out_rate)
         chunks: list[Any] = []
         try:

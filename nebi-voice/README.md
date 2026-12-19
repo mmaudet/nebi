@@ -1,5 +1,7 @@
 # nebi-voice
 
+**Frozen in this fork:** this package gets security fixes only, see [ADR 0001](../docs/adr/0001-maintained-fork.md).
+
 > [!WARNING]
 > **Independent, unofficial project.** nebi is not affiliated with, endorsed by or supported by the manufacturer of
 > the Beni robot. "Beni" and the model names LZ110 / LZ100 are used only to identify the compatible hardware.

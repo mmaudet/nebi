@@ -574,7 +574,7 @@ class NebiBleClient:
         while True:
             rem = deadline - asyncio.get_running_loop().time()
             if rem <= 0:
-                raise asyncio.TimeoutError()
+                raise TimeoutError()
             frame = await asyncio.wait_for(self._rx_queue.get(), timeout=rem)
             if expected_cmd not in (BLE_CMD_MD_TS_CLIENT, BLE_CMD_MD_TS_SERVER) and frame.cmd_id in (
                 BLE_CMD_MD_TS_CLIENT,
@@ -629,7 +629,7 @@ class NebiBleClient:
         probe_timeout = 0.25 if self._using_mock else initial_probe_timeout
         try:
             rsp1 = await self._wait_for_raw_cmd(BLE_CMD_MD_TS_SERVER, timeout=probe_timeout, expected_flags=BLE_FLAG_REQUEST)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             if self.security_mode == "auto":
                 return False
             raise NebiBleError(
@@ -733,7 +733,7 @@ class NebiBleClient:
                 # The robot pushes an unsolicited msg_type=2 as soon as the button is held; we also re-send the
                 # identical msg_type=1 every 1.0 s as an idempotent fallback.
                 nxt = await self._wait_for_raw_cmd(BLE_CMD_MD_TS_SERVER, timeout=min(1.0, rem), expected_flags=BLE_FLAG_REQUEST)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if loop.time() < deadline:
                     await self._write_raw_frame(BLE_CMD_MD_TS_CLIENT, hello_bytes, flags=BLE_FLAG_REQUEST)
                 continue
@@ -772,7 +772,7 @@ class NebiBleClient:
                 while True:
                     rem5 = attempt_deadline - loop.time()
                     if rem5 <= 0:
-                        raise asyncio.TimeoutError()
+                        raise TimeoutError()
                     rsp5 = await self._wait_for_raw_cmd(BLE_CMD_MD_TS_SERVER, timeout=rem5, expected_flags=BLE_FLAG_REQUEST)
                     try:
                         cand5 = parse_hs_message(rsp5.payload)
@@ -789,7 +789,7 @@ class NebiBleClient:
                     if cand5.msg_type == MD_TS_HS_SESSION_CHALLENGE:
                         return cand5
                     # anything else (stale msg_type=2/3) is ignored without consuming a resend
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
         raise NebiBleError(
             "BLE_HANDSHAKE_TIMEOUT",
@@ -815,9 +815,9 @@ class NebiBleClient:
             rem7 = deadline7 - loop.time()
             try:
                 if rem7 <= 0:
-                    raise asyncio.TimeoutError()
+                    raise TimeoutError()
                 rsp7 = await self._wait_for_raw_cmd(BLE_CMD_MD_TS_SERVER, timeout=rem7)
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise NebiBleError(
                     "BLE_HANDSHAKE_TIMEOUT",
                     "Timed out waiting for BLE MD-TS SERVER_CONFIRM_ACK (msg_type=7).",
@@ -866,7 +866,7 @@ class NebiBleClient:
         try:
             rsp = await self._wait_for_cmd(BLE_CMD_SET_COUNTRY_ACK, timeout=timeout)
             return len(rsp.payload) >= 1 and rsp.payload[0] == 0x00
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return False
 
     async def query_wifi_credentials_once(self, timeout: float = 0.8) -> SoftApCredentials:
@@ -920,7 +920,7 @@ class NebiBleClient:
                 creds = await self.query_wifi_credentials_once(timeout=1.5 if self.md_ts_active else 0.8)
                 creds.country_code = country_code
                 return creds
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if attempt + 1 < query_attempts:
                     await asyncio.sleep(0.35)
 
@@ -943,7 +943,7 @@ class NebiBleClient:
                     creds = await self.query_wifi_credentials_once(timeout=min(0.6, poll_interval_sec))
                     creds.country_code = country_code
                     return creds
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     await asyncio.sleep(0.15)
 
         if self.rx_bytes_total == 0 and self._unsub_mock is None:

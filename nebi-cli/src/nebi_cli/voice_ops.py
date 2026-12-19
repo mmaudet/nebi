@@ -243,7 +243,7 @@ class VoiceCommands(CommandGroup):
                         break
                     try:
                         await asyncio.wait_for(proc.wait(), 0.05)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         pass
             finally:
                 await asyncio.to_thread(Path(wav).unlink, missing_ok=True)

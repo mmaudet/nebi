@@ -196,7 +196,7 @@ async def negotiate_client_session(
             )
         try:
             kind7, body7 = await asyncio.wait_for(rx_queue.get(), timeout=rem)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise NebiHandshakeError(
                 "ZENOH_SECURITY_TIMEOUT",
                 "Timed out waiting for Zenoh MD-TS SERVER_CONFIRM_ACK (msg_type=7).",

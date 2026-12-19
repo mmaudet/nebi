@@ -48,7 +48,7 @@ class EventLog:
             return
         try:
             await asyncio.wait_for(self._new.wait(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
 

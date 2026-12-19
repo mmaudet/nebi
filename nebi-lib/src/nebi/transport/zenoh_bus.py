@@ -406,7 +406,7 @@ class ZenohTopicBus:
             self.publish(norm_req, seq_num=seq, **data_fields)
             try:
                 return await asyncio.wait_for(waiter.future, timeout=timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 raise NebiRpcTimeoutError(
                     "RPC_TIMEOUT",
                     f"Zenoh RPC {norm_req} -> {norm_rsp} timed out after {timeout:.1f}s",

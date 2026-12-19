@@ -183,7 +183,7 @@ class AgentRuntime:
         except NebiError as err:
             ae = agent_error_from_nebi(err)
             env.update(ok=False, error=ae.to_dict(), exit_code=ae.exit_code)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             env.update(
                 ok=False,
                 error={"code": "TIMEOUT", "message": "Operation timed out.", "hint": "Check `nebi status` and retry."},

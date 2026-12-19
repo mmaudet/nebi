@@ -1,5 +1,7 @@
 # `nebi-ai` — DeepAgents Pet Robot Agent & Web UI
 
+**Frozen in this fork:** this package gets security fixes only, see [ADR 0001](../docs/adr/0001-maintained-fork.md).
+
 > [!WARNING]
 > **Unofficial project, not affiliated with the robot's manufacturer.** This software physically moves the robot;
 > supervise it and keep a clear space around it. Provided as is, without warranty ([Apache-2.0](LICENSE),

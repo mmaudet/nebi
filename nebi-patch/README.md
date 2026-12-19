@@ -1,5 +1,7 @@
 # `nebi-patch` — Hardened Beni (LZ110/LZ100) Firmware Patcher, Verifier & Uploader
 
+**Frozen in this fork:** this package gets security fixes only, see [ADR 0001](../docs/adr/0001-maintained-fork.md).
+
 > [!WARNING]
 > **Unofficial project, not affiliated with the robot's manufacturer.** Flashing modified firmware can brick the device
 > or void its warranty. Use it only with a robot you own. Provided as is, without warranty ([Apache-2.0](LICENSE),

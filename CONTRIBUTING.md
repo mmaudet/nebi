@@ -26,6 +26,36 @@ scripts/check.sh              # ruff + mypy + architecture/licence tests + every
 - Keep the joystick dead-man layers and the bit-59 latch invariants described in the package READMEs.
 - Test robot-facing changes on the simulator first. When you test on hardware, supervise the robot and give it room.
 
+## Testing the cockpit page
+
+`scripts/check.sh` needs no browser, so it does not open the web cockpit. The page is tested apart, in Chromium driven by
+[Playwright](https://playwright.dev/python/), against the simulator (`nebi-cockpit/tests_ui/`). Install the browser tooling
+once, in the same venv:
+
+```bash
+.venv/bin/pip install -e "nebi-cockpit[ui-test]"
+.venv/bin/python -m playwright install chromium     # on Linux add --with-deps, for Chromium's system libraries
+```
+
+Then run it:
+
+```bash
+scripts/check-ui.sh                  # headless
+scripts/check-ui.sh --headed         # with a visible browser window
+scripts/check-ui.sh -k fold          # whatever follows goes to pytest
+```
+
+`check-ui.sh` installs nothing: when Playwright or Chromium is missing, it prints the command to run.
+
+Each test starts its own `nebi-cockpit serve --sim --no-extensions` on a free port, with a temporary home folder, so it
+never reads or writes `~/.config/pynebi` or `~/.cache/pynebi`, and the page cannot look for a real robot. A test also
+fails when the page logs an error. When a test fails, its report says what the page showed, its console errors, its last
+requests to the API and the end of the server's log, and `nebi-cockpit/test-results/` keeps a screenshot and a trace of it
+(`.venv/bin/python -m playwright show-trace <file>-trace.zip`). The fixtures (`cockpit`, `page`, `page_log`) are described
+at the top of `nebi-cockpit/tests_ui/conftest.py`.
+
+CI runs the same script in its own job, "cockpit page (Chromium)", and uploads `test-results/` when it fails.
+
 ## Never commit
 
 - packet captures (`*.pcap*`, `captures/`), logs, robot or app dumps;

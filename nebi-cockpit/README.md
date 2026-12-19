@@ -106,4 +106,7 @@ hidden when those routes are absent.
 cd nebi/nebi-cockpit && "$PWD/../.venv/bin/python" -m pytest -q
 ```
 
+The page itself is tested apart, in Chromium against the simulator (`tests_ui/`, Playwright, optional extra `ui-test`):
+`nebi/scripts/check-ui.sh`, see *Testing the cockpit page* in the monorepo's CONTRIBUTING.
+
 Lint/types: see the monorepo's root README.

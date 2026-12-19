@@ -61,10 +61,13 @@ def encode_mp4(frames: list[Image.Image], fps: int) -> bytes:
     mp4_buf = io.BytesIO()
     container = av.open(mp4_buf, mode="w", format="mp4")
     stream = container.add_stream("libx264", rate=fps)
-    stream.width = frames[0].width
-    stream.height = frames[0].height
-    stream.pix_fmt = "yuv420p"
-    stream.options = {"preset": "ultrafast", "crf": "26"}
+    # Set on the codec context: PyAV 19.1 deprecates doing it on the stream. `codec_context` is the same object as 19.1's
+    # `cctx` and also exists in the oldest PyAV nebi-lib supports (13.0), which has no `cctx`.
+    ctx = stream.codec_context
+    ctx.width = frames[0].width
+    ctx.height = frames[0].height
+    ctx.pix_fmt = "yuv420p"
+    ctx.options = {"preset": "ultrafast", "crf": "26"}
     for idx, im in enumerate(frames):
         vf = av.VideoFrame.from_image(im)
         vf.pts = idx

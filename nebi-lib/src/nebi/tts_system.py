@@ -360,14 +360,15 @@ def speech_beats(audio: Any, rate: int, *, hop_s: float = 0.01, min_gap_s: float
     rms = np.sqrt(np.mean(audio[: n * hop].reshape(n, hop) ** 2, axis=1))
     k = max(1, round(0.05 / hop_s))
     env = np.convolve(rms, np.ones(k) / k, mode="same")
-    top = float(env.max())
+    # np.max(a), not a.max(): with numpy 2.5's stubs, mypy rejects the method call when it targets Python < 3.12 (call-overload)
+    top = float(np.max(env))
     if top <= 0:
         return []
     w = max(1, round(min_gap_s / hop_s / 2))
     beats: list[tuple[float, float]] = []
     for i in range(n):
         v = env[i]
-        if v < 0.3 * top or v < env[max(0, i - w) : i + w + 1].max():
+        if v < 0.3 * top or v < np.max(env[max(0, i - w) : i + w + 1]):
             continue
         t = i * hop_s
         if beats and t - beats[-1][0] < min_gap_s:

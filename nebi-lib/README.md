@@ -45,7 +45,8 @@ cd nebi
 .venv/bin/nebi setup-wifi --ssid "YourHomeWiFi" --password "YourWiFiPassword"
 ```
 
-Or just pair BLE and inspect Nebi's SoftAP credentials + X25519 public key without changing Wi-Fi:
+Or just pair BLE and see the name of Nebi's SoftAP and the X25519 public key, without changing Wi-Fi (`--show-secrets`
+prints the SoftAP password too):
 
 ```bash
 .venv/bin/nebi pair-ble

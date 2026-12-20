@@ -12,6 +12,7 @@ from nebi_cli.errors import AgentError
 from nebi_cli.extensions import extension_report
 from nebi_cli.motion import neutral
 from nebi_cli.registry import Args, CommandGroup, command
+from nebi_cli.safety_ops import robot_paused
 from nebi_cockpit.app import ConnectionSwitchBody
 
 if TYPE_CHECKING:
@@ -37,6 +38,13 @@ class SessionCommands(CommandGroup):
             "cockpit_url": f"http://127.0.0.1:{self.rt.port}/",
         }
 
+    def _refuse_while_paused(self) -> None:
+        """A new session starts with the stop's bit at 0, so ending this one may release the pause. A robot out of reach has
+        lost its session already."""
+        c = self.manager.client
+        if c is not None and c.connected and c.motion.may_be_paused:
+            raise robot_paused("end the link")
+
     @command("connect")
     async def connect(self, a: Args) -> dict[str, Any]:
         sim, host, flow = bool(a.get("sim")), a.get("host") or "", a.get("flow") or ""
@@ -56,6 +64,7 @@ class SessionCommands(CommandGroup):
         c = self.manager.client
         if c is not None and c.connected and self.target == target and not a.get("reconnect"):
             return {"target": target, "already_connected": True, **self._status_core()}
+        self._refuse_while_paused()
         self.motion.new_epoch()
         self.target = target
         await self.manager.switch_connection(body)
@@ -66,6 +75,7 @@ class SessionCommands(CommandGroup):
 
     @command("disconnect")
     async def disconnect(self, a: Args) -> dict[str, Any]:
+        self._refuse_while_paused()
         c = self.manager.client
         if c is not None and c.connected:
             self.motion.new_epoch()

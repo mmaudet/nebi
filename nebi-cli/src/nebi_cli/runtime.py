@@ -92,7 +92,7 @@ class AgentRuntime:
         self.activity = ActivityTracker()
         self.hooks = AgentHooks()
         self.services: dict[str, Any] = {}
-        self.safety = SafetyGate(self.hooks)
+        self.safety = SafetyGate(self.hooks, lambda: self.manager.client)
         self.speech = SpeechService(self.activity)
         self.expression = Expression(self)
         self.idle = IdleLoop(self)

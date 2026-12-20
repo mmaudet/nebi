@@ -121,6 +121,9 @@ class IdleLoop:
     def blocked(self) -> str | None:
         """Why idle must stay still right now (None = free to act)."""
         rt = self._rt
+        client = rt.manager.client
+        if client is not None and client.motion.may_be_paused:
+            return "the emergency stop is on"
         if rt.motion.lock.locked():
             return "a motion is running"
         if rt.activity.active:

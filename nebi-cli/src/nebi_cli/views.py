@@ -31,6 +31,7 @@ def compact_state(manager: NebiServerManager, client: AsyncNebiClient | None) ->
         "mission": t.mission_name,
         "mode": t.sub_mode_name,
         "locomotion_locked": t.is_locked,
+        "is_paused": t.is_paused,
         "speed_mps": t.velocity_mps,
         "height_cm": t.height_cm,
         "obstacle_cm": t.obstacle_cm,

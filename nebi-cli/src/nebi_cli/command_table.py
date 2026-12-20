@@ -26,9 +26,9 @@ IGNORE_CARRIED = Arg(
 )
 RAW_TOPIC_NOTE = (
     "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, activation and deactivation, "
-    "joystick calibration, positioning mode control, changes of Wi-Fi network, MQTT endpoint, end-to-end provisioning, and "
-    "/cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, sending nothing, unless you pass --force. "
-    "`nebi topics` marks them with `needs_force: true`."
+    "joystick calibration, positioning mode control, changes of Wi-Fi network, MQTT endpoint, end-to-end provisioning, the "
+    "joystick word, which can release an emergency stop, and /cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, "
+    "sending nothing, unless you pass --force. `nebi topics` marks them with `needs_force: true`."
 )
 
 CORE_COMMANDS: tuple[Cmd, ...] = (
@@ -202,7 +202,8 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "estop",
         "move",
-        "EMERGENCY STOP (hardware e-stop toggle). Use only if `stop` is not enough; robot may drop.",
+        "EMERGENCY STOP: pause the robot. Sent again, it changes nothing: only a person can release it, with Resume in the "
+        "cockpit. Use it only if `stop` is not enough.",
         (),
         ("nebi estop",),
     ),

@@ -193,11 +193,13 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "stop",
         "move",
-        "Immediately zero all motion, cancel any running drive/turn/motion, silence speech and pause `idle` "
-        "pet life, keep balancing. Always safe.",
+        "Immediately zero all motion, cancel any running drive/turn/motion, release a target and end its follow, silence "
+        "speech and pause `idle` pet life, keep balancing. Always safe.",
         (),
         ("nebi stop",),
-        notes="Result has idle_stopped=true when idle life was running; resume it with `nebi idle start`.",
+        notes="Result has idle_stopped=true when idle life was running (resume it with `nebi idle start`), and "
+        "releasing_target=true when a target or a follow was on: the reply does not wait for the robot, and `nebi state` shows "
+        "the release a moment later. Docking, companion and ego go on: `nebi mode manual` ends them.",
     ),
     Cmd(
         "estop",

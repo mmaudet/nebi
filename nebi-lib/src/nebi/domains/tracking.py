@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 _CTRL_CMD = ("/cmd/tracking/ctrl_cmd", "/cmd/tracking/ctrl_cmd_ack")
 _CTRL_ACK_FIELDS = ("result", "selected_id", "start_tracking")
 _TARGET_DATA = "/data/tracking/target_data"
+_STATUS = "/status/tracking/status"
 
 # `request_mode` of `/cmd/tracking/ctrl_cmd`: the reference documents 0 (by position) and 1 (assisted Spotlight, by tracking id).
 _SELECT_BY_POSITION = 0
@@ -41,6 +42,8 @@ _SELECT_POINT = 2
 # is not what it sees now. What it sends while nobody is in view (an empty list, or nothing) is not recorded: either way the
 # answer is TARGET_NOT_IN_VIEW, and the message of a list that went quiet says how old the last detections are.
 TARGET_LIST_MAX_AGE_S = 2.0
+# How long a real LZ100 may take to start tracking after a selection (same issue).
+TRACKING_START_S = 0.5
 
 
 class TrackingController(DomainController):
@@ -48,12 +51,28 @@ class TrackingController(DomainController):
 
     def __init__(self, bus: ZenohTopicBus, get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None) -> None:
         super().__init__(bus)
-        self._get_telemetry = get_telemetry
+        self._get_telemetry = get_telemetry or RobotTelemetrySnapshot
+        self._asked_at = 0.0  # when the last selection or release was sent, then when the robot answered it
+        self._selected = False  # it was a selection, and the robot did not refuse it
+
+    @property
+    def is_tracking(self) -> bool:
+        """The robot says that it tracks a target, and has said so since the last selection or release. A real LZ100 sends its
+        tracking status once per second (https://github.com/mmaudet/nebi/issues/10): an older one shows what was before."""
+        t = self._get_telemetry()
+        return t.tracking_active and t.topic_ts.get(_STATUS, 0.0) >= self._asked_at
+
+    @property
+    def has_target(self) -> bool:
+        """The robot tracks a target, or may be about to: a selection was sent, and its effect cannot be seen yet."""
+        reported_at = self._get_telemetry().topic_ts.get(_STATUS, 0.0)
+        return self.is_tracking or (self._selected and reported_at < self._asked_at + TRACKING_START_S)
 
     async def _ctrl_cmd(
         self, *, selected_id: int, start_tracking: int, x: float, y: float, request_mode: int, timeout: float
     ) -> dict[str, Any]:
-        return await self._request_ints(
+        self._asked_at, self._selected = time.monotonic(), start_tracking == 1
+        ack = await self._request_ints(
             *_CTRL_CMD,
             _CTRL_ACK_FIELDS,
             timeout=timeout,
@@ -63,18 +82,20 @@ class TrackingController(DomainController):
             selected_pos_y=y,
             request_mode=request_mode,
         )
+        self._asked_at = time.monotonic()
+        return ack
 
     def _detections(self) -> tuple[list[DetectedTarget], float | None]:
         """The last list of detected targets and its age in seconds (None: no list was ever received)."""
-        tel = self._get_telemetry() if self._get_telemetry is not None else None
-        if tel is None or _TARGET_DATA not in tel.topic_ts:
+        tel = self._get_telemetry()
+        if _TARGET_DATA not in tel.topic_ts:
             return [], None
         return list(tel.targets), time.monotonic() - tel.topic_ts[_TARGET_DATA]
 
-    @staticmethod
-    def _selection_accepted(ack: dict[str, Any], what: str) -> dict[str, Any]:
+    def _selection_accepted(self, ack: dict[str, Any], what: str) -> dict[str, Any]:
         """Raise `SELECTION_REFUSED` unless the acknowledgement of a selection has `result` 0."""
         if ack.get("result", 0) != 0:
+            self._selected = False
             raise NebiError(
                 "SELECTION_REFUSED",
                 f"The robot refused to select {what} (result {ack['result']}; the reference gives 1 as an invalid id and "
@@ -152,8 +173,8 @@ class TrackingController(DomainController):
 
         The acknowledgement is not checked: nobody tried what the robot answers when it has nothing to cancel.
         """
-        tel = self._get_telemetry() if self._get_telemetry is not None else None
-        tracked = tel.locked_target_id if tel is not None and tel.locked_target_id != NO_TARGET_ID else 0
+        locked = self._get_telemetry().locked_target_id
+        tracked = locked if locked != NO_TARGET_ID else 0
         return await self._ctrl_cmd(
             selected_id=tracked, start_tracking=0, x=0.0, y=0.0, request_mode=_SELECT_BY_POSITION, timeout=timeout
         )

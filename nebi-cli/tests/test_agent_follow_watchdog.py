@@ -209,6 +209,22 @@ def test_a_follow_that_is_ended_while_the_robot_enters_spotlight_puts_it_back_in
         assert in_manual_without_target(sim)
 
 
+def test_a_stop_that_does_not_reach_the_robot_is_asked_again_whoever_is_watching(daemon, monkeypatch) -> None:
+    """The reply of `nebi stop` does not wait for the robot, and an open page would keep the follow alive."""
+    call, http, sim = daemon
+    with http.websocket_connect("/ws/control") as page:
+        assert call("follow", style="spotlight", detach=True)["ok"]
+        with monkeypatch.context() as patch:
+            for topic in ("/cmd/mission/request", "/cmd/tracking/ctrl_cmd"):
+                patch.setitem(topics.TOPIC_HANDLERS, topic, (lambda *_: None, True))
+            assert call("stop")["result"]["releasing_target"] is True
+        deadline = time.monotonic() + 8 * TIMEOUT_S
+        while not in_manual_without_target(sim) and time.monotonic() < deadline:
+            page.receive_text()
+            page.send_text('{"type": "heartbeat"}')
+        assert in_manual_without_target(sim)
+
+
 def test_a_follow_that_is_ended_while_it_starts_leaves_the_robot_in_the_mode_that_somebody_put_it_in_since(
     daemon, spotlight_answers_late
 ) -> None:
@@ -326,7 +342,7 @@ def test_nebi_follow_that_is_interrupted_while_it_starts_releases_the_target_too
     assert in_manual_without_target(sim)
 
 
-@pytest.mark.parametrize("ended_by", ["unfollow", "mode companion"])
+@pytest.mark.parametrize("ended_by", ["unfollow", "stop", "mode companion"])
 def test_nebi_follow_says_when_somebody_else_ended_it(served, ended_by) -> None:
     nebi, sim = served
     follow = nebi("follow", "spotlight", "--for", "60s")
@@ -336,6 +352,27 @@ def test_nebi_follow_says_when_somebody_else_ended_it(served, ended_by) -> None:
     out, _err = follow.communicate(timeout=10.0)
     assert follow.returncode == 0 and json.loads(out)["result"]["stopped_reason"] == "released", out
     assert not sim.tracking_enabled and sim.mission_id == int(MissionId.PET if "mode" in ended_by else MissionId.CAMERA)
+
+
+def test_nebi_follow_that_somebody_ended_leaves_alone_what_was_started_since(served) -> None:
+    nebi, sim = served
+    follow = nebi("follow", "spotlight", "--for", "60s")
+    assert wait_for(lambda: in_spotlight(sim), timeout=10.0)
+    time.sleep(1.0)  # past its start, whose end is another one
+    out, _err = nebi("run", "stop", "track 0.5,0.5").communicate(timeout=10.0)
+    assert json.loads(out)["ok"], out
+    server = http.client.HTTPConnection("127.0.0.1", int(os.environ["NEBI_PORT"]), timeout=10.0)
+
+    def ended_without_the_new_lock() -> bool:
+        """A script keeps that lock alive meanwhile. The robot starts to track a moment after the selection."""
+        server.request("POST", "/api/control/heartbeat")
+        server.getresponse().read()
+        time.sleep(0.1)
+        return follow.poll() is not None and sim.tracking_enabled
+
+    assert wait_for(ended_without_the_new_lock, timeout=5.0)
+    assert json.loads(follow.communicate()[0])["result"]["stopped_reason"] == "released"
+    server.close()
 
 
 @pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGSTOP])

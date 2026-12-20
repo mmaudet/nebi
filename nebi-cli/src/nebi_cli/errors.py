@@ -92,6 +92,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "NOT_STARTED": (EXIT_UNAVAILABLE, "daemon not running and no saved target"),
     "DAEMON_START_FAILED": (EXIT_UNAVAILABLE, "daemon did not come up"),
     "DAEMON_UNREACHABLE": (EXIT_UNAVAILABLE, "cannot reach the daemon"),
+    "DAEMON_STILL_RUNNING": (EXIT_TIMEOUT, "`down` asked the daemon to end, and it did not in time"),
     "DAEMON_HTTP_ERROR": (EXIT_FAILED, "daemon answered with an HTTP error"),
     "CONNECT_FAILED": (EXIT_UNAVAILABLE, "auto-start could not connect"),
     "CLI_TIMEOUT": (EXIT_TIMEOUT, "no reply from the daemon in time"),

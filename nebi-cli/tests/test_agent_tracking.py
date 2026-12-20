@@ -9,6 +9,7 @@ simulator does the same, 0.3 s after the selection. A robot that refuses somethi
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -18,6 +19,7 @@ from PIL import Image
 
 from nebi.exceptions import NebiError
 from nebi.sim.topics import TOPIC_HANDLERS
+from nebi.types import MissionId
 from nebi_cli import locomotion_ops
 from nebi_cli import spec as S
 from nebi_cli.daemon import create_agent_app
@@ -67,6 +69,16 @@ def _spy(monkeypatch, topic: str, seen: list[tuple[Any, ...]], fields: tuple[str
         (then or handler)(robot, d, seq)
 
     monkeypatch.setitem(TOPIC_HANDLERS, topic, (spy, needs_data))
+
+
+def _hold_tracking_status(monkeypatch, sim) -> Callable[[], None]:
+    """The robot sends no tracking status until the returned function is called. A real LZ100 sends one per second, so that what
+    the server knows of the tracking may be older than its last request."""
+    publish = sim.bus.publish
+    monkeypatch.setattr(
+        sim.bus, "publish", lambda topic, **fields: None if topic == "/status/tracking/status" else publish(topic, **fields)
+    )
+    return lambda: monkeypatch.setattr(sim.bus, "publish", publish)
 
 
 def _acknowledge_and_stay_put(robot: Any, _d: Any, seq: int) -> None:
@@ -138,6 +150,50 @@ def test_follow_spotlight_with_nothing_locked_waits_for_the_tracking_before_aski
     assert r["result"]["following"] == sim.locked_target_id
     # the robot takes a moment to start tracking after a selection: Spotlight was not asked for before it did
     assert asked == [(1, 1, True)], asked
+
+
+def test_follow_right_after_a_track_keeps_the_target_of_the_track(env, monkeypatch) -> None:
+    call, sim, _ = env
+    status_comes = _hold_tracking_status(monkeypatch, sim)
+    assert call("track", target="7")["ok"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(call, "follow", style="spotlight", detach=True)
+        assert _wait_for(lambda: sim.tracking_enabled)
+        status_comes()
+        r = reply.result(timeout=5.0)
+    assert r["ok"] and r["result"]["following"] == 7 and not any("Auto-locked" in w for w in r.get("warnings", [])), r
+    assert sim.locked_target_id == 7 and sim.sub_mode == 1
+
+
+def test_follow_right_after_a_stop_is_a_new_one(env, monkeypatch) -> None:
+    """The robot has not said yet that it released the target, and the process that held the first follow says goodbye late."""
+    call, sim, _ = env
+    first = call("follow", style="spotlight", detach=True)["result"]
+    selections: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",))
+    status_comes = _hold_tracking_status(monkeypatch, sim)
+    assert call("stop")["ok"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(call, "follow", style="spotlight", detach=True)
+        assert _wait_for(lambda: [start for start, _tracking in selections] == [0, 1])
+        assert call("follow_end", follow_id=first["follow_id"])["ok"]
+        assert _wait_for(lambda: sim.tracking_enabled)
+        status_comes()
+        r = reply.result(timeout=5.0)
+    assert r["ok"] and any("Auto-locked" in w for w in r["warnings"]), r
+    assert sim.tracking_enabled and sim.sub_mode == 1 and len(selections) == 2
+
+
+@pytest.mark.parametrize("end", ["stop", "unfollow"])
+def test_a_follow_that_was_ended_does_not_end_what_was_started_since(env, end) -> None:
+    """`nebi follow` learns at its next heartbeat that somebody else ended it."""
+    call, sim, _ = env
+    follow_id = call("follow", style="spotlight", detach=True)["result"]["follow_id"]
+    assert call("follow_heartbeat", follow_id=follow_id)["result"]["goes_on"] is True
+    assert call(end)["ok"] and call("track", target="7")["ok"]
+    assert call("follow_heartbeat", follow_id=follow_id)["result"]["goes_on"] is False
+    assert call("follow_end", follow_id=follow_id)["ok"]
+    assert _wait_for(lambda: sim.tracking_enabled and sim.locked_target_id == 7, timeout=1.0)
 
 
 def _acknowledge_only(robot: Any, d: Any, seq: int) -> None:
@@ -225,6 +281,47 @@ def test_unfollow_ends_with_the_sticks_centred_when_manual_is_not_applied(env, m
     assert r["ok"] is False and r["error"]["code"] == "SUB_MODE_NOT_APPLIED", r
     assert not sim.tracking_enabled  # the cancel went out all the same
     assert centred  # and the sticks were centred, although Manual was not applied
+
+
+def test_stop_releases_the_target_and_leaves_spotlight_without_waiting_for_the_robot(env, monkeypatch) -> None:
+    call, sim, _ = env
+    assert call("follow", style="spotlight", detach=True)["ok"]
+    with monkeypatch.context() as patch:  # the robot does not answer: each request waits 2 s for it
+        for topic in ("/cmd/mission/request", "/cmd/tracking/ctrl_cmd"):
+            _spy(patch, topic, [], (), then=lambda *_: None)
+        started = time.monotonic()
+        r = call("stop")
+        assert r["ok"] and time.monotonic() - started < 1.0
+    assert r["result"]["releasing_target"] is True and "releasing the target" in r["result"]["summary"], r
+    assert sim.sub_mode == 1 and sim.tracking_enabled
+
+    assert call("stop")["ok"]  # and now it answers
+    assert _wait_for(lambda: sim.sub_mode == 0 and not sim.tracking_enabled, timeout=1.0)  # the watchdog would take 2 s
+
+
+def test_stop_does_not_end_what_the_next_command_starts(env, monkeypatch) -> None:
+    call, _sim, _ = env
+    assert call("follow", style="spotlight", detach=True)["ok"]
+    asked: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id",))
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", [], (), then=lambda *_: None)  # the answer that it would wait for never comes
+    assert call("stop")["ok"] and call("dock")["ok"]
+    assert [mission for mission, _tracking in asked] == [MissionId.CAMERA, MissionId.PET]
+
+
+@pytest.mark.parametrize("mode", ["manual", "companion", "ego"])
+def test_stop_asks_for_nothing_when_no_target_is_followed(env, monkeypatch, mode) -> None:
+    call, _sim, runtime = env
+    assert call("stand")["ok"] and call("mode", mode=mode)["ok"]
+    expected = {"manual": "MANUAL", "companion": "COMPANION", "ego": "EGO_INTERACTION"}[mode]
+    assert _wait_for(lambda: runtime.manager.client.telemetry.sub_mode_name == expected)
+    asked: list[tuple[Any, ...]] = []
+    for topic in ("/cmd/mission/request", "/cmd/tracking/ctrl_cmd"):
+        _spy(monkeypatch, topic, asked, ())
+    r = call("stop")
+    assert r["ok"] and r["result"]["releasing_target"] is False and "target" not in r["result"]["summary"], r
+    time.sleep(0.3)
+    assert asked == []
 
 
 def test_unfollow_goes_back_to_manual_when_the_cancel_fails(env, monkeypatch) -> None:

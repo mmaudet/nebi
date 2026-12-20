@@ -22,7 +22,7 @@ import pytest
 from PIL import Image
 
 from nebi import AsyncNebiClient
-from nebi.domains.tracking import TARGET_LIST_MAX_AGE_S, TrackingController
+from nebi.domains.tracking import TARGET_LIST_MAX_AGE_S, TRACKING_START_S, TrackingController
 from nebi.exceptions import NebiError
 from nebi.sim.topics import TOPIC_HANDLERS
 from nebi.simulator import MockNebiRobot
@@ -239,20 +239,21 @@ async def test_a_cancel_before_the_tracking_has_started_leaves_no_target(monkeyp
 
 
 class _Bus:
-    """The part of the bus the tracking controller uses: records what it is sent and acknowledges it."""
+    """The part of the bus the tracking controller uses: records what it is sent and acknowledges it with `result`."""
 
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
+        self.result = 0
 
     async def request(self, _topic: str, _ack_topic: str, *, timeout: float, **fields: Any) -> Any:
         self.sent.append(fields)
-        ack = {"result": 0, "selected_id": fields["selected_id"], "start_tracking": fields["start_tracking"]}
+        ack = {"result": self.result, "selected_id": fields["selected_id"], "start_tracking": fields["start_tracking"]}
         return SimpleNamespace(data=SimpleNamespace(**ack))
 
 
-def _controller(bus: _Bus, *, detections_age_s: float | None) -> TrackingController:
+def _controller(bus: _Bus, *, detections_age_s: float | None, tel: RobotTelemetrySnapshot | None = None) -> TrackingController:
     """A controller whose telemetry holds one target, last detected `detections_age_s` ago (None: never)."""
-    tel = RobotTelemetrySnapshot()
+    tel = tel or RobotTelemetrySnapshot()
     tel.targets = [DetectedTarget(7, "person", None, 0.7, 0.5, 0.2, 0.5)]
     if detections_age_s is not None:
         tel.topic_ts[TARGET_DATA] = time.monotonic() - detections_age_s
@@ -276,3 +277,44 @@ async def test_a_list_of_detections_that_is_too_old_is_not_a_view() -> None:
 
     await _controller(bus, detections_age_s=TARGET_LIST_MAX_AGE_S / 2).lock_target(7)  # a recent list is a view
     assert len(bus.sent) == 1
+
+
+def _report(tel: RobotTelemetrySnapshot, *, tracking: bool, in_s: float = 0.0) -> None:
+    tel.tracking_active = tracking
+    tel.topic_ts["/status/tracking/status"] = time.monotonic() + in_s
+
+
+@pytest.mark.asyncio
+async def test_what_the_robot_reported_before_the_last_request_does_not_count() -> None:
+    """A real LZ100 sends its tracking status once per second, and starts tracking up to 0.5 s after a selection."""
+    tel = RobotTelemetrySnapshot()
+    tracking = _controller(_Bus(), detections_age_s=0.0, tel=tel)
+    assert (tracking.has_target, tracking.is_tracking) == (False, False)
+    await tracking.lock_target(7)
+    assert (tracking.has_target, tracking.is_tracking) == (True, False)
+    _report(tel, tracking=False, in_s=TRACKING_START_S / 2)  # not yet
+    assert (tracking.has_target, tracking.is_tracking) == (True, False)
+    _report(tel, tracking=True, in_s=TRACKING_START_S / 2)
+    assert (tracking.has_target, tracking.is_tracking) == (True, True)
+
+    _report(tel, tracking=True)
+    await tracking.unlock_target()
+    assert tel.tracking_active
+    assert (tracking.has_target, tracking.is_tracking) == (False, False)
+    _report(tel, tracking=True)  # somebody selects one with the phone app
+    assert (tracking.has_target, tracking.is_tracking) == (True, True)
+
+
+@pytest.mark.asyncio
+async def test_a_selection_that_came_to_nothing_leaves_no_target() -> None:
+    tel, bus = RobotTelemetrySnapshot(), _Bus()
+    tracking = _controller(bus, detections_age_s=0.0, tel=tel)
+    await tracking.lock_point(0.7, 0.5)
+    assert tracking.has_target
+    _report(tel, tracking=False, in_s=TRACKING_START_S * 1.1)  # it has had the time to start
+    assert not tracking.has_target
+
+    bus.result = 2
+    with pytest.raises(NebiError):
+        await tracking.lock_target(7)
+    assert not tracking.has_target

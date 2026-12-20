@@ -14,7 +14,8 @@ telemetry never arms it: a follow started from the robot's remote or the phone a
 
 What keeps it alive. A live control client: a `/ws/control` page that answered within `timeout_s` (it answers the status
 messages the server pushes, about twice a second, from its message handler), or a script that called
-`POST /api/control/heartbeat` within `timeout_s`. An open page is a live client even if it did not start the follow.
+`POST /api/control/heartbeat` within `timeout_s`. An open page is a live client even if it did not start the follow. Nobody
+keeps it alive once it was ended on purpose (`end()`): then T4 is there for a release that the robot did not get.
 
 When the robot is seen free. Both status topics show neither a target nor a mode that follows one, and both arrived after
 `_proof_from`: the latest release requested from outside, or the decision to stop. They come at different rates (a real LZ100
@@ -35,7 +36,8 @@ States and transitions (the tests in `test_follow_watchdog_states.py` carry thei
     disarmed --T1: arm request--> armed
     armed    --T2: another arm request: the clock restarts--> armed
     armed    --T3: proof of life (kept alive): the clock restarts--> armed
-    armed    --T4: no proof of life for `timeout_s`, link up--> stopping   (the reason is logged)
+    armed    --T4: no proof of life for `timeout_s`, or not seen free that long after `end()`, link up--> stopping
+                   (the reason is logged)
     stopping --T5: not seen free after `retry_s`: neutral, Manual and unlock again--> stopping
     stopping --T6: seen free--> disarmed   (`last_stop` is recorded)
     stopping --T6 too: in another mode, and it acknowledged the release--> disarmed
@@ -63,6 +65,7 @@ from nebi.types import NO_TARGET_ID, CameraSubMode, MissionId
 
 if TYPE_CHECKING:
     from nebi.client import AsyncNebiClient
+    from nebi.types import RobotTelemetrySnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,10 @@ SCHEDULER_STATUS = "/status/scheduler/status"
 # Camera sub-modes in which the robot is not following anything. Spotlight and Follow are everything else, whatever
 # their numbers are in the nebi version at hand.
 _FREE_SUB_MODES = (int(CameraSubMode.MANUAL), int(CameraSubMode.EGO_INTERACTION))
+
+
+def in_follow_mode(t: RobotTelemetrySnapshot) -> bool:
+    return t.mission_id == int(MissionId.CAMERA) and t.sub_mode not in _FREE_SUB_MODES
 
 
 def classify(topic: str, msg: Any) -> Literal["arm", "release"] | None:
@@ -142,6 +149,7 @@ class FollowWatchdog:
         self.last_stop: dict[str, Any] | None = None  # the last one that went through
         self._stop_under_way: dict[str, Any] | None = None
         self._last_alive = 0.0
+        self._ended = False  # on purpose, since the last arm request
         self._sockets: dict[int, float] = {}  # open `/ws/control` sockets, each with when it last answered
         self._next_socket = 0
         self._attempt_at = float("-inf")
@@ -178,7 +186,8 @@ class FollowWatchdog:
         """A `/ws/control` socket was accepted. Returns its key; a page that just connected counts as alive."""
         key = self._next_socket
         self._next_socket += 1
-        self._sockets[key] = self._last_alive = self._clock()
+        self._sockets[key] = 0.0
+        self.alive(key)
         return key
 
     def closed(self, key: int) -> None:
@@ -187,9 +196,16 @@ class FollowWatchdog:
     def alive(self, key: int | None = None) -> None:
         """T3: a page answered (`key` is its socket) or a script sent a heartbeat (no key): the clock restarts."""
         now = self._clock()
-        self._last_alive = now
+        if not self._ended:
+            self._last_alive = now
         if key is not None and key in self._sockets:
             self._sockets[key] = now
+
+    def end(self) -> None:
+        """Whatever was started is over, and the caller asks the robot to release it: nobody keeps it alive any more. T4 asks
+        again when the robot is not seen free `timeout_s` after its status could show it."""
+        self._ended = True
+        self._last_alive = max(self._clock(), self._proof_from)
 
     # ------------------------------------------------------------------ arming
 
@@ -199,10 +215,12 @@ class FollowWatchdog:
         if kind == "arm":
             self._arm()
         elif kind == "release" and self.state == ARMED:  # while stopping, the requests are the watchdog's own
-            self._last_alive = self._clock()  # whoever asked is a live controller, and the status has the time to show it
-            self._proof_from = max(self._proof_from, self._last_alive)  # what `_arm` asked for still holds
+            now = self._clock()  # whoever asked is a live controller, and the status has the time to show it
+            self._last_alive = max(self._last_alive, now)
+            self._proof_from = max(self._proof_from, now)  # what `_arm` asked for still holds
 
     def _arm(self) -> None:
+        self._ended = False
         self._last_alive = self._clock()  # whoever asked is a live controller at this moment
         self._proof_from = self._last_alive + self.shown_within_s
         self._mode_shown_from = self._last_alive + self.mode_shown_within_s
@@ -249,7 +267,9 @@ class FollowWatchdog:
         if self.state == ARMED:
             if now - self._last_alive < self.timeout_s:
                 return
-            self._begin_stop(f"no control client answered for {self.timeout_s:g} s")  # T4
+            self._begin_stop(  # T4
+                "the robot did not release the target" if self._ended else f"no control client answered for {self.timeout_s:g} s"
+            )
         if now - self._attempt_at >= self.retry_s:  # T5, and the first attempt right after T4
             self._attempt_at = now
             if await self._release_once(client) and self.left_for_another_mode(client):  # T6
@@ -316,7 +336,7 @@ class FollowWatchdog:
         goes back to Manual by itself; whether it tracks somebody who comes back within those 4 s is not known
         (https://github.com/mmaudet/nebi/issues/10)."""
         t = client.telemetry
-        if t.mission_id == int(MissionId.CAMERA) and t.sub_mode not in _FREE_SUB_MODES:
+        if in_follow_mode(t):
             return False
         if t.topic_ts.get(SCHEDULER_STATUS, 0.0) <= self._proof_from:
             return False
@@ -344,7 +364,8 @@ class FollowWatchdog:
         acknowledged = True
 
         async def neutral() -> None:
-            client.motion.neutral()
+            if not self._ended:  # whoever ended it has done that, and somebody may drive since
+                client.motion.neutral()
 
         async def manual() -> None:
             if not self.left_for_another_mode(client):

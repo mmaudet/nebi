@@ -112,7 +112,9 @@ with `{"type": "heartbeat"}`, about twice a second, from its message handler (no
 timers of a hidden tab). After 2 s without a live client the server centres the sticks, asks for Manual and releases the
 target, again every second until the telemetry shows no target, no Spotlight and no Follow (a robot that sends no tracking
 status for 5 s is judged on its mode alone). A robot that is in another mode by then (companion, ego, on its way to the
-dock) stays there: only its target is released. The server does nothing else (no sit,
+dock) stays there: only its target is released. `nebi stop`, `nebi unfollow` and the end of a `nebi follow` ask the robot
+themselves, and no client keeps the follow alive after them: without the robot's confirmation, the server asks again 2 s
+later. The server does nothing else (no sit,
 no emergency stop), keeps its intent while the robot link is down and acts when the link is back, and logs why. Stopping
 the cockpit or disconnecting does the same first, in 2 s at most; a failure to release never prevents either, and after a
 disconnect the next connection to the same robot gets the release that the robot did not acknowledge. A follow that this

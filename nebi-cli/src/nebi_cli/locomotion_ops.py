@@ -23,6 +23,7 @@ from nebi_cli.registry import Args, CommandGroup, command
 from nebi_cli.safety_ops import SpeedCap
 from nebi_cli.util import wait_until
 from nebi_cli.views import target_confidence
+from nebi_cockpit.follow_watchdog import in_follow_mode
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -62,8 +63,8 @@ def _in_spotlight(t: RobotTelemetrySnapshot) -> bool:
     return t.mission_id == int(MissionId.CAMERA) and t.sub_mode == int(CameraSubMode.SPOTLIGHT)
 
 
-def _follow_cancelled(target: int) -> AgentError:
-    return AgentError("FOLLOW_CANCELLED", f"A release or a stop came as the follow was starting: target #{target} is released.")
+def _follow_cancelled() -> AgentError:
+    return AgentError("FOLLOW_CANCELLED", "A release or a stop came as the follow was starting: its target is released.")
 
 
 @dataclass
@@ -77,7 +78,8 @@ class _Odometer:
 
 
 class LocomotionCommands(CommandGroup):
-    _follow_ends = 0  # +1 for every release, stop and E-STOP: a follow that is still starting gives up then
+    _follow_ends = 0  # +1 for every release and stop: the follows that were started before are over
+    _estops = 0  # +1 for every E-STOP: a follow that is still starting gives up then, one that has started goes on
 
     # ------------------------------------------------------------------ posture / stop
 
@@ -115,23 +117,46 @@ class LocomotionCommands(CommandGroup):
     @command("stop")
     async def stop(self, a: Args) -> dict[str, Any]:
         self.motion.new_epoch()
-        self._follow_ends += 1
+        self._end_follows()
         self.rt.speech.interrupt()  # silence any ongoing `nebi say`
         idle_stopped = await self.rt.idle.stop()
         c = self.client()
         self.motion.new_epoch()  # again: in case the idle loop started something while unwinding
         neutral(c)
-        res: dict[str, Any] = {"stopped": True, "idle_stopped": idle_stopped}
+        releasing = await self._release_in_background(c)
+        res: dict[str, Any] = {"stopped": True, "idle_stopped": idle_stopped, "releasing_target": releasing}
         if idle_stopped:
             res["idle_resume"] = "nebi idle start"
-        res["summary"] = "stopped all motion and speech" + ("; idle life paused (resume: `nebi idle start`)" if idle_stopped else "")
+        res["summary"] = (
+            "stopped all motion and speech"
+            + ("; releasing the target" if releasing else "")
+            + ("; idle life paused (resume: `nebi idle start`)" if idle_stopped else "")
+        )
         return res
+
+    def _end_follows(self) -> None:
+        """The follows that were started are over, and the watchdog asks again when the robot does not get the release."""
+        self._follow_ends += 1
+        self.manager.watchdog.end()
+
+    async def _release_in_background(self, c: AsyncNebiClient) -> bool:
+        """Ask for Manual and release the target, whoever selected it, and do not wait for the robot: each answer can take 2 s.
+        False when there is nothing to release. A robot in companion or ego mode only loses a target that nebi selected."""
+        watchdog, t = self.manager.watchdog, c.telemetry
+        elsewhere = watchdog.left_for_another_mode(c)
+        if not watchdog.status()["armed"] and (elsewhere or not (t.tracking_active or in_follow_mode(t))):
+            return False
+        if not elsewhere:
+            self.rt.spawn(c.motion.start_manual_camera_mode(), name="nebi-agent-stop-manual")
+        self.rt.spawn(c.tracking.unlock_target(), name="nebi-agent-stop-unlock")
+        await asyncio.sleep(0)  # both requests leave now, so they never undo what the next command starts
+        return True
 
     @command("estop")
     async def estop(self, a: Args) -> dict[str, Any]:
         c = self.client()
         self.motion.new_epoch()
-        self._follow_ends += 1
+        self._estops += 1
         neutral(c)
         result = await c.motion.emergency_stop()
         self.events.emit("estop")
@@ -455,13 +480,12 @@ class LocomotionCommands(CommandGroup):
         elif not 0 < for_s <= MAX_FOLLOW_S:
             raise bad_arg(f"A follow of more than 0 and at most {MAX_FOLLOW_S:.0f} s is possible here.")
         caller_gone = a.get("_caller_gone")
-        ends = self._follow_ends
+        follow_id, estops = self._follow_ends, self._estops
 
         def cancelled() -> bool:
-            return self._follow_ends != ends
+            return (self._follow_ends, self._estops) != (follow_id, estops)
 
-        locked = t.locked_target_id
-        if not t.tracking_active:
+        if not c.tracking.has_target:
             people = sorted(
                 (tg for tg in t.targets if tg.label == "person"),
                 key=lambda tg: (tg.distance_m or 99.0, -target_confidence(tg)),
@@ -473,20 +497,23 @@ class LocomotionCommands(CommandGroup):
                     hint="`nebi look --annotate` to see the scene, turn toward someone, then `nebi track <id>`.",
                 )
             await c.tracking.lock_target(people[0].target_id)
-            locked = people[0].target_id
-            a["_warnings"].append(f"Auto-locked nearest target #{locked} ({people[0].label}).")
+            a["_warnings"].append(f"Auto-locked nearest target #{people[0].target_id} ({people[0].label}).")
+        if not c.tracking.is_tracking:
             # Spotlight needs a target that is being tracked, and the robot starts tracking a moment after the selection
-            tracked = await self._wait_for_start(lambda: t.tracking_active or cancelled(), TRACKING_START_WAIT_S, caller_gone)
+            tracked = await self._wait_for_start(
+                lambda: c.tracking.is_tracking or cancelled(), TRACKING_START_WAIT_S, caller_gone
+            )
             if cancelled():
                 await self._release(c, to_manual=False)
-                raise _follow_cancelled(locked)
+                raise _follow_cancelled()
             if not tracked:
                 await self._release(c, to_manual=False)
                 raise AgentError(
                     "TRACKING_NOT_STARTED",
-                    f"The robot did not start tracking target #{locked} within {TRACKING_START_WAIT_S:g} s of the selection.",
+                    f"The robot did not start tracking the selected target within {TRACKING_START_WAIT_S:g} s.",
                     hint="Lock the person yourself with `nebi track <id>` (`nebi targets` lists ids), then follow again.",
                 )
+        locked = t.locked_target_id
         if a.get("distance"):
             a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
         result = {"following": locked, "style": style, **await c.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)}
@@ -494,11 +521,11 @@ class LocomotionCommands(CommandGroup):
         await self._wait_for_start(lambda: _in_spotlight(t) or cancelled(), SHOWN_WITHIN_S, caller_gone)
         if cancelled():
             await self._release(c, to_manual=not self.manager.watchdog.left_for_another_mode(c))
-            raise _follow_cancelled(locked)
+            raise _follow_cancelled()
         if for_s is None:
-            return {**result, "lasts": self.manager.watchdog.lifetime_note(), "stop_with": "nebi unfollow",
+            return {**result, "follow_id": follow_id, "lasts": self.manager.watchdog.lifetime_note(), "stop_with": "nebi unfollow",
                     "summary": f"keeping target #{locked} in frame ({style}); stop with `nebi unfollow`"}
-        reason, held_s = await self._hold_follow(for_s, caller_gone)
+        reason, held_s = await self._hold_follow(follow_id, for_s, caller_gone)
         return {**result, "held_s": round(held_s, 1), "stopped_reason": reason,
                 "summary": f"kept target #{locked} in frame ({style}) for {held_s:.0f} s, until: {reason}"}
 
@@ -510,18 +537,20 @@ class LocomotionCommands(CommandGroup):
         deadline = time.monotonic() + timeout
         while True:
             if caller_gone is not None and await caller_gone():
-                self._follow_ends += 1
+                self._end_follows()
             else:
                 self.manager.watchdog.alive()
             if (done := shown()) or time.monotonic() >= deadline:
                 return done
             await asyncio.sleep(START_TICK_S)
 
-    async def _hold_follow(self, for_s: float, caller_gone: Callable[[], Awaitable[bool]] | None) -> tuple[str, float]:
+    async def _hold_follow(
+        self, follow_id: int, for_s: float, caller_gone: Callable[[], Awaitable[bool]] | None
+    ) -> tuple[str, float]:
         """Keep the follow alive for `for_s`, or until its caller hangs up. Returns (stopped_reason, seconds held)."""
         started, reason = time.monotonic(), "duration"
         while (held_s := time.monotonic() - started) < for_s:
-            if not self._follow_goes_on():
+            if not self._follow_goes_on(follow_id):
                 reason = "released"
                 break
             if caller_gone is not None and await caller_gone():
@@ -529,39 +558,48 @@ class LocomotionCommands(CommandGroup):
                 break
             self.manager.watchdog.alive()
             await asyncio.sleep(min(FOLLOW_TICK_S, for_s - held_s))
-        await self._end_follow(self.client())
+        await self._end_follow(follow_id)
         return reason, held_s
 
-    def _follow_goes_on(self) -> bool:
+    def _follow_goes_on(self, follow_id: int) -> bool:
         """Not once the target was lost or released, nor once somebody put the robot in another mode. While the robot's link is
         down nobody knows, so it does."""
         c = self.connected_client()
-        return self.manager.watchdog.status()["armed"] and (c is None or _in_spotlight(c.telemetry))
+        return (
+            self._follow_ends == follow_id
+            and self.manager.watchdog.status()["armed"]
+            and (c is None or _in_spotlight(c.telemetry))
+        )
 
     @command("follow_heartbeat")
     async def follow_heartbeat(self, a: Args) -> dict[str, Any]:
         """Not in the command table: `nebi follow` sends it from its own process, so that the follow ends with that process."""
-        self.manager.watchdog.alive()
-        return {"goes_on": self._follow_goes_on()}
+        goes_on = self._follow_goes_on(a["follow_id"])
+        if goes_on:
+            self.manager.watchdog.alive()
+        return {"goes_on": goes_on}
 
     @command("follow_end")
     async def follow_end(self, a: Args) -> dict[str, Any]:
-        """Not in the command table: `nebi follow` sends it when it ends."""
-        await self._end_follow(self.client())
+        """Not in the command table: `nebi follow` sends it when it ends, without an id when it was still starting."""
+        await self._end_follow(a.get("follow_id", self._follow_ends))
         return {"following": None}
 
-    async def _end_follow(self, c: AsyncNebiClient) -> None:
+    async def _end_follow(self, follow_id: int) -> None:
         """Release what the follow still holds, and nothing else: whoever drives the robot goes on, and a robot that somebody
-        put in another mode stays there."""
-        self._follow_ends += 1
+        put in another mode stays there. Nothing when somebody else ended it: what the robot holds now is not its own."""
+        if self._follow_ends != follow_id:
+            return
+        self._end_follows()
+        c = self.client()
         if self.manager.watchdog.status()["armed"]:
             await self._release(c, to_manual=not self.manager.watchdog.left_for_another_mode(c))
 
     @command("unfollow")
     async def unfollow(self, a: Args) -> dict[str, Any]:
+        self._end_follows()  # also when the robot is out of reach: the watchdog acts when its link is back
         c = self.client()
         self.motion.new_epoch()
-        self._follow_ends += 1
         neutral(c)  # first: whatever comes next, the sticks end centred
         return {"following": None, **await self._release(c, to_manual=True), "summary": "stopped following; manual mode"}
 

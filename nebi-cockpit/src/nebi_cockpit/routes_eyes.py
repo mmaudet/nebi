@@ -4,13 +4,6 @@ The eyes show the robot's own (firmware) look until an app streams LED frames; t
 colour or an animated expression, for a time or until released. Releasing just stops the frames and the firmware
 takes the eyes back by itself a moment later.
 
-* `GET  /api/eyes`             -> `{status, expressions, presets, connected}` (works while disconnected)
-* `POST /api/eyes/color`       `{r, g, b, w?, hex?, hold_sec?: number|null, brightness?, refresh_hz?}`;
-                                `hold_sec: null` holds until `/api/eyes/release`; `refresh_hz` (5 to 50) is how often
-                                the held colour is sent to the robot
-* `POST /api/eyes/expression`  `{name, loops?, brightness?}`; `loops: 0` repeats until release
-* `POST /api/eyes/release`     back to the firmware eyes
-
 Errors are the cockpit's usual JSON (`ok: false`, `detail`, `error: {code, message, hint, ...}`); bad arguments
 are 400 with `LED_*` codes.
 """
@@ -25,6 +18,7 @@ from pydantic import Field
 
 from nebi.domains.led import DEFAULT_HOLD_S, DEFAULT_REFRESH_HZ, LedController, led_error
 from nebi_cockpit.deps import ClientDep, ManagerDep
+from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import _Body
 
 router = APIRouter(prefix="/api/eyes", tags=["eyes"])
@@ -45,20 +39,27 @@ PRESETS: list[dict[str, str]] = [
 
 
 class EyesColorBody(_Body):
-    r: int = 0
+    r: int = Field(default=0, description="Each channel goes from 0 to 255.")
     g: int = 210
     b: int = 255
     w: int = 0
-    hex: str | None = None  # "#rrggbb" or "#rrggbbww"; overrides r/g/b/w when given
-    hold_sec: float | None = DEFAULT_HOLD_S  # null: until release
-    brightness: float = 1.0
-    refresh_hz: float = DEFAULT_REFRESH_HZ
+    hex: str | None = Field(default=None, description="`#rrggbb` or `#rrggbbww`, instead of the four channels.")
+    hold_sec: float | None = Field(
+        default=DEFAULT_HOLD_S,
+        description="How many seconds to keep the colour, 24 hours at most. Null keeps it until `/api/eyes/release`.",
+    )
+    brightness: float = Field(default=1.0, description="From 0 to 1.")
+    refresh_hz: float = Field(
+        default=DEFAULT_REFRESH_HZ,
+        description="How often the colour is sent while it is held, from 5 to 50 times a second. A higher rate lets less of a "
+        "standing robot's own eye animation through (https://github.com/mmaudet/nebi/issues/10).",
+    )
 
 
 class EyesExpressionBody(_Body):
     name: str = "happy"
-    loops: int = Field(2, ge=0)
-    brightness: float = 1.0
+    loops: int = Field(default=2, ge=0, description="How many times to play it. 0 repeats until `/api/eyes/release`.")
+    brightness: float = Field(default=1.0, description="From 0 to 1.")
 
 
 def _rgbw(body: EyesColorBody) -> tuple[int, int, int, int]:
@@ -74,6 +75,7 @@ def _rgbw(body: EyesColorBody) -> tuple[int, int, int, int]:
 
 @router.get("")
 async def api_eyes(manager: ManagerDep) -> dict[str, Any]:
+    """What the eyes show (`status`), and the expressions and colours to choose from. It answers without a robot too."""
     c = manager.client
     connected = c is not None and c.connected
     return {
@@ -85,18 +87,22 @@ async def api_eyes(manager: ManagerDep) -> dict[str, Any]:
     }
 
 
-@router.post("/color")
+@router.post("/color", responses=error_responses("LED_BAD_COLOR", "LED_BAD_HOLD", "LED_BAD_BRIGHTNESS", "LED_BAD_REFRESH"))
 async def api_eyes_color(body: EyesColorBody, client: ClientDep) -> dict[str, Any]:
+    """Show one colour on both eyes, for a time or until `/api/eyes/release`. Black keeps them dark. The answer is the `status` of
+    `/api/eyes`."""
     return await client.system.set_color(
         *_rgbw(body), hold_sec=body.hold_sec, brightness=body.brightness, refresh_hz=body.refresh_hz
     )
 
 
-@router.post("/expression")
+@router.post("/expression", responses=error_responses("LED_UNKNOWN_EXPRESSION", "LED_BAD_LOOPS", "LED_BAD_BRIGHTNESS"))
 async def api_eyes_expression(body: EyesExpressionBody, client: ClientDep) -> dict[str, Any]:
+    """Play one of the `expressions` of `/api/eyes`. The answer is the `status` of `/api/eyes`."""
     return await client.system.play_expression(body.name, loops=body.loops, brightness=body.brightness)
 
 
 @router.post("/release")
 async def api_eyes_release(client: ClientDep) -> dict[str, Any]:
+    """Give the eyes back to the robot, which takes them a moment later."""
     return await client.system.release()

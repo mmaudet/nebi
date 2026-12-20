@@ -5,19 +5,7 @@ work with `nebi.intercom` (PyAV/libopus). That keeps the browser side to two sma
 works in every browser (no WebCodecs `AudioEncoder` needed), and costs ~768 kbit/s per direction,
 which is fine on localhost / LAN.
 
-Protocol
---------
-server -> browser
-  text   {"type": "hello", "sample_rate": 48000, "frame_samples": 960, "format": "s16le"}
-  text   {"type": "state", "active": bool, "talking": bool, "connected": bool, "rx_frames": int, ...}
-  text   {"type": "error", "message": str}
-  binary robot microphone PCM, one 20 ms frame (1920 bytes) per message
-browser -> server
-  text   {"type": "start"}                   robot mic on (START_RECORD) + stream it to this browser
-  text   {"type": "stop"}                    leave the intercom (robot mic off when no browser is left)
-  text   {"type": "talk", "on": bool}        push-to-talk edge; "on" starts a new downlink session (seq 0),
-                                             interrupts TTS and holds the speaker (`/api/voice/say` -> 409) until "off"
-  binary browser microphone PCM, any length (re-framed into 20 ms Opus packets server-side)
+The messages are described in the docstring of `ws_routes.ws_intercom`, from which `docs/cockpit-api.md` is written.
 """
 
 from __future__ import annotations

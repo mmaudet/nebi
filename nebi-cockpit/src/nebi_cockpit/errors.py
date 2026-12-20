@@ -6,18 +6,13 @@ structured `error` dict and the current `connection` summary so the UI can updat
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from nebi.exceptions import (
-    NebiBleError,
-    NebiError,
-    NebiHandshakeError,
-    NebiLinkLostError,
-    NebiNotConnectedError,
-    NebiRpcTimeoutError,
-)
+from nebi.exceptions import NebiError, NebiLinkLostError, NebiNotConnectedError, NebiRpcTimeoutError
 
 _CONFLICT_CODES = frozenset(
     {
@@ -29,6 +24,8 @@ _CONFLICT_CODES = frozenset(
         "CAMERA_NOT_RECORDING",
         "TARGET_NOT_IN_VIEW",
         "SELECTION_REFUSED",
+        "BLE_AUTH_REQUIRED",
+        "ZENOH_AUTH_REQUIRED",
     }
 )
 # The robot/firmware cannot do this at all, or nebi does not offer it yet (not a link problem): 501 Not Implemented.
@@ -62,11 +59,16 @@ def http_status_for_nebi_error(err: NebiError) -> int:
         return 403
     if err.code == "OTA_TOO_LARGE":
         return 413
-    if isinstance(err, NebiBleError) and err.code == "BLE_AUTH_REQUIRED":
-        return 409
-    if isinstance(err, NebiHandshakeError) and err.code == "ZENOH_AUTH_REQUIRED":
-        return 409
     return 502
+
+
+def error_responses(*codes: str) -> dict[int | str, dict[str, Any]]:
+    """The `responses=` of a route that can answer with these `NebiError` codes: it puts them, under their HTTP status, in the
+    OpenAPI schema and in `docs/cockpit-api.md`. What any route can answer is said once, in `app.API_DESCRIPTION`."""
+    by_status: dict[int, list[str]] = {}
+    for code in codes:
+        by_status.setdefault(http_status_for_nebi_error(NebiError(code, "")), []).append(f"`{code}`")
+    return {status: {"description": ", ".join(names)} for status, names in sorted(by_status.items())}
 
 
 def install_exception_handlers(app: FastAPI) -> None:

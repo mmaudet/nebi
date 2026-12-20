@@ -61,6 +61,31 @@ __all__ = ["STATIC_DIR", "ConnectionSwitchBody", "NebiServerManager", "configure
 
 APP_TITLE = "nebi-cockpit — robot control & live FPV server (compatible with the Beni robot)"
 APP_VERSION = _distribution_version("nebi-cockpit")  # single source: pyproject.toml
+# Markdown, in the OpenAPI schema and at the top of docs/cockpit-api.md.
+API_DESCRIPTION = """\
+The cockpit page and the `nebi` command use this API, and so can any program. Bodies and answers are JSON, unless a route says \
+otherwise.
+
+## Who may call it
+
+A program on the same machine needs nothing, unless its requests come through a reverse proxy. Any other caller needs the \
+access token, which `nebi-cockpit serve --host <address>` prints and `PYNEBI_TOKEN` sets: in the header `X-Pynebi-Token`, in \
+`?token=`, or in the cookie `pynebi_token`. Without it the answer is a 403, as it is for a web page of another origin. The \
+WebSockets follow the same rules.
+
+## Errors
+
+An error has a `detail`, which says in words what went wrong. An error of the robot or of its link adds `error`, with a \
+`code` for programs, a `message`, a `hint` and `details`, and `connection`, the state of the link. Each route lists the codes \
+of its own. Any of them can also answer:
+
+- 422 when the body or a parameter has the wrong form. `detail` is then a list, with one entry for each field.
+- 503 `NOT_CONNECTED` when the route needs a robot and none is connected, or another code when the link is lost on the way.
+- 504 `RPC_TIMEOUT` when the robot does not answer in time.
+- 502 when the robot refuses, or when the link to it fails: the code says which.
+- 500, with the text `Internal Server Error` and no `detail`, when the cockpit itself fails. Some routes do so for a value \
+out of range (https://github.com/mmaudet/nebi/issues/68).
+"""
 
 # backwards-compatible private alias
 _http_status_for_nebi_error = http_status_for_nebi_error
@@ -109,7 +134,7 @@ def create_app(
         finally:
             await manager.shutdown()
 
-    api = FastAPI(title=APP_TITLE, version=APP_VERSION, lifespan=lifespan)
+    api = FastAPI(title=APP_TITLE, version=APP_VERSION, description=API_DESCRIPTION, lifespan=lifespan)
     api.state.manager = manager
     api.state.port = port
     api.state.intercom_hub = IntercomHub(lambda: manager.client)

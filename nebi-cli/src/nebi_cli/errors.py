@@ -70,6 +70,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "CONFIRM_REQUIRED": (EXIT_SAFETY, "risky action needs --force"),
     "OBSTACLE_AHEAD": (EXIT_SAFETY, "obstacle closer than --clearance"),
     "ROBOT_CHARGING_LOCKED": (EXIT_SAFETY, "locomotion locked while charging"),
+    "ROBOT_PAUSED": (EXIT_SAFETY, "the emergency stop is on; only a person releases it, in the cockpit"),
     # robot state / results
     "NOT_STANDING": (EXIT_FAILED, "robot must stand first"),
     "DRIVE_INCOMPLETE": (EXIT_TIMEOUT, "drive stopped before the distance (timeout or link lost)"),

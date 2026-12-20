@@ -103,7 +103,7 @@ class MotionGate:
         try:
             while True:
                 el = time.monotonic() - t0
-                if self._epoch != epoch:
+                if self._epoch != epoch or c.motion.may_be_paused:  # an emergency stop ends it: Resume must not set it going again
                     reason = "stopped"
                     break
                 if not c.connected:

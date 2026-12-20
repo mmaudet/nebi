@@ -3,11 +3,15 @@ cap, stop vs idle, speech while carried, structured error mapping. Simulator + t
 providing the carried state and people through the public extension API."""
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from fake_extension import FakeExtension
-from nebi_cli import pet_ops
+from nebi.simulator import MockNebiRobot
+from nebi_cli import cli, pet_ops
 from nebi_cli import spec as S
 from nebi_cli.daemon import create_agent_app
 
@@ -188,3 +192,81 @@ def test_idle_gating(env) -> None:
 def _run_in_app_loop(env, coro):
     _call, _runtime, _fake, http = env
     return http.portal.call(lambda: coro)
+
+
+def test_estop_pauses_the_robot_and_no_command_releases_it(env) -> None:
+    call, runtime, _fake, http = env
+    for _ in range(2):
+        r = call("estop")
+        assert r["ok"] and r["result"]["is_paused"] is True, r
+        assert "Resume in the cockpit" in r["result"]["summary"]
+        assert not r.get("warnings")
+    for cmd, args in (("drive", {"direction": "forward", "distance": 0.1}), ("turn", {"direction": "left", "degrees": 10}),
+                      ("move", {"forward": 0.2, "for": 0.2}), ("body", {"gesture": "nod"}), ("jump", {}), ("flip", {}),
+                      ("stand", {})):
+        r = call(cmd, **args, force=True, ignore_carried=True)
+        assert r["error"]["code"] == "ROBOT_PAUSED" and r["exit_code"] == S.EXIT_SAFETY, (cmd, r)
+    # nor one that ends the link or takes another: a new session starts with the stop's bit at 0
+    for cmd, args in (("connect", {"sim": True, "reconnect": True}), ("connect", {"host": "192.0.2.1"}), ("disconnect", {}), ("shutdown", {})):
+        r = call(cmd, **args)
+        assert r["error"]["code"] == "ROBOT_PAUSED" and r["exit_code"] == S.EXIT_SAFETY, (cmd, r)
+    assert call("connect", sim=True)["result"]["already_connected"] is True
+    assert runtime.manager.simulator.paused
+    assert call("mode", mode="manual")["ok"]  # ends what the robot does by itself, such as docking, before Resume
+    assert runtime.idle.blocked() == "the emergency stop is on"
+    assert call("stop")["ok"] and call("sit", no_wait=True)["ok"]  # what stills the robot or folds it is never refused
+    assert call("state")["state"]["is_paused"] is True
+
+    assert http.post("/api/motion/resume").json()["is_paused"] is False
+    assert runtime.idle.blocked() is None
+    assert call("stand")["ok"] and call("drive", direction="forward", distance=0.1)["ok"]
+
+
+def test_an_estop_that_the_robot_does_not_confirm_warns(env, monkeypatch) -> None:
+    call, _runtime, _fake, _ = env
+    monkeypatch.setattr(MockNebiRobot, "apply_joystick_state", lambda self, state, **kwargs: None)
+    r = call("estop")
+    assert r["result"]["is_paused"] is False and "not confirmed" in r["result"]["summary"], r
+    assert any("may still move" in w for w in r["warnings"]), r
+    assert call("drive", direction="forward", distance=0.1)["error"]["code"] == "ROBOT_PAUSED"
+
+
+def test_a_paused_robot_out_of_reach_can_be_left(env) -> None:
+    """Its session is over already: refusing would only keep the daemon from stopping."""
+    call, runtime, _fake, http = env
+    assert call("estop")["result"]["is_paused"] is True
+    assert http.post("/api/sim/link_drop", json={"duration_sec": 20}).status_code == 200
+    deadline = time.monotonic() + 10.0
+    while runtime.manager.client.connected:
+        assert time.monotonic() < deadline, "the link did not drop"
+        time.sleep(0.05)
+    assert call("disconnect")["ok"]
+
+
+def test_nebi_down_passes_on_a_refusal_and_does_not_wait_for_the_daemon_to_stop(monkeypatch) -> None:
+    refusal = {"ok": False, "command": "shutdown", "error": {"code": "ROBOT_PAUSED"}, "exit_code": S.EXIT_SAFETY}
+    monkeypatch.setattr(cli, "daemon_alive", lambda port: True)
+    monkeypatch.setattr(cli, "call", lambda port, command, args, timeout: dict(refusal))
+    started = time.monotonic()
+    assert cli.cmd_down(1) == {**refusal, "command": "down"}
+    assert time.monotonic() - started < 1.0
+
+
+def test_an_estop_from_the_cockpit_ends_a_running_move_for_good(env) -> None:
+    call, runtime, _fake, http = env
+    simulator = runtime.manager.simulator
+    results: list[dict] = []
+    move = threading.Thread(target=lambda: results.append(call("move", yaw=0.5, **{"for": 8})))
+    move.start()
+    deadline = time.monotonic() + 5.0
+    while abs(simulator.yaw_rate_rps) < 0.05:
+        assert time.monotonic() < deadline, "the move did not start"
+        time.sleep(0.02)
+    assert http.post("/api/motion/estop").json()["is_paused"] is True
+    move.join(timeout=5.0)
+    assert not move.is_alive() and results[0]["result"]["stopped_reason"] == "stopped", results
+
+    assert http.post("/api/motion/resume").json()["is_paused"] is False
+    heading = simulator.yaw_rad
+    time.sleep(0.5)
+    assert simulator.yaw_rad == pytest.approx(heading, abs=0.02)

@@ -113,11 +113,14 @@ class LocomotionCommands(CommandGroup):
         c = self.client()
         self.motion.new_epoch()
         neutral(c)
-        await c.motion.emergency_stop()
+        result = await c.motion.emergency_stop()
         self.events.emit("estop")
+        if result["is_paused"] is not True:
+            a["_warnings"].append(result["hint"])
         return {
-            "estop_toggled": True,
-            "note": "E-stop is a hardware toggle. Check `nebi state`; `nebi stand` to recover once safe.",
+            "is_paused": result["is_paused"],
+            "summary": ("robot paused" if result["is_paused"] else "stop sent, not confirmed by the robot")
+            + "; only a person can release it, with Resume in the cockpit",
         }
 
     # ------------------------------------------------------------------ bounded stick moves

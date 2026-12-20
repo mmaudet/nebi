@@ -1,6 +1,8 @@
 """Safety precheck run before every command, top-level and nested (see spec_model.MotionKind).
 
 Rules:
+  * body / stunt commands are refused while the emergency stop is on (except `mode manual`): no option overrides that, a
+    person releases it;
   * body / stunt commands are refused while the robot reports being carried; only `--ignore-carried` overrides
     that (`--force` never does);
   * when the carried state is unknown body moves get a warning, stunts are refused unless `--ignore-carried`.
@@ -22,6 +24,9 @@ from nebi_cli.errors import AgentError
 from nebi_cli.util import num, warn_once
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from nebi.client import AsyncNebiClient
     from nebi_cli.extensions import AgentHooks
 
 logger = logging.getLogger(__name__)
@@ -34,14 +39,24 @@ CARRIED_TIMEOUT_S = 1.0
 NO_CARRIED_SOURCE = "no carried-state source (the robot link reports no lift/carry signal; see `nebi status` extensions)"
 
 
+def robot_paused(refused: str) -> AgentError:
+    return AgentError(
+        "ROBOT_PAUSED",
+        f"Refusing to {refused}: the emergency stop is on.",
+        hint="Ask the person to check the robot, then to click Resume in the cockpit. No command releases it.",
+        exit_code=S.EXIT_SAFETY,
+    )
+
+
 class SpeedCap(NamedTuple):
     limit: float
     reason: str
 
 
 class SafetyGate:
-    def __init__(self, hooks: AgentHooks) -> None:
+    def __init__(self, hooks: AgentHooks, client: Callable[[], AsyncNebiClient | None]) -> None:
         self._hooks = hooks
+        self._client = client
 
     async def carried_state(self) -> tuple[bool | None, str]:
         """(True/False, source) from the extension provider, or (None, why) when it cannot be determined."""
@@ -66,7 +81,7 @@ class SafetyGate:
             return []
 
     async def precheck(self, command: str, a: dict[str, Any], *, kind: str | None = None) -> None:
-        """Raise BEING_CARRIED / CARRIED_UNKNOWN per the rules above; add warnings and `_speed_cap` to `a`."""
+        """Raise ROBOT_PAUSED / BEING_CARRIED / CARRIED_UNKNOWN per the rules above; add warnings and `_speed_cap` to `a`."""
         spec = S.COMMANDS_BY_NAME.get(command)
         if kind is None:
             kind = spec.motion_kind if spec else ""
@@ -74,6 +89,10 @@ class SafetyGate:
             return
         if command == "move" and not any(float(a.get(k) or 0.0) for k in ("forward", "strafe", "yaw")):
             return  # gimbal-only move
+        client = self._client()
+        ends_a_mission = command == "mode" and a.get("mode") == "manual"  # what the robot does by itself may go on after Resume
+        if client is not None and client.motion.may_be_paused and not ends_a_mission:
+            raise robot_paused("move")
         warnings: list[str] = a.setdefault("_warnings", [])
         ignore = bool(a.get("ignore_carried"))
         carried, why = await self.carried_state()

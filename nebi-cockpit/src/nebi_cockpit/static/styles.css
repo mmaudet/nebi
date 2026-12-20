@@ -234,6 +234,8 @@ input[type="range"].wb-range::-webkit-slider-runnable-track { background: linear
 .banner-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
 .banner-body strong { font-weight: 700; }
 .banner-hint { opacity: .8; font-size: 12.5px; }
+/* Resume at the left end, far from E-STOP: pressing E-STOP again and again must not hit it */
+#estop-banner { justify-content: flex-start; padding-left: 12px; }
 
 /* ---------- layout ---------- */
 .layout {

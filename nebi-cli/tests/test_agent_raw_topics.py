@@ -20,13 +20,14 @@ from nebi_cli.system_ops import DESTRUCTIVE_TOPICS
 Call = Callable[..., dict[str, Any]]
 Seen = Callable[[], list[tuple[str, Any]]]
 
-# The destructive topics of issues #22 and #42, each with a word its refusal must use to say what the topic does.
+# The destructive topics of issues #19, #22 and #42, each with a word its refusal must use to say what the topic does.
 DESTRUCTIVE = {
     "/cmd/system/factory_reset_req": "factory reset",
     "/cmd/ota/upgrade_control_req": "OTA upgrade",
     "/cmd/storage/op_req": "storage operation",
     "/cmd/security/device_deactivate_req": "deactivates the device",
     "/cmd/common/accessory_deactivate_req": "deactivates an accessory",
+    "/cmd/rc/joystick": "emergency stop",
     "/cmd/rc/joystick_calib_req": "joystick calibration",
     "/cmd/pnl/mode_ctrl_req": "positioning mode",
     "/cmd/nm/wifi_switch_to_ap_req": "hotspot",
@@ -139,6 +140,17 @@ def test_bad_fields_are_reported_before_the_refusal(robot: tuple[Call, Seen]) ->
         r = call("pub", topic="/cmd/system/factory_reset_req", fields=fields)
         assert r["error"]["code"] == "BAD_ARGUMENT", (fields, r)
     assert sent(seen, "factory_reset") == []
+
+
+def test_a_raw_joystick_word_does_not_release_the_pause_of_an_emergency_stop(robot: tuple[Call, Seen]) -> None:
+    """A change of bit 58 releases it, and a word sent by hand carries 0 there unless somebody thinks of it."""
+    call, seen = robot
+    assert call("estop")["result"]["is_paused"] is True
+    for command in ("pub", "req"):
+        r = call(command, topic="/cmd/rc/joystick", fields={"joystick": 0})
+        assert r["ok"] is False and r["error"]["code"] == "CONFIRM_REQUIRED", (command, r)
+    assert [msg.data.joystick >> 58 & 1 for topic, msg in seen() if topic == "/cmd/rc/joystick"].count(0) == 0
+    assert call("state")["state"]["is_paused"] is True
 
 
 def test_the_mission_request_needs_force_for_the_self_calibration_only(robot: tuple[Call, Seen]) -> None:

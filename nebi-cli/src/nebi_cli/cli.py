@@ -341,7 +341,9 @@ def cmd_down(port: int) -> dict[str, Any]:
     if not daemon_alive(port):
         return {"ok": True, "command": "down", "result": {"was_running": False}}
     try:
-        call(port, "shutdown", {}, timeout=15.0)
+        env = call(port, "shutdown", {}, timeout=15.0)
+        if not env.get("ok"):  # the robot's emergency stop is on
+            return {**env, "command": "down"}
     except CliError:
         pass
     deadline = time.monotonic() + 8.0

@@ -64,6 +64,9 @@ class _FakeUcp:
 class _ClosedBus:
     is_open = False
 
+    def subscribe_topic(self, topic, callback):
+        return lambda: None
+
 
 def _controller(tel: RobotTelemetrySnapshot | None = None):
     ucp = _FakeUcp()

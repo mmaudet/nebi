@@ -21,8 +21,15 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
 
     actors = world_actors(sim_t)
 
+    # A paused robot stays where it is, at the same height, and goes on balancing if it was standing, as an LZ100 did
+    # (https://github.com/mmaudet/nebi/issues/10). That it ignores the sticks and stops docking is an assumption.
+    if robot.paused:
+        robot.vx_mps = 0.0
+        robot.vy_mps = 0.0
+        robot.yaw_rate_rps = 0.0
+
     # Autonomous docking
-    if robot.mission_id == int(MissionId.PET) and robot.sub_mode == int(PetSubMode.DOCK) and not robot.docked:
+    elif robot.mission_id == int(MissionId.PET) and robot.sub_mode == int(PetSubMode.DOCK) and not robot.docked:
         dx = robot.dock_x - robot.pos_x
         dy = robot.dock_y - robot.pos_y
         dist = math.hypot(dx, dy)

@@ -57,7 +57,17 @@ async def api_sit(client: ClientDep) -> dict[str, Any]:
 
 @motion.post("/estop")
 async def api_estop(client: ClientDep) -> dict[str, Any]:
-    return {"ok": True, "seq": await client.motion.emergency_stop()}
+    """Pause the robot. Sent again, it changes nothing: only `/resume` releases the pause. `is_paused` is what the robot
+    reports (None: nothing), `ok` says whether it reports the pause, and if it does not, `hint` says what that means."""
+    result = await client.motion.emergency_stop()
+    return {"ok": result["is_paused"] is True, **result}
+
+
+@motion.post("/resume")
+async def api_resume(client: ClientDep) -> dict[str, Any]:
+    """Release the pause, or take back a stop that the robot never confirmed. Same answer as `/estop`, the other way round."""
+    result = await client.motion.resume()
+    return {"ok": result["is_paused"] is False, **result}
 
 
 @motion.post("/jump")

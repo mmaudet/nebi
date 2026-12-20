@@ -1,5 +1,6 @@
 import { loadTrajectories } from "./camera.js";
 import { $, $$, api, closeModal, esc, hooks, on, openModal, post, state, toast, wsUrl } from "./core.js";
+import { showPause } from "./estop.js";
 import { refreshMediaGallery } from "./media.js";
 import { loadParamsForm } from "./params.js";
 import { updateTelemetryDom } from "./telemetry.js";
@@ -60,6 +61,7 @@ export function connectControlWs() {
         answerStatus(ws);
         if (msg.control) showLastStop(msg.control.last_stop);
         if (msg.connection) applyConnection(msg.connection);
+        showPause(msg.telemetry?.is_paused, msg.estop_unconfirmed);
         if (msg.telemetry) {
           state.telemetry = msg.telemetry;
           updateTelemetryDom(msg.telemetry);

@@ -16,8 +16,9 @@ from nebi_cli.util import param_values
 
 # Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does, and `nebi topics` marks them.
 # A text says what the topic's name says. Some say more, and nebi-lib's code backs it: media.py (`format_storage`, for the
-# storage operation), tracking.py (`set_pnl_mode` and its PNL_* modes, for the positioning service), types.py (`MissionId`,
-# whose mission 4 is the self-calibration) and wifi.py (what the Wi-Fi requests carry, and the stages of a change of network).
+# storage operation), _pause.py (the emergency stop's bit of the joystick word), tracking.py (`set_pnl_mode` and its PNL_*
+# modes, for the positioning service), types.py (`MissionId`, whose mission 4 is the self-calibration) and wifi.py (what the
+# Wi-Fi requests carry, and the stages of a change of network).
 # tests/test_agent_raw_topics.py fails when a topic whose name tells of such an operation (reset, activation, calibration,
 # upgrade, network, cloud endpoint, keys) is neither here nor justified there.
 DESTRUCTIVE_TOPICS: dict[str, str] = {
@@ -26,6 +27,7 @@ DESTRUCTIVE_TOPICS: dict[str, str] = {
     "/cmd/storage/op_req": "runs a storage operation, which can format the SD card or the internal storage",
     "/cmd/security/device_deactivate_req": "deactivates the device",
     "/cmd/common/accessory_deactivate_req": "deactivates an accessory",
+    "/cmd/rc/joystick": "sets the sticks and the bit of the emergency stop, so it can move the robot or release its pause",
     "/cmd/rc/joystick_calib_req": "requests a joystick calibration",
     "/cmd/pnl/mode_ctrl_req": "switches the positioning mode: 1, 3 and 4 are calibration modes, and every switch resets the VIO",
     "/cmd/mission/request": "requests the self-calibration (mission_id 4)",

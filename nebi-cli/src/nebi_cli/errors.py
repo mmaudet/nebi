@@ -82,6 +82,9 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "TARGET_NOT_IN_VIEW": (EXIT_FAILED, "the target to select (`track`) is not in view; nothing was sent"),
     "FOLLOW_NOT_AVAILABLE": (EXIT_FAILED, "Follow (the robot driving after a target) is not offered yet"),
     "SUB_MODE_NOT_APPLIED": (EXIT_FAILED, "the robot accepted the camera sub-mode but reports another one (`follow`, `mode`)"),
+    "UNKNOWN_SUB_MODE": (EXIT_USAGE, "a script or tool asked for a camera sub-mode nebi does not know; nothing was sent"),
+    "SELECTION_REFUSED": (EXIT_FAILED, "the robot refused a target selection (`track`, `follow`): bad id or target unavailable"),
+    "TRACKING_NOT_STARTED": (EXIT_FAILED, "`follow` selected a target; the robot did not track it in time, so it cancelled"),
     # CLI side (cli.py)
     "USAGE": (EXIT_USAGE, "argv could not be parsed"),
     "NOT_STARTED": (EXIT_UNAVAILABLE, "daemon not running and no saved target"),

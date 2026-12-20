@@ -1,18 +1,23 @@
-"""`nebi track` and `nebi follow` against the simulator.
+"""`nebi track`, `nebi follow` and `nebi unfollow` against the simulator.
 
-A target is selected by the position of its box (target 0 included); the camera sub-mode names follow Mondo Robotics'
-protocol reference (Manual 0, Spotlight 1, Follow 2): https://github.com/Mondo-Robotics/Beni-SDK. Real-robot facts: a
-real LZ100 (firmware V26.11.19.01) tracks after a selection by position and does not after one by id.
+A target is selected by the position of its box. The camera sub-mode names follow Mondo Robotics' protocol reference (Manual 0,
+Spotlight 1, Follow 2): https://github.com/Mondo-Robotics/Beni-SDK. What a real LZ100 (firmware V26.11.19.01) does is recorded
+in https://github.com/mmaudet/nebi/issues/10: a selection by position starts tracking within 0.5 s, and one by id does not. The
+simulator does the same, 0.3 s after the selection. A robot that refuses something is a patched simulator handler.
 """
 
 from __future__ import annotations
 
 import time
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from nebi.exceptions import NebiError
+from nebi.sim.topics import TOPIC_HANDLERS
+from nebi_cli import locomotion_ops
 from nebi_cli import spec as S
 from nebi_cli.daemon import create_agent_app
 
@@ -52,6 +57,28 @@ def env(monkeypatch):
         yield call, sim, runtime
 
 
+def _spy(monkeypatch, topic: str, seen: list[tuple[Any, ...]], fields: tuple[str, ...], then=None) -> None:
+    """Record `fields` of every command on `topic` the simulated robot gets; `then` replaces what the robot does with it."""
+    handler, needs_data = TOPIC_HANDLERS[topic]
+
+    def spy(robot: Any, d: Any, seq: int) -> None:
+        seen.append((*(getattr(d, f) for f in fields), robot.tracking_enabled))
+        (then or handler)(robot, d, seq)
+
+    monkeypatch.setitem(TOPIC_HANDLERS, topic, (spy, needs_data))
+
+
+def _acknowledge_and_stay_put(robot: Any, _d: Any, seq: int) -> None:
+    """A robot that accepts a mission request and stays in the mission and sub-mode it was in."""
+    robot.bus.publish(
+        "/cmd/mission/request_ack",
+        seq_num=seq,
+        result_code=0,
+        current_mission_id=robot.mission_id,
+        current_sub_mode=robot.sub_mode,
+    )
+
+
 def test_track_selects_a_target_by_its_position_and_refuses_one_not_in_view(env) -> None:
     call, sim, _ = env
     r = call("track", target="0")
@@ -64,7 +91,27 @@ def test_track_selects_a_target_by_its_position_and_refuses_one_not_in_view(env)
     assert sim.locked_target_id == 0  # nothing was sent: still the target from before
 
 
-def test_follow_spotlight_keeps_a_target_in_frame_and_manual_returns(env) -> None:
+def test_track_fails_when_the_robot_refuses_the_selection(env, monkeypatch) -> None:
+    call, sim, _ = env
+
+    def refuse(robot: Any, d: Any, seq: int) -> None:  # 2: the target is not available, in the reference
+        robot.bus.publish(
+            "/cmd/tracking/ctrl_cmd_ack",
+            seq_num=seq,
+            result=2,
+            selected_id=int(d.selected_id),
+            start_tracking=int(d.start_tracking),
+        )
+
+    monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/tracking/ctrl_cmd", (refuse, True))
+    for args in ({"target": "7"}, {"target": "0.5,0.5"}):
+        r = call("track", **args)
+        assert r["ok"] is False and r["exit_code"] == S.EXIT_FAILED, r
+        assert r["error"]["code"] == "SELECTION_REFUSED" and r["error"]["details"]["result"] == 2, r
+    assert not sim.tracking_enabled
+
+
+def test_follow_spotlight_keeps_a_target_in_frame_and_unfollow_returns(env) -> None:
     call, sim, runtime = env
     assert call("track", target="0")["ok"]
     assert _wait_for(lambda: runtime.manager.client.telemetry.tracking_active)
@@ -75,17 +122,101 @@ def test_follow_spotlight_keeps_a_target_in_frame_and_manual_returns(env) -> Non
     assert sim.sub_mode == 1 and sim.locked_target_id == 0
     assert _wait_for(lambda: runtime.manager.client.telemetry.sub_mode_name == "SPOTLIGHT")
 
-    r = call("follow", style="manual")
+    r = call("unfollow")
     assert r["ok"] and r["result"]["current_sub_mode"] == 0, r
-    assert sim.sub_mode == 0
+    assert sim.sub_mode == 0 and not sim.tracking_enabled
 
 
-@pytest.mark.parametrize("style", ["trail", "parallel", "lead", "orbit", None])
+def test_follow_spotlight_with_nothing_locked_waits_for_the_tracking_before_asking_for_spotlight(env, monkeypatch) -> None:
+    call, sim, _ = env
+    asked: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id", "sub_mode"))
+    r = call("follow", style="spotlight")
+    assert r["ok"] and r["result"]["current_sub_mode"] == 1, r
+    assert any("Auto-locked" in w for w in r["warnings"]), r
+    assert r["result"]["following"] == sim.locked_target_id
+    # the robot takes a moment to start tracking after a selection: Spotlight was not asked for before it did
+    assert asked == [(1, 1, True)], asked
+
+
+def test_follow_gives_up_when_the_tracking_never_starts_and_cancels_the_selection(env, monkeypatch) -> None:
+    call, sim, _ = env
+    monkeypatch.setattr(locomotion_ops, "TRACKING_START_WAIT_S", 0.3)
+
+    def acknowledge_only(robot: Any, d: Any, seq: int) -> None:  # the robot says yes and never tracks
+        robot.bus.publish(
+            "/cmd/tracking/ctrl_cmd_ack",
+            seq_num=seq,
+            result=0,
+            selected_id=int(d.selected_id),
+            start_tracking=int(d.start_tracking),
+        )
+
+    selections: list[tuple[Any, ...]] = []
+    asked: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",), then=acknowledge_only)
+    _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id", "sub_mode"))
+    r = call("follow", style="spotlight")
+    assert r["ok"] is False and r["exit_code"] == S.EXIT_FAILED, r
+    assert r["error"]["code"] == "TRACKING_NOT_STARTED" and "nebi track" in r["error"]["hint"], r
+    assert [start for start, _tracking in selections] == [1, 0]  # the selection, then its cancel
+    assert asked == [] and sim.sub_mode == 0  # Spotlight was never asked for
+
+
+@pytest.mark.parametrize("args", [{}, {"style": "manual"}, {"style": "nonsense"}])
+def test_follow_needs_one_of_its_styles(env, args) -> None:
+    call, sim, _ = env
+    r = call("follow", **args)
+    assert r["ok"] is False and r["exit_code"] == S.EXIT_USAGE, r
+    assert r["error"]["code"] == "BAD_ARGUMENT", r
+    assert sim.sub_mode == 0 and not sim.tracking_enabled
+
+
+@pytest.mark.parametrize("style", ["trail", "parallel", "lead", "orbit"])
 def test_follow_that_would_drive_the_robot_is_refused_before_anything_is_sent(env, style) -> None:
     call, sim, _ = env
-    r = call("follow") if style is None else call("follow", style=style)  # a bare `nebi follow` meant trail
+    r = call("follow", style=style)
     assert r["ok"] is False and r["exit_code"] == S.EXIT_FAILED, r
     err = r["error"]
-    assert err["code"] == "FOLLOW_NOT_AVAILABLE" and "numbering" in err["message"] and "ticket" in err["message"]
-    assert "nebi follow spotlight" in err["hint"]
+    assert err["code"] == "FOLLOW_NOT_AVAILABLE"
+    assert err["message"].startswith("Follow is not available yet: it drives the robot")
+    assert "ticket" not in err["message"] and "numbering" not in err["message"]  # not what someone who typed this asked about
+    assert "nebi follow spotlight" in err["hint"] and "meant trail" not in err["hint"]
     assert sim.sub_mode == 0 and not sim.tracking_enabled  # no sub-mode, and no target auto-locked either
+
+
+def test_unfollow_ends_with_the_sticks_centred_when_manual_is_not_applied(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    assert call("track", target="0")["ok"]
+    assert _wait_for(lambda: sim.tracking_enabled)
+    assert call("follow", style="spotlight")["ok"]
+
+    monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/mission/request", (_acknowledge_and_stay_put, True))
+    motion = runtime.manager.client.motion
+    centred: list[int] = []
+    centre_sticks = motion.neutral
+
+    def spy_on_neutral() -> int:
+        centred.append(1)
+        return centre_sticks()
+
+    monkeypatch.setattr(motion, "neutral", spy_on_neutral)
+    r = call("unfollow")
+    assert r["ok"] is False and r["error"]["code"] == "SUB_MODE_NOT_APPLIED", r
+    assert not sim.tracking_enabled  # the cancel went out all the same
+    assert centred  # and the sticks were centred, although Manual was not applied
+
+
+def test_unfollow_goes_back_to_manual_when_the_cancel_fails(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    assert call("track", target="0")["ok"]
+    assert _wait_for(lambda: sim.tracking_enabled)
+    assert call("follow", style="spotlight")["ok"]
+
+    async def cancel_fails(*_a: Any, **_k: Any) -> None:
+        raise NebiError("TEST_CANCEL_FAILED", "the cancel did not get through")
+
+    monkeypatch.setattr(runtime.manager.client.tracking, "unlock_target", cancel_fails)
+    r = call("unfollow")
+    assert r["ok"] and r["result"]["current_sub_mode"] == 0, r
+    assert sim.sub_mode == 0

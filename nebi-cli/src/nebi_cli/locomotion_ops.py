@@ -13,8 +13,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from nebi.exceptions import NebiError
-from nebi.types import CameraSubMode, RetiredCameraSubMode, SpeedGear, StuntDirection
+from nebi.exceptions import NebiError, NebiFollowUnavailableError
+from nebi.types import CameraSubMode, SpeedGear, StuntDirection
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg, parse_xy
 from nebi_cli.motion import done_after, neutral, require_mobile
@@ -39,14 +39,12 @@ STRAFE_SPEED_FACTOR = 0.8  # strafing is slower than driving forward at the same
 GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
 GEAR_BY_NAME = {"soft": SpeedGear.SOFT, "standard": SpeedGear.STANDARD, "sport": SpeedGear.SPORT}
 
-FOLLOW_STYLES: dict[str, CameraSubMode | RetiredCameraSubMode] = {
-    "trail": CameraSubMode.FOLLOW_TRAIL,
-    "parallel": CameraSubMode.FOLLOW_PARALLEL,
-    "lead": CameraSubMode.FOLLOW_LEAD,
-    "orbit": CameraSubMode.FOLLOW_ORBIT,
-    "spotlight": CameraSubMode.SPOTLIGHT,
-    "manual": CameraSubMode.MANUAL,
-}
+# How long `follow` waits for the tracking to start after it selected a target. The robot takes up to 0.5 s to start it after a
+# selection by position, and `tracking_active` comes from `/status/tracking/status`, which arrives once per second
+# (https://github.com/mmaudet/nebi/issues/10): 2 s would leave almost no margin, so it waits up to 3 s.
+TRACKING_START_WAIT_S = 3.0
+# `nebi follow <style>`: trail, parallel, lead and orbit drive the robot after the target and are not offered yet.
+FOLLOW_STYLES = ("trail", "parallel", "lead", "orbit", "spotlight")
 FLIPS = {"front": StuntDirection.FRONT_FLIP, "back": StuntDirection.BACK_FLIP,
          "left": StuntDirection.LEFT_FLIP, "right": StuntDirection.RIGHT_FLIP}
 DRIVE_AXES = {"forward": ("ly", 1), "backward": ("ly", -1), "left": ("lx", -1), "right": ("lx", 1)}
@@ -415,16 +413,11 @@ class LocomotionCommands(CommandGroup):
     async def follow(self, a: Args) -> dict[str, Any]:
         c = self.client()
         t = c.telemetry
-        style = a.get("style") or "trail"
-        sub_mode = FOLLOW_STYLES[style]
-        if isinstance(sub_mode, RetiredCameraSubMode):  # trail, parallel, lead, orbit: Follow is not offered yet
-            raise sub_mode.error(
-                hint="Use `nebi follow spotlight`: the camera keeps the target in frame and the robot does not follow it "
-                "by itself. (A bare `nebi follow` meant trail.)"
+        style = a["style"]  # required; `nebi unfollow` puts the camera back to Manual
+        if style != "spotlight":  # trail, parallel, lead, orbit: Follow is not offered yet
+            raise NebiFollowUnavailableError(
+                hint="Use `nebi follow spotlight`: the camera keeps the target in frame and the robot does not follow it by itself."
             )
-        if sub_mode == CameraSubMode.MANUAL:  # the camera back to Manual; `nebi unfollow` also releases the target
-            r = await c.tracking.set_follow_mode(CameraSubMode.MANUAL)
-            return {"following": None, "style": style, **r, "summary": "camera in manual mode"}
         locked = t.locked_target_id
         if not t.tracking_active:
             people = sorted(
@@ -440,9 +433,20 @@ class LocomotionCommands(CommandGroup):
             await c.tracking.lock_target(people[0].target_id)
             locked = people[0].target_id
             a["_warnings"].append(f"Auto-locked nearest target #{locked} ({people[0].label}).")
+            # Spotlight needs a target that is being tracked, and the robot starts tracking a moment after the selection
+            if not await wait_until(lambda: t.tracking_active, TRACKING_START_WAIT_S):
+                try:
+                    await c.tracking.unlock_target()
+                except NebiError:  # the selection is not tracked, so there is not much to cancel
+                    logger.debug("unlock_target failed", exc_info=True)
+                raise AgentError(
+                    "TRACKING_NOT_STARTED",
+                    f"The robot did not start tracking target #{locked} within {TRACKING_START_WAIT_S:g} s of the selection.",
+                    hint="Lock the person yourself with `nebi track <id>` (`nebi targets` lists ids), then `nebi follow spotlight`.",
+                )
         if a.get("distance"):
             a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
-        r = await c.tracking.set_follow_mode(sub_mode)
+        r = await c.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)
         return {"following": locked, "style": style, **r, "stop_with": "nebi unfollow",
                 "summary": f"keeping target #{locked} in frame ({style}); stop with `nebi unfollow`"}
 
@@ -450,10 +454,10 @@ class LocomotionCommands(CommandGroup):
     async def unfollow(self, a: Args) -> dict[str, Any]:
         c = self.client()
         self.motion.new_epoch()
+        neutral(c)  # first: whatever comes next, the sticks end centred
         try:
             await c.tracking.unlock_target()
         except NebiError:  # nothing locked: switching to manual below is what matters
             logger.debug("unlock_target failed", exc_info=True)
-        r = await c.motion.start_manual_camera_mode()
-        neutral(c)
+        r = await c.motion.start_manual_camera_mode()  # raises when the robot does not enter Manual
         return {"following": None, **r, "summary": "stopped following; manual mode"}

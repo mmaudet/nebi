@@ -82,8 +82,9 @@ Find a person and keep them in frame:
     nebi events --since 0 --wait 30s            # target_lost / mode changes while tracking
     nebi unfollow
     # `nebi follow trail|parallel|lead|orbit` (the robot driving after them) is not available yet: it fails with
-    # FOLLOW_NOT_AVAILABLE, as does a bare `nebi follow`. If `follow spotlight` fails with SUB_MODE_NOT_APPLIED, the
-    # robot did not enter the mode.
+    # FOLLOW_NOT_AVAILABLE. The style is required: a bare `nebi follow` is a usage error. If `follow spotlight` fails with
+    # TRACKING_NOT_STARTED, the robot did not start tracking the person it selected: `nebi track <id>` one yourself. With
+    # SUB_MODE_NOT_APPLIED, the robot did not enter the mode.
 
 React to the world without polling hard:
     nebi events --since <next_since> --wait 30s   # long-poll; returns as soon as something happens

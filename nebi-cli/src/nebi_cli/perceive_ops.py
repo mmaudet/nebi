@@ -106,7 +106,8 @@ class PerceiveCommands(CommandGroup):
         return {
             "count": len(tg),
             "targets": tg,
-            "note": "x,y = box center in image (0..1, 0,0 top-left). Lock with `nebi track <id>`, follow with `nebi follow`.",
+            "note": "x,y = box center in image (0..1, 0,0 top-left). Lock with `nebi track <id>`, "
+            "keep it in frame with `nebi follow spotlight`.",
         }
 
     # ------------------------------------------------------------------ look
@@ -313,7 +314,7 @@ class PerceiveCommands(CommandGroup):
                 "drive": "forward/backward/strafe, yaw, ~0-2 m/s",
                 "posture": "stand/sit, height 8-14cm, jump, flips",
                 "camera": "gimbal pitch, photo, video, zoom, live FPV",
-                "vision": "person/pet detection, tracking, 5 follow styles",
+                "vision": "person/pet detection, tracking, Spotlight (the camera keeps a target in frame)",
                 "dock": "autonomous return-to-dock & charging",
                 "led_eyes": bool(t.led_direct_supported),
                 "speaker": "built-in sound effects",

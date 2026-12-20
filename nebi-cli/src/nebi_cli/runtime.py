@@ -63,7 +63,7 @@ def agent_error_from_nebi(err: NebiError) -> AgentError:
         exit_code = S.EXIT_SAFETY
     elif isinstance(err, NebiRpcTimeoutError):
         exit_code = S.EXIT_TIMEOUT
-    elif err.code.startswith("LED_"):  # bad eye arguments (nebi.domains.led)
+    elif err.code.startswith("LED_") or err.code == "UNKNOWN_SUB_MODE":  # bad eye arguments (nebi.domains.led), bad sub-mode
         exit_code = S.EXIT_USAGE
     hint = err.hint
     if err.code == "POSTURE_UNKNOWN" and not hint:

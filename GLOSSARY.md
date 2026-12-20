@@ -16,8 +16,17 @@ the current one (`types.py` `MissionId`, `domains/_mission.py`, `telemetry.py`).
 
 **Sub-mode**:
 A number that picks a variant inside a mission, sent in the same request and optionally with `mode_params` bytes. Its
-names depend on the mission: `CameraSubMode` for CAMERA (MANUAL, four FOLLOW modes, SPOTLIGHT, EGO_INTERACTION),
+names depend on the mission: `CameraSubMode` for CAMERA (MANUAL 0, SPOTLIGHT 1, FOLLOW 2, EGO_INTERACTION 6),
 `PetSubMode` for PET (COMPANION, DOCK, UNDOCK) and `GameType` for GAME (`types.py`, `domains/games.py`, `telemetry.py`).
+
+**Spotlight**:
+The camera sub-mode that keeps the selected target in the picture while the sticks still drive the robot (`types.py`,
+`domains/tracking.py`).
+
+**Follow**:
+The camera sub-mode in which the robot drives after the target. Nobody checked it on a robot, so nebi refuses it with
+`FOLLOW_NOT_AVAILABLE`, and `nebi follow` offers Spotlight only (`domains/_mission.py`,
+`nebi-cli/src/nebi_cli/locomotion_ops.py`).
 
 **Topic**:
 A named channel of the robot's Zenoh message bus that carries one Protobuf message type, such as `/cmd/rc/joystick`. Its
@@ -52,7 +61,7 @@ instance number. nebi's fault table gives each code a severity (Info, Warning, E
 
 **Joystick word**:
 The 64-bit word that carries the whole manual control state: the sticks, roll, body height, jump, flip, posture command
-and speed gear, the emergency-stop bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it as the
+and speed gear, the pause bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it as the
 8-byte payload of UCP channel 0, which the robot publishes to `/cmd/rc/joystick`, or publishes it on that topic itself
 when no UCP session is open (`types.py`, `transport/ucp.py`, `domains/motion.py`).
 
@@ -70,6 +79,11 @@ neutral, one-shot triggers cleared, latched bits kept) after 0.25 s (`JOYSTICK_H
 from that hold word and the saved latch (`nebi-lib/README.md` "Safety invariants", `domains/motion.py`,
 `transport/ucp.py`).
 
+**Timed turn**:
+A turn on the spot by a given angle: the yaw stick is held for as long as the angle should take, since nebi reads no
+heading from the robot. The 180° button, `nebi turn` and `nebi turn around` are timed turns. Whether that stick turns
+the body of an LZ100 was not checked (`domains/motion.py` `MotionController.turn`, `docs/protocol/joystick-word.md`).
+
 ### Robot state
 
 **Posture**:
@@ -77,10 +91,18 @@ The robot's body state, reported as `robot_state` in `/status/robot/status`: neb
 called STANDING_UP), 2 JOINT_POS_CTRL and 3 BALANCING (standing). Other values of a real robot are not mapped yet, and
 100 and above exist only in the simulator (`types.py` `RobotPostureState`, `telemetry.py`).
 
+**Pause**:
+What the emergency stop does: the sticks are centred, and the robot stays paused until somebody resumes it. Bit 58 of
+the joystick word asks for it, and `is_paused` in `/status/scheduler/status` reports it. `resume()`, which is the
+cockpit's Resume button, releases it, and a second press does not. Meanwhile, the commands of `nebi` that move the robot
+are refused with `ROBOT_PAUSED`. A new client starts with the bit at 0, which may release the pause too
+(`domains/_pause.py`, `domains/motion.py`, `nebi-cli/src/nebi_cli/safety_ops.py`, `docs/protocol/joystick-word.md`).
+
 **Target**:
 A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id and a box in image
-coordinates from 0 to 1. `lock_target` asks the robot to track one by its id and `lock_point` by a point in the video
-(`types.py` `DetectedTarget`, `domains/tracking.py`).
+coordinates from 0 to 1. `lock_target` takes the id of one of them and selects it by the position of its box, and
+`lock_point` selects a point in the video; `unlock_target` cancels the selection (`types.py` `DetectedTarget`,
+`domains/tracking.py`).
 
 **Telemetry snapshot**:
 The client's live copy of the robot's state, `RobotTelemetrySnapshot`, which a decoder registered for each topic updates
@@ -137,6 +159,22 @@ cockpit routes or a section of `nebi guide`. It is found through the `nebi.exten
 `nebi-cockpit`, the FastAPI server and web page that own the one robot link (the robot's UCP endpoint takes a single
 client), decode its video and host the extensions (`nebi-cockpit/src/nebi_cockpit/connection_manager.py`,
 `nebi-cockpit/README.md`).
+
+**Control client**:
+Whoever keeps the robot under control through the cockpit: an open page that answers on `/ws/control`, a `nebi follow`
+that runs, or a script that calls `POST /api/control/heartbeat`, each of them within the last 2 s
+(`nebi-cockpit/README.md` "Follow watchdog", `nebi-cockpit/src/nebi_cockpit/follow_watchdog.py`).
+
+**Follow watchdog**:
+What releases a target and Spotlight 2 s after the last control client is gone, if they were asked for through this
+cockpit: it centres the sticks, asks for Manual and cancels the selection until the robot reports both. A robot that was
+put in another mode in the meantime, such as companion or ego, stays in it and only loses the target
+(`nebi-cockpit/src/nebi_cockpit/follow_watchdog.py`).
+
+**Maintenance**:
+The operations of the cockpit that can make the robot unusable or erase its recordings: a firmware upload, a format of
+the robot's storage and the deletion of a recording. The server refuses them with `MAINTENANCE_DISABLED`, unless it was
+started with `--allow-maintenance` (`nebi-cockpit/src/nebi_cockpit/deps.py`).
 
 **Agent runtime**:
 `AgentRuntime` of nebi-cli, the composition root of the `nebi` daemon: it dispatches the `nebi` commands and owns the

@@ -12,20 +12,100 @@ release.
 ### Added
 
 - A banner under the README title: this is a maintained fork of lukaville/nebi, it publishes nothing to PyPI, and its
-  reference robot is an LZ100 on firmware V26.11.19.01.
-- `CHANGELOG.md`, this file.
-- `CLAUDE.md` and `docs/agents/` (issue tracker, triage labels, domain docs): the instructions for coding agents.
+  reference robot is an LZ100 on firmware V26.11.19.01 (#1).
+- `CHANGELOG.md`, this file (#1).
+- `CLAUDE.md` and `docs/agents/` (issue tracker, triage labels, domain docs): the instructions for coding agents (#1).
 - `GLOSSARY.md`, the words of the protocol and of the code, and `docs/adr/0001-maintained-fork.md`, the decisions that
-  make this a maintained fork.
-- `docs/upstream.md`: the log of the contacts with upstream and of the follow-ups planned.
-- A line in the READMEs of nebi-ai, nebi-voice and nebi-patch saying that the package is frozen in this fork.
+  make this a maintained fork (#1).
+- `docs/upstream.md`: the log of the contacts with upstream and of the follow-ups planned (#1).
+- A line in the READMEs of nebi-ai, nebi-voice and nebi-patch saying that the package is frozen in this fork (#1).
+- Guides in `docs/guides/`: from the box to a cockpit on the home Wi-Fi, Spotlight and how to stop it, and what an LZ100
+  on V26.11 does differently, with troubleshooting by symptom (#29, #30, #32). Notes on the protocol in
+  `docs/protocol/`: what Mondo's reference says, what nebi does and what was seen on a real robot (#31).
+- `docs/cockpit-api.md`, every route of the cockpit and its WebSockets, written by `scripts/cockpit_api_doc.py` from the
+  OpenAPI schema, which now describes the routes, their fields and their error codes. `scripts/check.sh` fails when the
+  page is out of date (#28).
+- nebi-cockpit: the follow watchdog releases a target that was selected through this cockpit, and ends its Spotlight,
+  2 s after the last control client is gone (an open page, a `nebi follow` that runs, or a script that calls `POST
+  /api/control/heartbeat`). `/api/status` says in `control` whether it watches something and why it last stopped (#20).
+- nebi-lib: `AsyncNebiClient.add_publish_listener()` calls a function for every message that the client publishes (#20).
+- nebi-cockpit: a red banner with a Resume button while the robot is paused by an emergency stop, `POST
+  /api/motion/resume`, and `telemetry.is_paused` and `estop_unconfirmed` in `/api/status` (#19).
+- nebi-lib: `MotionController.turn()`, the timed turn that the cockpit and `nebi turn` share (#34).
+- nebi-lib and nebi-cockpit: `refresh_hz`, from 5 to 50, in `set_color()` and `POST /api/eyes/color`: how often a held
+  eye colour is sent (#50).
+- nebi-cli: `nebi follow` runs until Ctrl+C or for `--for 30s`, and releases the target when it ends. `--detach` returns
+  at once, as before. Through `nebi run` and the agent API a follow needs a duration, so nebi-ai's `robot_follow` tool,
+  which gives none, is refused (#33).
+- A smoke test of the cockpit's page in Chromium, against the simulator: `scripts/check-ui.sh`, and a CI job (#16).
+- `scripts/audit.sh`: pip-audit on every package of `uv.lock`, in CI too. CI also runs every Monday, and
+  `.github/dependabot.yml` asks for one pull request a week for the lock and one for the GitHub Actions (#7, #8).
+- nebi-lib: a probe of target selection and Spotlight for a real robot, in `nebi-lib/tests/robot`. It is skipped unless
+  `NEBI_ROBOT_HOST` is set (#12).
 
 ### Changed
 
 - `SECURITY.md`: vulnerabilities are reported through this repository's private vulnerability reporting, in place of the
-  placeholder URL.
-- `.github/workflows/publish.yml`: both jobs run only in lukaville/nebi, since the fork publishes nothing.
+  placeholder URL (#1).
+- `.github/workflows/publish.yml`: both jobs run only in lukaville/nebi, since the fork publishes nothing (#1).
+- Every package needs Python 3.11 or later, where upstream still supports 3.10. The classifiers no longer name Windows,
+  which no CI job runs on (#3).
+- The six packages are one uv workspace with a committed `uv.lock`, from which `scripts/dev-setup.sh` and CI install
+  (#4).
+- CI: the GitHub Actions are pinned to a commit, and a job stops after 20 minutes (#6, #41).
+- nebi-lib: `CameraSubMode` follows the robot's own numbers: Manual 0, Spotlight 1, Follow 2. The names `FOLLOW_TRAIL`,
+  `FOLLOW_PARALLEL`, `FOLLOW_LEAD` and `FOLLOW_ORBIT` still import, but using one raises `FOLLOW_NOT_AVAILABLE`, and so
+  does asking for Follow. The cockpit offers Spotlight and Manual, and `nebi follow`, whose style was trail by default,
+  takes `spotlight` only (#12).
+- The emergency stop is a pause that Resume in the cockpit releases. A second press used to release it, and no longer
+  does. No command of `nebi` releases it, and those that move the robot answer `ROBOT_PAUSED` meanwhile. A client that
+  reconnects by itself keeps the pause bit, which nobody tried on a robot. A new client starts with the bit at 0, and an
+  LZ100 was no longer paused then, in one try (#10, #19).
+- nebi-lib: `emergency_stop()` and `turn_around()` return a dict that says what happened, where they returned a sequence
+  number. `POST /api/motion/estop` answers `"ok": false` when the robot does not report the pause (#19, #34).
+- The 180° button and `nebi turn around` hold the yaw stick for as long as a half-turn should take, and the page has to
+  keep asking for it. Whether that stick turns the body of an LZ100 was not checked (#72). They used to pulse bit 62 of
+  the joystick word, which did nothing visible alone on an LZ100, in one try (#10, #34).
+- nebi-cockpit: the Space key no longer makes the robot jump: outside text fields and dialogs, it does nothing (#17).
+  Jump and the flips ask for a second click within 2 s, and their routes for `"confirm": true` (#18).
+- nebi-cli: `nebi mode calibrate` needs `--force`, and so do `nebi pub` and `nebi req` for the topics that can destroy
+  something, lock the owner out or move the robot past its pause. `nebi topics` marks them with `needs_force` (#22, #42,
+  #19).
+- nebi-cli: `nebi pair-ble` and `nebi setup-wifi` print `password_set` instead of the password of the robot's hotspot,
+  which `--show-secrets` prints (#26).
+
+### Removed
+
+- nebi-cockpit: `POST /api/motion/turn_around`. The page asks for its half-turn on `/ws/control` (#34).
 
 ### Fixed
 
+- nebi-lib: Spotlight works on an LZ100, and a target is selected by the position of its box, which is what starts the
+  tracking on the robot (observed, #10). A sub-mode that the robot does not apply is an error, `SUB_MODE_NOT_APPLIED`
+  (#12).
+- The robot reports the id 255 when it has no target. The cockpit showed it as `Tracking #255`, and it kept the gestures
+  of `nebi idle` off. `locked_target_id` starts at 255 too, and no longer at 0, which is a target (#12, #20).
+- nebi-lib: a program that ends without closing its client exits at once, instead of never (#43).
+- nebi-lib: the simulator keeps its HTTP port from the moment it picks it, so that no other program can take it while
+  the simulator starts (#41).
+- nebi-lib: the simulator reads every position of the sticks as a joystick word. At 70 % and at a few others, it took
+  the word for a message of the Zenoh tunnel and stopped sending its statuses (#60).
 - nebi-lib: `speech_beats` in `tts_system.py` calls `np.max()`, so that mypy passes with numpy 2.5 (#2).
+- nebi-lib: the simulator's MP4 writer and `read_audio_file` no longer use the attributes that PyAV 19.1 deprecates
+  (#9).
+- nebi-cli: the tests no longer play on the computer's speakers (#51).
+
+### Security
+
+- nebi-lib: the media client tries HTTPS first, so that the media token no longer leaves the computer outside TLS (#27).
+- nebi-patch: the same for its tokens, unless `--scheme http` asks otherwise (#45).
+- nebi-cockpit: other machines are refused without a token however the cockpit was started, `uvicorn` and the `--host`
+  of the agent's daemon included, and the logs mask `?token=` (#23).
+- nebi-cockpit: a firmware upload, a format of the storage and the deletion of a recording need `serve
+  --allow-maintenance`, and the page then asks to type a word. An upload is 2 GiB at most and is no longer held in
+  memory (#21).
+- nebi-ai: the web UI has the cockpit's Host, Origin and token checks (#24).
+- nebi-ai: `robot_command` runs a command that has a tool of its own through that tool, so that its rules apply, and
+  refuses the commands that it does not know (#25).
+- Every lower bound of a dependency starts at a version without a published advisory. With the old one of protobuf,
+  5.29.3, nebi could not send any message (#5).

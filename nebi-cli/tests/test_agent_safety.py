@@ -157,7 +157,7 @@ def test_idle_gating(env) -> None:
         return SimpleNamespace(telemetry=SimpleNamespace(**base))
 
     assert autonomy_reason(tel()) is None
-    assert autonomy_reason(tel(sub_mode_name="FOLLOW_TRAIL"))
+    assert autonomy_reason(tel(sub_mode_name="SPOTLIGHT"))
     assert autonomy_reason(tel(mission_name="PET", sub_mode_name="DOCK"))
     assert autonomy_reason(tel(tracking_active=True))
     assert autonomy_reason(tel(docked=True))

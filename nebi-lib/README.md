@@ -85,7 +85,10 @@ async def main() -> None:
         await robot.camera.start_recording()  # no still photos on LZ110 firmware: record clips instead
         await robot.camera.stop_recording()  # action=2, confirmed via camera status
         await robot.tracking.lock_point(0.5, 0.5)
-        await robot.tracking.set_follow_mode(CameraSubMode.FOLLOW_ORBIT, distance_m=2.0)
+        # Spotlight: the gimbal keeps the target framed, the joystick still drives. Raises if the robot does not enter it.
+        # Follow, which drives the robot, is not offered yet; so are the old CameraSubMode.FOLLOW_* names.
+        await robot.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)
+        await robot.motion.start_manual_camera_mode()  # leave Spotlight
 
         # Browse captured media via HTTP :8084
         album = await robot.media.list_files(limit=10)

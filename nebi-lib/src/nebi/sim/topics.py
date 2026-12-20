@@ -68,12 +68,18 @@ def _cmd_rc_joystick(robot: MockNebiRobot, d: Any, _seq: int) -> None:
     robot.apply_joystick_state(st, from_ucp_wire=False)
 
 
+# The camera sub-modes of the robot's reference. A real LZ100 (firmware V26.11.19.01) acknowledges any other number, such as
+# nebi's former Spotlight 5, with result_code 0 and the sub-mode it was in: nothing changes.
+_CAMERA_SUB_MODES = frozenset(int(m) for m in CameraSubMode)
+
+
 @_handler("/cmd/mission/request", needs_data=True)
 def _cmd_mission_request(robot: MockNebiRobot, d: Any, seq: int) -> None:
     mission, sub = int(d.mission_id), int(d.sub_mode)
+    camera = mission == int(MissionId.CAMERA)
     # Like the robot's motion controller: ego/pet interaction is acknowledged but only entered while standing.
-    ego = mission == int(MissionId.CAMERA) and sub == int(CameraSubMode.EGO_INTERACTION)
-    if not ego or robot.posture_state == RobotPostureState.BALANCING:
+    ego = camera and sub == int(CameraSubMode.EGO_INTERACTION)
+    if (not camera or sub in _CAMERA_SUB_MODES) and (not ego or robot.posture_state == RobotPostureState.BALANCING):
         robot.mission_id = mission
         robot.sub_mode = sub
     if robot.mission_id == int(MissionId.PET) and robot.sub_mode == int(PetSubMode.DOCK):

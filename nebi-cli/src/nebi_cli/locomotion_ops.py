@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nebi.exceptions import NebiError
-from nebi.types import CameraSubMode, SpeedGear, StuntDirection
+from nebi.types import CameraSubMode, RetiredCameraSubMode, SpeedGear, StuntDirection
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg, parse_xy
 from nebi_cli.motion import done_after, neutral, require_mobile
@@ -39,7 +39,7 @@ STRAFE_SPEED_FACTOR = 0.8  # strafing is slower than driving forward at the same
 GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
 GEAR_BY_NAME = {"soft": SpeedGear.SOFT, "standard": SpeedGear.STANDARD, "sport": SpeedGear.SPORT}
 
-FOLLOW_STYLES = {
+FOLLOW_STYLES: dict[str, CameraSubMode | RetiredCameraSubMode] = {
     "trail": CameraSubMode.FOLLOW_TRAIL,
     "parallel": CameraSubMode.FOLLOW_PARALLEL,
     "lead": CameraSubMode.FOLLOW_LEAD,

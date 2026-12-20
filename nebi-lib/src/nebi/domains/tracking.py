@@ -6,8 +6,8 @@ import struct
 from typing import Any
 
 from nebi.domains._base import DomainController
-from nebi.domains._mission import request_mission
-from nebi.types import CameraSubMode, MissionId
+from nebi.domains._mission import request_mission, require_applied
+from nebi.types import CameraSubMode, MissionId, RetiredCameraSubMode
 
 _CTRL_CMD = ("/cmd/tracking/ctrl_cmd", "/cmd/tracking/ctrl_cmd_ack")
 _CTRL_ACK_FIELDS = ("result", "selected_id", "start_tracking")
@@ -48,7 +48,7 @@ class TrackingController(DomainController):
 
     async def set_follow_mode(
         self,
-        sub_mode: CameraSubMode | int = CameraSubMode.FOLLOW_TRAIL,
+        sub_mode: CameraSubMode | RetiredCameraSubMode | int = CameraSubMode.SPOTLIGHT,
         distance_m: float | None = None,
         orbit_speed: float | None = None,
         *,
@@ -58,31 +58,36 @@ class TrackingController(DomainController):
         routing: int = 0,
         timeout: float = 2.0,
     ) -> dict[str, Any]:
-        """Switch follow/spotlight sub-mode and optional 9-byte Follow `mode_params`.
+        """Switch the camera sub-mode: `SPOTLIGHT` (the default) or `MANUAL` to leave it.
 
-        Per official SDK spec for Follow (`mission_id=1, sub_mode=2`):
-        `mode_params[0]=0 (trailing) | 1 (parallel)`, `[1..4]=f32 distance_m`, `[5..6]=i16 angle_deg`,
-        `[7]=orbit_direction`, `[8]=routing`.
+        Spotlight keeps the selected target framed while the joystick still drives the robot: sub-mode 1 with nine zero
+        bytes of `mode_params`. Follow (sub-mode 2), or one of the retired `CameraSubMode.FOLLOW_*` names, is not offered yet and
+        raises `NebiFollowUnavailableError` before anything is sent. If the robot's acknowledgement shows another
+        sub-mode than the requested one, `SUB_MODE_NOT_APPLIED` is raised.
+
+        Follow's 9-byte `mode_params` (kept for its return; Spotlight and Manual ignore the arguments below):
+        `[0]=0 (trailing) | 1 (parallel)`, `[1..4]=f32 distance_m`, `[5..6]=i16 angle_deg`, `[7]=orbit_direction`,
+        `[8]=routing`. `orbit_speed` is accepted for backward compatibility and ignored.
         Note: `/cmd/tracking/param_update_req` `param_id=1` is reference human height (0.1–3.0 m) and `param_id=2`
         is the UWB follow switch (0.0/1.0) — use `set_reference_height()` / `set_uwb_follow()` for those.
-        `orbit_speed` is accepted for backward compatibility and ignored (not a tracking parameter).
         """
         del orbit_speed
+        sub = int(sub_mode)  # a retired CameraSubMode.FOLLOW_* name raises here
         mode_params = b""
-        if distance_m is not None or parallel or angle_deg or orbit_direction or routing:
-            style = 1 if (parallel or int(sub_mode) == int(CameraSubMode.FOLLOW_PARALLEL)) else 0
+        if sub == int(CameraSubMode.SPOTLIGHT):
+            mode_params = bytes(9)
+        elif sub == int(CameraSubMode.FOLLOW) and (distance_m is not None or parallel or angle_deg or orbit_direction or routing):
             dist = float(distance_m) if distance_m is not None else 2.0
             mode_params = struct.pack(
                 "<BfhBB",
-                style,
+                1 if parallel else 0,
                 dist,
                 int(angle_deg),
                 int(orbit_direction) & 0xFF,
                 int(routing) & 0xFF,
             )
-        return await request_mission(
-            self._bus, int(MissionId.CAMERA), int(sub_mode), mode_params=mode_params, timeout=timeout
-        )
+        ack = await request_mission(self._bus, int(MissionId.CAMERA), sub, mode_params=mode_params, timeout=timeout)
+        return require_applied(ack, int(MissionId.CAMERA), sub)
 
     async def set_reference_height(self, height_m: float, timeout: float = 2.0) -> dict[str, Any]:
         """Set reference human height for visual tracking (`param_id=1`, clamped to 0.1–3.0 m)."""

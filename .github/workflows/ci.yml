@@ -69,3 +69,30 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  ui:
+    name: cockpit page (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: "*/pyproject.toml"
+      - name: Install the cockpit and Playwright
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -e "nebi-lib[sim]" -e "nebi-cockpit[dev,ui-test]"
+      - name: Install Chromium
+        run: .venv/bin/python -m playwright install --with-deps chromium
+      - name: Drive the cockpit page against the simulator
+        run: scripts/check-ui.sh
+      - name: Keep the screenshots and traces of the failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cockpit-page-test-results
+          path: nebi-cockpit/test-results/
+          if-no-files-found: ignore

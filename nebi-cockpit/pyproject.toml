@@ -54,6 +54,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
 ]
+ui-test = ["playwright>=1.66"]   # drives the cockpit page in Chromium (tests_ui, scripts/check-ui.sh); apart from dev so that check.sh needs no browser
 
 [project.scripts]
 nebi-cockpit = "nebi_cockpit.cli:main"

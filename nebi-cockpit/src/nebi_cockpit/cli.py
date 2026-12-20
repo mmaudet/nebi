@@ -24,7 +24,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         names = [n for n in current.split(",") if n.strip()] if current not in ("1", "true", "yes", "on", "all") else []
         os.environ[ENV_DISABLE] = ",".join([*names, *args.disable_extension])
 
-    from nebi_cockpit.app import configure_security, create_app
+    from nebi_cockpit.app import SHUTDOWN_GRACE_S, configure_security, create_app
 
     # Installed extensions plug in here; with nebi-cli installed that includes the `nebi` agent API (/agent/*),
     # so the `nebi` CLI shares this process and its single robot link.
@@ -35,7 +35,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     configure_security(app, bind_host=args.host, token=token)
     if token:
         announce_token(args.host, args.port, token)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -28,15 +28,13 @@ from fastapi import APIRouter, Body, FastAPI, Request
 
 from nebi_cli.runtime import AgentRuntime
 from nebi_cli.settings import CACHE_DIR, DEFAULT_PORT
-from nebi_cockpit.app import configure_security, create_app
+from nebi_cockpit.app import SHUTDOWN_GRACE_S, configure_security, create_app
 from nebi_cockpit.extensions import ServerExtensionContext
 from nebi_cockpit.security import announce_token, token_for_host
 
 __all__ = ["AGENT_EXTENSION_NAME", "DEFAULT_PORT", "attach_agent", "create_agent_app", "main"]
 
 AGENT_EXTENSION_NAME = "nebi-cli"
-
-SHUTDOWN_GRACE_S = 2  # how long the requests still in progress may take to end once `nebi down` stops the process
 
 # Set while `create_agent_app` builds its cockpit app: the entry-point extension then leaves the agent to it.
 _standalone_build: contextvars.ContextVar[bool] = contextvars.ContextVar("nebi_agent_standalone_build", default=False)
@@ -118,7 +116,6 @@ def main() -> None:
     configure_security(app, bind_host=args.host, token=token)
     if token:
         announce_token(args.host, args.port, token, prog="nebi-daemon")
-    # A page that plays the video holds a response without an end, and uvicorn would wait for it for ever.
     config = uvicorn.Config(
         app, host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=SHUTDOWN_GRACE_S
     )

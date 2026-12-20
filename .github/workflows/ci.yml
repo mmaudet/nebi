@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 4 * * 1"        # Monday 04:23 UTC: a new advisory or a breaking release shows up without a push
   workflow_dispatch:
 
 concurrency:
@@ -46,6 +48,25 @@ jobs:
         run: uv sync --locked
       - name: Lint, type-check and test
         run: scripts/check.sh
+
+  audit:
+    name: known vulnerabilities of uv.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"      # the uv that wrote uv.lock
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: audit
+      - name: Look up every locked package in PyPI's advisories
+        run: scripts/audit.sh
 
   build:
     name: build and smoke-test packages

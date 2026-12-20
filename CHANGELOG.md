@@ -133,6 +133,8 @@ release.
 - nebi-lib: the simulator's MP4 writer and `read_audio_file` no longer use the attributes that PyAV 19.1 deprecates
   (#9).
 - nebi-cli: the tests no longer play on the computer's speakers (#51).
+- nebi-lib: the simulator's restart test no longer fails when one more video access unit arrives than it waits for
+  (#88).
 
 ### Security
 

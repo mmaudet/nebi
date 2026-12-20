@@ -46,12 +46,15 @@ alone: raise one by hand when the code needs a newer version, or when an advisor
 ## Before sending a change
 
 ```bash
-scripts/check.sh              # ruff + mypy + architecture/licence tests + every package's tests; must pass
+scripts/check.sh              # ruff + mypy + docs/cockpit-api.md + root tests + every package's tests; must pass
 ```
 
 - Keep the dependency direction: nebi never imports nebi_cockpit / nebi_cli, and nebi-cockpit never imports
   nebi_cli (`tests/test_architecture.py` enforces it).
 - Keep the joystick dead-man layers and the bit-59 latch invariants described in the package READMEs.
+- After a change to a route, a body or a WebSocket of the cockpit, run `.venv/bin/python scripts/cockpit_api_doc.py` and
+  commit `docs/cockpit-api.md`, which it writes from the docstrings and the schemas. The check fails when that page is
+  out of date.
 - Test robot-facing changes on the simulator first. When you test on hardware, supervise the robot and give it room.
 
 ## Testing the cockpit page

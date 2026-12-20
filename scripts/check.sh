@@ -7,6 +7,7 @@ PY="$VENV/bin/python"
 cd "$ROOT"
 "$VENV/bin/ruff" check .
 "$VENV/bin/mypy"
+"$PY" scripts/cockpit_api_doc.py --check     # docs/cockpit-api.md is up to date
 "$PY" -m pytest -q tests                     # architecture / dependency rules
 PKGS="nebi-lib nebi-cockpit nebi-cli nebi-voice nebi-patch nebi-ai"
 for pkg in $PKGS; do

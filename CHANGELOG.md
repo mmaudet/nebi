@@ -110,8 +110,10 @@ release.
   field, and no longer a 500. The page says which field is wrong and why, where it said `[object Object]` (#68).
 - nebi-cli: `nebi follow` right after a release no longer takes the released target for a current one, and keeps the
   target that `nebi track` has just selected (#73).
-- nebi-cli: a `nebi follow` that learns late that it is over, because the robot answers late, no longer ends the one
-  that was started since (#83).
+- nebi-cli: a `nebi follow` that learns late that it is over, because the robot answers late, no longer ends the follow
+  or the target that somebody asked for since. A new follow takes the place of the one that runs, whose end used to end
+  it too. `nebi unfollow` and the end of a follow ask for Manual and release the target at once, as `nebi stop` does
+  (#83).
 - nebi-cockpit: the follow watchdog asks again when the robot did not get a release that somebody asked for (#73).
 - nebi-lib and nebi-cockpit: several texts said something wrong. Refresh counted "undefined" faults when the robot did
   not answer, the hint of a fault named a button that does not exist, and the hint after a power-on left out the

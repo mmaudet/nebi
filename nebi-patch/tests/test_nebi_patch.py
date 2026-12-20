@@ -519,7 +519,7 @@ def test_streaming_upload_v1_v2_and_auto_fallback_against_mock_server(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        status = check_robot_ota(host="127.0.0.1", port=port, bearer_token="test-bearer")
+        status = check_robot_ota(host="127.0.0.1", port=port, scheme="http", bearer_token="test-bearer")
         assert status["scheme"] == "http"
         assert status["health"] == {"status": "ok"}
 
@@ -527,7 +527,9 @@ def test_streaming_upload_v1_v2_and_auto_fallback_against_mock_server(
         payload = pkg.read_bytes()
 
         # 1. V1 multipart upload + local verify + remote /list size verification
-        up1 = upload_firmware(pkg, host="127.0.0.1", port=port, mode="v1", bearer_token="test-bearer", chunk_size=16384)
+        up1 = upload_firmware(
+            pkg, host="127.0.0.1", port=port, scheme="http", mode="v1", bearer_token="test-bearer", chunk_size=16384
+        )
         assert up1.status_code == 200
         assert up1.remote_verified
         assert received_v1["filename"] == "V26.10.28.04_lz110.zip"
@@ -540,6 +542,7 @@ def test_streaming_upload_v1_v2_and_auto_fallback_against_mock_server(
             pkg,
             host="127.0.0.1",
             port=port,
+            scheme="http",
             mode="v2",
             upgrade_id="test-uid-123",
             upload_token="tok-secret-99",
@@ -574,6 +577,7 @@ def test_streaming_upload_v1_v2_and_auto_fallback_against_mock_server(
             pkg,
             host="127.0.0.1",
             port=port,
+            scheme="http",
             mode="auto",
             device_id="TEST-SN-001",
             bearer_token="auto-bearer",

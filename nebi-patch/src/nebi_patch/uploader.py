@@ -13,7 +13,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from nebi_patch.packer import md5_file, parse_mass_cfg, sha256_file
 from nebi_patch.validator import SafetyValidationError, verify_package
@@ -149,9 +149,9 @@ def _read_response_after_stream(
 
 
 def detect_scheme(host: str, port: int = DEFAULT_OTA_PORT, timeout: float = 5.0) -> str:
-    """Probe `md_upgrade` on `host:port` to determine whether HTTP or HTTPS responds."""
+    """Probe `md_upgrade` on `host:port` to determine whether HTTPS, tried first, or HTTP responds. The probe carries no token."""
     last_err: Exception | None = None
-    for scheme in ("http", "https"):
+    for scheme in ("https", "http"):
         conn: http.client.HTTPConnection | None = None
         try:
             conn = _make_connection(host, port, scheme, timeout)
@@ -168,6 +168,23 @@ def detect_scheme(host: str, port: int = DEFAULT_OTA_PORT, timeout: float = 5.0)
     raise ConnectionError(f"Could not reach md_upgrade on {host}:{port} via HTTP or HTTPS: {last_err}")
 
 
+def _refuse_plain_http(host: str, port: int) -> NoReturn:
+    raise ValueError(
+        f"{host}:{port} answers in plain HTTP only, so anyone who listens on the network could read the token. "
+        "No token was sent. Use --scheme http to send it anyway."
+    )
+
+
+def _resolve_scheme(host: str, port: int, scheme: str, *, timeout: float, has_token: bool) -> str:
+    """The scheme that was asked for or, with `auto`, the one that answers. Only an explicit `http` takes a token to plain HTTP."""
+    if scheme != "auto":
+        return scheme
+    resolved = detect_scheme(host, port, timeout)
+    if has_token and resolved == "http":
+        _refuse_plain_http(host, port)
+    return resolved
+
+
 def check_robot_ota(
     host: str = "192.168.7.1",
     port: int = DEFAULT_OTA_PORT,
@@ -176,8 +193,8 @@ def check_robot_ota(
     bearer_token: str | None = None,
 ) -> dict[str, Any]:
     """Query `GET /health` and `GET /list` on the robot's `md_upgrade` server."""
-    resolved = detect_scheme(host, port, timeout) if scheme == "auto" else scheme
     headers = _auth_headers(bearer_token)
+    resolved = _resolve_scheme(host, port, scheme, timeout=timeout, has_token=bool(headers))
     out: dict[str, Any] = {"scheme": resolved, "host": host, "port": port}
     for path, key in (("/health", "health"), ("/list", "packages")):
         conn = _make_connection(host, port, resolved, timeout)
@@ -639,7 +656,8 @@ def upload_firmware(
 
     md5_hex, file_size = md5_file(file_path)
     sha256_hex = sha256_file(file_path)
-    resolved = detect_scheme(host, port, timeout=min(timeout, 5.0)) if scheme == "auto" else scheme
+    has_token = mode == "v2" or bool(upload_token or resolve_bearer_token(bearer_token))
+    resolved = _resolve_scheme(host, port, scheme, timeout=min(timeout, 5.0), has_token=has_token)
 
     t0 = time.monotonic()
     active_mode = mode
@@ -681,6 +699,8 @@ def upload_firmware(
                 )
                 # If `auto` hits 401/403 without an Upload-Token, mint a V2 session over Zenoh and switch to V2.
                 if status in (401, 403) and active_mode == "auto" and not active_token:
+                    if scheme == "auto" and resolved == "http":
+                        _refuse_plain_http(host, port)
                     active_uid, active_token = _mint_v2_session(
                         file_path=file_path,
                         host=host,
@@ -814,7 +834,7 @@ async def trigger_zenoh_ota(
     )
 
     if upgrade_id and upload_token:
-        resolved = detect_scheme(host, ota_port, timeout=5.0) if scheme == "auto" else scheme
+        resolved = _resolve_scheme(host, ota_port, scheme, timeout=5.0, has_token=True)
         http_res = trigger_v2_http_install(
             host=host,
             port=ota_port,

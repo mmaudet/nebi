@@ -58,7 +58,7 @@ def autonomy_reason(c: AsyncNebiClient) -> str | None:
     t = c.telemetry
     if t.docked:
         return "docked"
-    if t.tracking_active or t.locked_target_id:
+    if t.tracking_active:  # not `locked_target_id`: the robot reports 255 while it has no target
         return "tracking/following a target"
     if t.active_game:
         return "playing a game"

@@ -157,6 +157,7 @@ def test_idle_gating(env) -> None:
         return SimpleNamespace(telemetry=SimpleNamespace(**base))
 
     assert autonomy_reason(tel()) is None
+    assert autonomy_reason(tel(locked_target_id=255)) is None  # the robot's tracking_id while it has no target
     assert autonomy_reason(tel(sub_mode_name="SPOTLIGHT"))
     assert autonomy_reason(tel(mission_name="PET", sub_mode_name="DOCK"))
     assert autonomy_reason(tel(tracking_active=True))

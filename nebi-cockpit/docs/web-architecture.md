@@ -110,7 +110,7 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
   CLI, curl, nebi drive) pass. A request from another machine (a non-loopback peer, or one that went through a proxy:
   `X-Forwarded-For`, `X-Real-IP`, `Forwarded`) is refused with a 403 unless it presents the token (`X-Pynebi-Token`,
   `?token=` or a cookie), however the app was started. A non-loopback `--host` generates one (or takes `PYNEBI_TOKEN`);
-  without a token only this machine is served.
+  without a token only this machine is served. The server's log masks the value of `?token=`.
 - **Dead-man layers:**
   1. The browser re-sends a held stick every ≤80 ms and sends neutral on release, blur or hidden tab.
   2. The server `/ws/control` dead-man applies neutral even while the link is down.

@@ -21,6 +21,8 @@ reach it through the user's browser:
   is a loopback peer (local CLI, local helper services; `::ffff:127.0.0.1` included) that sends none of the proxy
   headers `X-Forwarded-For`, `X-Real-IP`, `Forwarded`: a proxy on this machine connects from loopback whoever its
   callers are. The Host/Origin checks already cover local browsers.
+* **Logs**: uvicorn logs the request line, so `SecurityMiddleware` masks the value of `?token=` in its access and
+  error logs.
 """
 
 from __future__ import annotations
@@ -28,14 +30,16 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import logging
 import os
+import re
 import secrets
 import socket
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, unquote_plus, urlsplit
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -198,6 +202,39 @@ def announce_token(host: str, port: int, token: str, prog: str = "nebi-cockpit")
     )
 
 
+_QUERY_PAIR = re.compile(r"""(^|[?&])([^=&\s"'?]+)=([^&\s]*)""")  # a value may hold raw quotes: it ends at `&` or a space
+
+
+def mask_token(text: str) -> str:
+    """`text` with the value of every `token` query parameter replaced by `***`, the rest of it untouched.
+    The name is read as the server reads it (percent-decoded), so `to%6Ben=...` is masked too."""
+
+    def mask(m: re.Match[str]) -> str:
+        lead, name, _value = m.groups()
+        return f"{lead}{name}=***" if unquote_plus(name).lower() == "token" else m.group(0)
+
+    return _QUERY_PAIR.sub(mask, text)
+
+
+class _MaskTokenFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = mask_token(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(mask_token(a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+_MASK_TOKEN_FILTER = _MaskTokenFilter()
+
+
+def mask_token_in_server_logs() -> None:
+    """Mask `token=` in uvicorn's log lines, which hold the whole request line: the access log for HTTP, the
+    error log for WebSockets. Idempotent; built into `SecurityMiddleware`, which is what reads `?token=`."""
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logging.getLogger(name).addFilter(_MASK_TOKEN_FILTER)
+
+
 def _token_exempt(path: str) -> bool:
     return path in _TOKEN_EXEMPT_PATHS or path.startswith("/static/")
 
@@ -212,11 +249,13 @@ def _is_local_peer(peer: str | None, headers: Mapping[str, str]) -> bool:
 
 
 class SecurityMiddleware:
-    """Pure ASGI middleware (covers WebSocket handshakes, which `BaseHTTPMiddleware` does not)."""
+    """Pure ASGI middleware (covers WebSocket handshakes, which `BaseHTTPMiddleware` does not).
+    Building it also masks `?token=` in uvicorn's logs (`mask_token_in_server_logs`)."""
 
     def __init__(self, app: ASGIApp, get_config: Callable[[], SecurityConfig]) -> None:
         self.app = app
         self.get_config = get_config
+        mask_token_in_server_logs()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         kind = scope.get("type")

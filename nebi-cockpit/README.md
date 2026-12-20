@@ -63,7 +63,7 @@ unless it presents one (header `X-Pynebi-Token`, `?token=` or cookie). `--host 0
 generates it and prints it at start. `PYNEBI_TOKEN` chooses it, and gives one to `uvicorn nebi_cockpit.app:create_app
 --factory` or any other way of serving the app (with no token, only this machine is served). Loopback peers never need
 it, except behind a reverse proxy on this machine: a request carrying `X-Forwarded-For`, `X-Real-IP` or `Forwarded`
-counts as coming from another machine. Host/Origin checks always apply.
+counts as coming from another machine. The server's log masks the value of `?token=`. Host/Origin checks always apply.
 
 ## Layout
 

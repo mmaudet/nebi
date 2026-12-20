@@ -95,14 +95,14 @@ Each way has a menu entry in the cockpit and a command.
 ```bash
 nebi up --sim                           # starts the simulator and connects to it
 nebi state                              # prints what the simulated robot reports
-nebi down                               # stops motion; see below for the background process
+nebi down                               # stops motion, disconnects, ends the background process of `nebi up`
 ```
 
-`nebi down` stops the motion and answers `"stopped": false`: the background process that `nebi up` started keeps
-running. This is a known defect ([issue 65][]). To end the process, use its id, which is in `daemon.pid` in the cache
-folder: `kill "$(cat ~/.cache/pynebi/daemon.pid)"`, unless `NEBI_CACHE_DIR` moved it.
+A background process that has not ended within 8 s is an error, `DAEMON_STILL_RUNNING`, which gives its process id and
+the place of its log. When the commands go through a cockpit that you started yourself, `nebi down` only stops the
+motion (`"embedded": true`).
 
-Source: `nebi up --help`, `nebi discover --help`, `nebi down --help` and the flows in `nebi.flows`.
+Source: `nebi up --help`, `nebi discover --help`, `cmd_down` in `nebi_cli.cli` and the flows in `nebi.flows`.
 
 ## What survives a power-off
 
@@ -218,4 +218,3 @@ Source, for the code that writes files: `nebi.md_ts.identity`, `nebi.latch`, and
   `BLE_ROBOT_KEY_CHANGED` is read from that code and was not tried on a robot.
 
 [issue 10]: https://github.com/mmaudet/nebi/issues/10
-[issue 65]: https://github.com/mmaudet/nebi/issues/65

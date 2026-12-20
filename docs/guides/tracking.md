@@ -76,13 +76,15 @@ nebi follow spotlight               # the same until you press Ctrl+C
 - **The follow watchdog.** With no cockpit page that answers, no `nebi follow` and no heartbeat for 2 seconds, the
   cockpit centres the sticks, asks for Manual and releases the target, and tries again every second until the robot
   shows it. A robot that somebody put in another mode in the meantime stays in it: only its target is released. A page
-  that is open counts, even if it did not start the follow. The watchdog does not sit the robot and does not touch the
-  emergency stop. It watches only what this cockpit started: a follow started from the robot's remote or from the phone
-  app is left alone. (code, `follow_watchdog.py` in `nebi-cockpit`) `control` in the cockpit's `/api/status` shows
-  whether it is armed, and why it last stopped something.
-- **`nebi stop` does not stop a follow that has started.** It zeroes the sticks, silences speech and pauses the robot's
-  idle life, and the target and Spotlight stay as they are. A `nebi follow` that is still starting is given up:
-  `FOLLOW_CANCELLED`. (code, `stop` and `follow` in `nebi_cli.locomotion_ops`; [issue 73][i73])
+  that is open counts, even if it did not start the follow. After `nebi stop`, `nebi unfollow` or the end of a
+  `nebi follow`, nothing counts any more: when the robot has not shown the release about 2 seconds later, the watchdog
+  asks for it again. It does not sit the robot and does not touch the emergency stop. It watches only what this cockpit
+  started: a follow started from the robot's remote or from the phone app is left alone. (code, `follow_watchdog.py` in
+  `nebi-cockpit`) `control` in the cockpit's `/api/status` shows whether it is armed, and why it last stopped something.
+- **`nebi stop`** centres the sticks, asks for Manual, releases the target, silences speech and pauses the robot's idle
+  life. It does not wait for the robot: `nebi state` shows whether the target is released. Docking, companion and ego
+  go on: there, a robot only loses a target that nebi selected. A `nebi follow` that is still starting is given up:
+  `FOLLOW_CANCELLED`. (code, `stop` and `follow` in `nebi_cli.locomotion_ops`)
 - **The emergency stop** (the E-STOP button, Esc twice, or `nebi estop`) pauses the robot, and **Resume** in the cockpit
   releases it. nebi does not release the target on a pause, but `nebi unfollow` and `nebi mode manual` still work on a
   paused robot. Whether the robot ends Spotlight on a pause was not checked. What a pause does to the body is in the
@@ -105,10 +107,10 @@ Not checked on a robot:
 - Follow.
 - A person who comes back within 4 s of being lost.
 - The watchdog: [issue 10][i10] records no page closed and no `nebi follow` killed on a robot. It does not say either
-  whether `nebi follow`, `nebi track` and `nebi unfollow` were used. They ran on the simulator for this guide.
+  whether `nebi follow`, `nebi track`, `nebi unfollow` and `nebi stop` were used. They ran on the simulator for this
+  guide.
 - What the Detect and Positioning menus of the Follow tab do. See
   [Where nebi differs](../protocol/target-selection.md#where-nebi-differs).
 
 [i10]: https://github.com/mmaudet/nebi/issues/10
-[i73]: https://github.com/mmaudet/nebi/issues/73
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide

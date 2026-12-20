@@ -5,8 +5,9 @@ colour or an animated expression, for a time or until released. Releasing just s
 takes the eyes back by itself a moment later.
 
 * `GET  /api/eyes`             -> `{status, expressions, presets, connected}` (works while disconnected)
-* `POST /api/eyes/color`       `{r, g, b, w?, hex?, hold_sec?: number|null, brightness?}`; `hold_sec: null` holds
-                                until `/api/eyes/release`
+* `POST /api/eyes/color`       `{r, g, b, w?, hex?, hold_sec?: number|null, brightness?, refresh_hz?}`;
+                                `hold_sec: null` holds until `/api/eyes/release`; `refresh_hz` (5 to 50) is how often
+                                the held colour is sent to the robot
 * `POST /api/eyes/expression`  `{name, loops?, brightness?}`; `loops: 0` repeats until release
 * `POST /api/eyes/release`     back to the firmware eyes
 
@@ -22,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import Field
 
-from nebi.domains.led import DEFAULT_HOLD_S, LedController, led_error
+from nebi.domains.led import DEFAULT_HOLD_S, DEFAULT_REFRESH_HZ, LedController, led_error
 from nebi_cockpit.deps import ClientDep, ManagerDep
 from nebi_cockpit.schemas import _Body
 
@@ -51,6 +52,7 @@ class EyesColorBody(_Body):
     hex: str | None = None  # "#rrggbb" or "#rrggbbww"; overrides r/g/b/w when given
     hold_sec: float | None = DEFAULT_HOLD_S  # null: until release
     brightness: float = 1.0
+    refresh_hz: float = DEFAULT_REFRESH_HZ
 
 
 class EyesExpressionBody(_Body):
@@ -85,7 +87,9 @@ async def api_eyes(manager: ManagerDep) -> dict[str, Any]:
 
 @router.post("/color")
 async def api_eyes_color(body: EyesColorBody, client: ClientDep) -> dict[str, Any]:
-    return await client.system.set_color(*_rgbw(body), hold_sec=body.hold_sec, brightness=body.brightness)
+    return await client.system.set_color(
+        *_rgbw(body), hold_sec=body.hold_sec, brightness=body.brightness, refresh_hz=body.refresh_hz
+    )
 
 
 @router.post("/expression")

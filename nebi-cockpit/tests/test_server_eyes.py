@@ -45,6 +45,23 @@ def test_color_until_release_reaches_sim_then_release_stops_frames() -> None:
         assert sim.led_frames == n
 
 
+def test_a_colour_held_at_25_hz_reaches_the_sim_at_that_rate_until_the_release() -> None:
+    app = create_app(start_simulator=True)
+    with TestClient(app) as tc:
+        sim = app.state.manager.simulator
+        st = tc.post("/api/eyes/color", json={"hex": "#0000ff", "hold_sec": None, "refresh_hz": 25}).json()
+        assert st["refresh_hz"] == 25
+        assert _wait(lambda: sim.led_frames >= 2)
+        n = sim.led_frames
+        time.sleep(2.0)
+        assert 35 <= sim.led_frames - n <= 55
+        tc.post("/api/eyes/release")
+        time.sleep(0.1)  # what was on its way
+        n = sim.led_frames
+        time.sleep(0.5)
+        assert sim.led_frames == n
+
+
 def test_expression_and_timed_color() -> None:
     app = create_app(start_simulator=True)
     with TestClient(app) as tc:
@@ -65,6 +82,8 @@ def test_eye_errors_are_structured_400() -> None:
             ("/api/eyes/color", {"hex": "blue"}, "LED_BAD_COLOR"),
             ("/api/eyes/color", {"r": 300}, "LED_BAD_COLOR"),
             ("/api/eyes/color", {"hold_sec": -2}, "LED_BAD_HOLD"),
+            ("/api/eyes/color", {"refresh_hz": 4}, "LED_BAD_REFRESH"),
+            ("/api/eyes/color", {"refresh_hz": 51}, "LED_BAD_REFRESH"),
             ("/api/eyes/color", {"brightness": 3}, "LED_BAD_BRIGHTNESS"),
         ):
             r = tc.post(path, json=body)

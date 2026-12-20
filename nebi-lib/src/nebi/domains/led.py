@@ -7,13 +7,13 @@ means stopping. One background loop runs at a time; every call replaces the prev
 
 Public API (on `robot.system`, also reachable as `robot.eyes`):
 
-* `set_color(r, g, b, w=0, hold_sec=30.0, brightness=1.0)`: `hold_sec=None` holds until `release()`;
+* `set_color(r, g, b, w=0, hold_sec=30.0, brightness=1.0, refresh_hz=5.0)`: `hold_sec=None` holds until `release()`;
 * `play_expression(name, loops=1, brightness=1.0)`: `loops=0` repeats until `release()`;
 * `release()` / `stop()`: stop sending, the firmware eyes come back;
 * `list_expressions()`, `eyes_status()`.
 
 Bad arguments raise `NebiError` with `code` (`LED_BAD_COLOR`, `LED_BAD_HOLD`, `LED_BAD_LOOPS`,
-`LED_BAD_BRIGHTNESS`, `LED_UNKNOWN_EXPRESSION`), `message` and `hint`.
+`LED_BAD_BRIGHTNESS`, `LED_BAD_REFRESH`, `LED_UNKNOWN_EXPRESSION`), `message` and `hint`.
 """
 
 from __future__ import annotations
@@ -35,7 +35,11 @@ logger = logging.getLogger(__name__)
 
 LED_COUNT = 14  # [0..6] left eye, [7..13] right eye
 LED_FRAME_INTERVAL_S = 0.04  # 25 Hz animation frames
-LED_HOLD_REFRESH_S = 0.20  # the firmware takes the eyes back unless frames keep coming (~5 Hz is plenty)
+# How often a held colour is sent again: the firmware takes the eyes back unless frames keep coming. The default is enough
+# for a seated robot. A standing LZ100 shows its own eye animation between the frames, less of it at a higher rate
+# (https://github.com/mmaudet/nebi/issues/10).
+DEFAULT_REFRESH_HZ = 5.0  # the lowest rate too
+MAX_REFRESH_HZ = 50.0
 EYE_ANIMATION_STEPS = 36  # ~1.44 s per loop at 25 Hz
 DEFAULT_HOLD_S = 30.0
 MAX_HOLD_S = 24 * 3600.0
@@ -197,6 +201,17 @@ def _check_brightness(brightness: Any) -> float:
     return v
 
 
+def _check_refresh(refresh_hz: Any) -> float:
+    try:
+        v = float(refresh_hz)
+    except (TypeError, ValueError):
+        v = math.nan
+    if not DEFAULT_REFRESH_HZ <= v <= MAX_REFRESH_HZ:
+        raise led_error("LED_BAD_REFRESH", f"refresh_hz={refresh_hz!r} is out of range.",
+                        f"refresh_hz is {DEFAULT_REFRESH_HZ:g}..{MAX_REFRESH_HZ:g} frames a second.", refresh_hz=refresh_hz)
+    return v
+
+
 def scale_pixel(pixel: int, k: float) -> int:
     """Scale every channel of a packed `0xRRGGBBWW` pixel by `k` (0..1)."""
     if k >= 1.0:
@@ -246,22 +261,24 @@ class LedController(DomainController):
         return st
 
     async def set_color(self, r: int, g: int, b: int, w: int = 0, *, hold_sec: float | None = DEFAULT_HOLD_S,
-                        brightness: float = 1.0) -> dict[str, Any]:
+                        brightness: float = 1.0, refresh_hz: float = DEFAULT_REFRESH_HZ) -> dict[str, Any]:
         """Show a solid colour on both eyes. `hold_sec=None` holds until `release()`, `0` sends a single frame
-        (the firmware takes back the eyes a moment later). Black (0,0,0,0) holds the eyes dark."""
+        (the firmware takes back the eyes a moment later). Black (0,0,0,0) holds the eyes dark. `refresh_hz` (5 to 50) is how
+        often the held colour is sent: a higher rate lets less of a standing robot's own eye animation through."""
         chans = [_check_channel(n, v) for n, v in (("r", r), ("g", g), ("b", b), ("w", w))]
         k = _check_brightness(brightness)
         hold = self._check_hold(hold_sec)
+        rate = _check_refresh(refresh_hz)
         async with self._led_lock:
             await self._stop_locked()
             scaled = [round(c * k) for c in chans]
             pixels = [pack_rgbw(*scaled)] * LED_COUNT
             self._publish_led_pixels(pixels)
             self._led_state = {"mode": "color", "color": "#{:02x}{:02x}{:02x}".format(*chans[:3]), "rgbw": chans,
-                               "brightness": k, "hold_sec": hold}
+                               "brightness": k, "hold_sec": hold, "refresh_hz": rate}
             if hold is None or hold > 0:
                 self._led_until = None if hold is None else time.monotonic() + hold
-                self._led_task = asyncio.create_task(self._hold_solid_led(pixels, hold))
+                self._led_task = asyncio.create_task(self._hold_solid_led(pixels, hold, 1.0 / rate))
             return self.eyes_status() | {"ok": True}
 
     async def play_expression(self, name: str, loops: int = 1, brightness: float = 1.0) -> dict[str, Any]:
@@ -368,16 +385,23 @@ class LedController(DomainController):
             self._led_last_error = str(exc)
             logger.debug("LED animation stopped: %s", exc)
 
-    async def _hold_solid_led(self, pixels: list[int], duration_sec: float | None = DEFAULT_HOLD_S) -> None:
-        """Re-send the colour at ~5 Hz so the firmware does not take the eyes back (until the deadline, if any)."""
-        deadline = None if duration_sec is None else time.monotonic() + duration_sec
+    async def _hold_solid_led(self, pixels: list[int], duration_sec: float | None, interval_sec: float) -> None:
+        """Re-send the colour, paced against a monotonic clock, so the firmware does not take the eyes back (until the
+        deadline, if any)."""
+        start = time.monotonic()
+        deadline = math.inf if duration_sec is None else start + duration_sec
+        due = start + interval_sec
         try:
-            while deadline is None or time.monotonic() < deadline:
-                await asyncio.sleep(LED_HOLD_REFRESH_S if deadline is None else
-                                    max(0.0, min(LED_HOLD_REFRESH_S, deadline - time.monotonic())))
-                if deadline is not None and time.monotonic() >= deadline:
+            while due < deadline:
+                await asyncio.sleep(max(0.0, due - time.monotonic()))
+                now = time.monotonic()
+                if now >= deadline:  # the program was busy until after the end
                     break
                 self._publish_led_pixels(pixels)
+                due += interval_sec
+                if due <= now:  # it was busy for longer than an interval: the frames that it missed are not sent
+                    due = now + interval_sec
+            await asyncio.sleep(max(0.0, deadline - time.monotonic()))  # the colour is held until then
         except Exception as exc:  # bus closed (disconnect): cosmetic, just stop
             self._led_last_error = str(exc)
             logger.debug("LED hold stopped: %s", exc)

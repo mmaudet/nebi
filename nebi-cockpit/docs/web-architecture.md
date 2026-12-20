@@ -98,7 +98,7 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
 - `IntercomHub` shares the robot's single intercom across browser tabs: the robot mic is switched off when the last tab leaves, and only one tab can talk at a time (each talk press restarts `seq_num_audio` at `0`, which resets the robot audio service's jitter buffer).
 - UI: Sound tab → **Intercom** card. *Push to talk* (default; hold the button or `T`) or *Open mic* (full duplex; `T` toggles mute). The mic needs a secure context (`http://127.0.0.1` / `localhost` or HTTPS); over plain-HTTP LAN addresses the card falls back to listen-only.
 - REST: `POST /api/audio/intercom {"enabled": bool}`, `GET /api/audio/intercom` (status).
-- Eyes (`routes_eyes.py`, `static/js/eyes.js`, Sound tab "Eyes" card): `GET /api/eyes`, `POST /api/eyes/color {hex|r,g,b,w, hold_sec|null, brightness}`, `POST /api/eyes/expression {name, loops (0 = until release), brightness}`, `POST /api/eyes/release` (stop sending; the firmware eyes come back).
+- Eyes (`routes_eyes.py`, `static/js/eyes.js`, Sound tab "Eyes" card): `GET /api/eyes`, `POST /api/eyes/color {hex|r,g,b,w, hold_sec|null, brightness, refresh_hz (5 to 50)}`, `POST /api/eyes/expression {name, loops (0 = until release), brightness}`, `POST /api/eyes/release` (stop sending; the firmware eyes come back).
 - Simulator: `MockNebiRobot` implements the robot audio service's behaviour (op codes, seq-0 sessions, decoding the downlink) and streams a robot-mic uplink with room tone, a chirp every 3 s and a ~360 ms echo of whatever you say, so the round trip can be heard without hardware.
 
 ## Security and safety (2026-11-18)

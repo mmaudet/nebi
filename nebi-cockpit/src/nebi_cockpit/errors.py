@@ -36,7 +36,8 @@ _UNSUPPORTED_CODES = frozenset({"CAMERA_PHOTO_UNSUPPORTED", "CAMERA_HORIZON_LOCK
 _BAD_REQUEST_CODES = frozenset(
     {
         "UNKNOWN_ENGINE", "UNKNOWN_PRESET", "BAD_TEXT",  # /api/voice
-        "LED_BAD_COLOR", "LED_BAD_HOLD", "LED_BAD_LOOPS", "LED_BAD_BRIGHTNESS", "LED_UNKNOWN_EXPRESSION",  # /api/eyes
+        "LED_BAD_COLOR", "LED_BAD_HOLD", "LED_BAD_LOOPS", "LED_BAD_BRIGHTNESS", "LED_BAD_REFRESH",  # /api/eyes
+        "LED_UNKNOWN_EXPRESSION",  # /api/eyes
         "UNKNOWN_SUB_MODE",  # /api/motion/mission, /api/tracking/follow_mode
         "CONFIRM_REQUIRED",  # /api/motion/jump and /flip without "confirm": true
     }

@@ -30,7 +30,7 @@ export function updateTelemetryDom(t) {
   // Video overlay chips
   $("hud-posture").textContent = t.charging && t.is_locked ? `${t.posture_name} · LOCKED (CHARGING)` : t.posture_name;
   $("hud-mission").textContent = `${titleCase(String(t.mission_name).toLowerCase())} · ${titleCase(String(t.sub_mode_name).toLowerCase())}`;
-  const tracking = t.tracking_active || t.locked_target_id;
+  const tracking = t.tracking_active; // the robot reports tracking_id 255 while it has no target, so that id says nothing
   $("track-badge").classList.toggle("hidden", !tracking);
   if (tracking) $("track-badge-txt").textContent = `Tracking #${t.locked_target_id}`;
   $("video-empty").classList.toggle("hidden", state.useMjpegFallback || Date.now() - state.lastFrameAt < 3000);

@@ -77,6 +77,17 @@ def test_the_check_fails_on_a_page_that_is_out_of_date_and_names_the_command(scr
     assert script.main() == 0
 
     page = script.PAGE.read_text(encoding="utf-8")
-    script.PAGE.write_text(page.replace("- `gear`: integer, default `2`.", "- `gear`: integer, default `3`."), encoding="utf-8")
+    script.PAGE.write_text(
+        page.replace("- `gear`: integer, 1 to 3, default `2`.", "- `gear`: integer, 1 to 3, default `3`."), encoding="utf-8"
+    )
     assert script.main() == 1
     assert script.COMMAND in capsys.readouterr().err
+
+
+def test_the_limits_of_a_number_are_written_whole(script) -> None:
+    """The schema holds its limits as floats: 4294967295 must not come out as 4.29497e+09, nor 2**64 - 1, which no float holds, as
+    2**64."""
+    page = script.cockpit_page()
+
+    assert "- `iso`: integer, 0 to 4294967295, default `0`." in page
+    assert "- `shutter_ns`: integer, 0 to 18446744073709551615, default `0`." in page

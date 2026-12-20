@@ -21,6 +21,7 @@ from nebi_cockpit.schemas import (
     LockTargetBody,
     MissionBody,
     SpeedGearBody,
+    TargetTypeBody,
 )
 
 motion = APIRouter(prefix="/api/motion", tags=["motion"])
@@ -162,10 +163,9 @@ async def api_follow_mode(body: FollowModeBody, client: ClientDep) -> dict[str, 
 
 
 @tracking.post("/target_type")
-async def api_target_type(body: IntValueBody, client: ClientDep) -> dict[str, Any]:
-    """Choose what the robot looks for. The cockpit's page sends 0 for people and pets, 1 for people only and 2 for pets only. In
-    the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers this command takes was not checked
-    (https://github.com/mmaudet/nebi/issues/75)."""
+async def api_target_type(body: TargetTypeBody, client: ClientDep) -> dict[str, Any]:
+    """Choose what the robot looks for. In the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers
+    this command takes was not checked (https://github.com/mmaudet/nebi/issues/75)."""
     return await client.tracking.switch_target_type(body.value)
 
 

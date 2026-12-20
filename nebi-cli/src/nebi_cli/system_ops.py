@@ -15,11 +15,11 @@ from nebi_cli.registry import Args, CommandGroup, command
 from nebi_cli.util import param_values
 
 # Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does, and `nebi topics` marks them.
-# A text says what the topic's name says. Three say more, and the code backs it: nebi-lib's media.py (`format_storage`, for the
-# storage operation), tracking.py (`set_pnl_mode` and its PNL_* modes, for the positioning service) and types.py (`MissionId`,
-# whose mission 4 is the self-calibration).
-# tests/test_agent_raw_topics.py fails when a topic named reset / deactivate / calibration / upgrade is neither here nor
-# justified there.
+# A text says what the topic's name says. Some say more, and nebi-lib's code backs it: media.py (`format_storage`, for the
+# storage operation), tracking.py (`set_pnl_mode` and its PNL_* modes, for the positioning service), types.py (`MissionId`,
+# whose mission 4 is the self-calibration) and wifi.py (what the Wi-Fi requests carry, and the stages of a change of network).
+# tests/test_agent_raw_topics.py fails when a topic whose name tells of such an operation (reset, activation, calibration,
+# upgrade, network, cloud endpoint, keys) is neither here nor justified there.
 DESTRUCTIVE_TOPICS: dict[str, str] = {
     "/cmd/system/factory_reset_req": "performs a factory reset",
     "/cmd/ota/upgrade_control_req": "controls an OTA upgrade",
@@ -29,6 +29,14 @@ DESTRUCTIVE_TOPICS: dict[str, str] = {
     "/cmd/rc/joystick_calib_req": "requests a joystick calibration",
     "/cmd/pnl/mode_ctrl_req": "switches the positioning mode: 1, 3 and 4 are calibration modes, and every switch resets the VIO",
     "/cmd/mission/request": "requests the self-calibration (mission_id 4)",
+    "/cmd/nm/wifi_switch_to_ap_req": "moves the robot from its Wi-Fi network to its own hotspot",
+    "/cmd/nm/wifi_switch_to_station_req": "moves the robot from its hotspot to a Wi-Fi network",
+    "/cmd/nm/wifi_connect_req": "gives the robot the name and password of a Wi-Fi network to join, which can cut this link",
+    "/cmd/nm/wifi_provision_start_req": "starts a change of Wi-Fi network, and its message can carry another MQTT endpoint for the robot",
+    "/cmd/nm/wifi_provision_commit_req": "moves the robot to the Wi-Fi network it was given, and replies can get lost meanwhile",
+    "/cmd/md_gateway/mqtt_endpoint_update_req": "changes the robot's MQTT endpoint",
+    "/cmd/security/device_activate_req": "activates the device",
+    "/cmd/security/e2e_provision_req": "provisions the device for end-to-end security",
 }
 MISSION_REQUEST = "/cmd/mission/request"  # only destructive for the self-calibration mission
 

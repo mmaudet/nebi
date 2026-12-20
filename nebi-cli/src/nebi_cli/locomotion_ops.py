@@ -376,9 +376,16 @@ class LocomotionCommands(CommandGroup):
     @command("mode")
     async def mode(self, a: Args) -> dict[str, Any]:
         c = self.client()
+        mode = a["mode"]
+        if mode == "calibrate" and not a.get("force"):
+            raise AgentError(
+                "CONFIRM_REQUIRED",
+                "The self-calibration has to be confirmed, so it was not started.",
+                hint="Re-run with --force only if a calibration is really intended.",
+                exit_code=S.EXIT_SAFETY,
+            )
         self.motion.new_epoch()
         neutral(c)
-        mode = a["mode"]
         fn = {
             "manual": c.motion.start_manual_camera_mode,
             "companion": c.motion.start_companion_mode,

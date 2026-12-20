@@ -401,12 +401,14 @@ class LocomotionCommands(CommandGroup):
         if "," in raw:
             x, y = parse_xy(raw, what="Point", unit_range=True)
             r = await c.tracking.lock_point(x, y)
+            a["_warnings"].append(self.manager.watchdog.lifetime_note())
             return {"locked_point": [x, y], **r, "summary": f"tracking the point {x:g},{y:g}"}
         try:
             tid = int(raw)
         except ValueError:
             raise bad_arg(f"Target must be an id or x,y (got {raw!r}).", hint="`nebi targets` lists ids.") from None
         r = await c.tracking.lock_target(tid)  # TARGET_NOT_IN_VIEW when the telemetry does not hold it
+        a["_warnings"].append(self.manager.watchdog.lifetime_note())
         return {"locked_target": tid, **r, "summary": f"tracking target #{tid}"}
 
     @command("follow")
@@ -447,6 +449,7 @@ class LocomotionCommands(CommandGroup):
         if a.get("distance"):
             a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
         r = await c.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)
+        a["_warnings"].append(self.manager.watchdog.lifetime_note())
         return {"following": locked, "style": style, **r, "stop_with": "nebi unfollow",
                 "summary": f"keeping target #{locked} in frame ({style}); stop with `nebi unfollow`"}
 

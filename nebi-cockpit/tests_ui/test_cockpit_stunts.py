@@ -122,7 +122,7 @@ def test_a_command_that_fails_leaves_nothing_armed(page, page_log) -> None:
     page.click("#btn-jump")
     page.click("#btn-jump")
     expect(page.locator(".toast.error")).to_contain_text("boom")
-    page_log.errors = [e for e in page_log.errors if "status of 502" not in e]  # the browser logs the refused request
+    page_log.forget_refusals(502)
     expect(page.locator("#btn-jump")).not_to_have_class(ARMED)
 
     page.click("#btn-jump")  # a first click again, so it does not send

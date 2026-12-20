@@ -238,6 +238,11 @@ class PageLog:
     def sent(self, method: str | None = None, path: str | None = None) -> list[ApiRequest]:
         return [r for r in self.requests if (method is None or r.method == method) and (path is None or r.path == path)]
 
+    def forget_refusals(self, status: int) -> None:
+        """Drop from `errors` the requests answered with `status`, when that answer is what the test wanted: Chromium logs each
+        of them as a console error."""
+        self.errors = [e for e in self.errors if f"status of {status}" not in e]
+
     def _on_console(self, message: ConsoleMessage) -> None:
         if message.type != "error":
             return

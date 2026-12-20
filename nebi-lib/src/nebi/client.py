@@ -481,6 +481,8 @@ class AsyncNebiClient:
             self.telemetry.wifi_mode = "STA"
             self.telemetry.wifi_ipv4 = self.host
 
+        if not self._connected:
+            return  # the link was lost meanwhile: `_on_ucp_link_lost` or the reconnect loop goes on from there
         self._set_stage(ConnectionStage.CONNECTED, f"Connected via {self.flow} ({self.host}:{self.ucp_port})")
         self._schedule_hms_refresh(delay=0.3)
 
@@ -631,6 +633,8 @@ class AsyncNebiClient:
             except Exception as exc:
                 logger.debug("Initial start_live_stream skipped: %s", exc)
 
+        if not self._connected:
+            return  # the link was lost meanwhile: no session to prepare, and a joystick stream would have no robot
         self.motion.latch_key = latch_key_for_host(self.host)
         self.motion.reset_session_state()
         if self._start_joystick_cfg:
@@ -680,10 +684,11 @@ class AsyncNebiClient:
             recoverable=True,
             hint=self._flow_troubleshooting_hint(),
         )
-        if self.auto_reconnect and (self._reconnect_task is None or self._reconnect_task.done()):
-            self._reconnect_task = self._spawn(self._auto_reconnect_loop(err))
-        else:
+        if not self.auto_reconnect:
             self._set_stage(ConnectionStage.ERROR, reason, err)
+        elif self._reconnect_task is None or self._reconnect_task.done():
+            self._reconnect_task = self._spawn(self._auto_reconnect_loop(err))
+        # else the attempt that was ending sees that the link is gone again, and the loop goes on
 
     async def _teardown_session_only(self) -> None:
         await self.system.stop()
@@ -718,6 +723,9 @@ class AsyncNebiClient:
                 await self._establish_session(timeout=RECONNECT_TIMEOUT_S, is_reconnect=True)
             except Exception as exc:
                 logger.debug("Reconnect attempt %d failed: %s", attempt, exc)
+                continue
+            if not self._connected:
+                logger.debug("Reconnect attempt %d lost the link again before it ended", attempt)
                 continue
             logger.info("Reconnected to Nebi at %s:%d on attempt %d", self.host, self.ucp_port, attempt)
             self._restore_intercom_if_active()

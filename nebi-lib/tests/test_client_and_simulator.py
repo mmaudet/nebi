@@ -10,7 +10,7 @@ import pytest
 from nebi import AsyncNebiClient, CameraSubMode, GameType, StuntDirection
 from nebi.exceptions import NebiError
 from nebi.simulator import MockNebiRobot
-from nebi.types import JoystickState
+from nebi.types import ConnectionStage, JoystickState
 
 
 async def wait_until(predicate: Callable[[], object], timeout: float = 3.0, interval: float = 0.02) -> bool:
@@ -207,6 +207,34 @@ async def test_reconnect_does_not_stand_up_a_folded_robot(tmp_path, monkeypatch)
             await robot2.motion.stand()
             await asyncio.sleep(0.3)
             assert sim.posture_state.name == "BALANCING"
+    finally:
+        await sim.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_link_lost_again_as_a_reconnection_ends_is_reconnected_too(monkeypatch) -> None:
+    """The last steps of a session's start take seconds when the robot answers late."""
+    sim = MockNebiRobot(ucp_port=0, http_port=0)
+    await sim.start()
+    try:
+        async with AsyncNebiClient(**sim.client_kwargs(), heartbeat_timeout=0.8) as robot:
+            stages: list[tuple[ConnectionStage, bool]] = []
+            robot.add_stage_listener(lambda stage, _msg, _err: stages.append((stage, robot.connected)))
+            lost_again = asyncio.Event()
+
+            async def lose_the_link(timeout: float = 1.0) -> str:
+                monkeypatch.undo()  # only once
+                sim.simulate_link_drop(duration_sec=1.05)
+                assert await wait_until(lambda: not robot.connected)
+                lost_again.set()
+                return ""
+
+            monkeypatch.setattr(robot.system, "get_serial_number", lose_the_link)
+            sim.simulate_link_drop(duration_sec=1.05)
+            await asyncio.wait_for(lost_again.wait(), timeout=10.0)
+            assert await wait_until(lambda: robot.connected and robot.stage == ConnectionStage.CONNECTED, timeout=10.0)
+            assert (ConnectionStage.CONNECTED, False) not in stages
+            assert ConnectionStage.ERROR not in dict(stages)
     finally:
         await sim.stop()
 

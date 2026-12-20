@@ -27,6 +27,8 @@ def _watch_the_video(port: int, timeout: float = 20.0) -> http.client.HTTPConnec
 
 
 def test_ctrl_c_ends_the_server_while_somebody_watches_the_video(tmp_path) -> None:
+    """Without `--sim`: the simulator's own server turns uvicorn's INFO lines off for the whole process (#86), and the last
+    one is the proof that the end of the app ran."""
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
     log = tmp_path / "serve.log"
@@ -39,4 +41,4 @@ def test_ctrl_c_ends_the_server_while_somebody_watches_the_video(tmp_path) -> No
         finally:
             server.kill()
     viewer.close()
-    assert "Application shutdown complete" in log.read_text()  # which releases the target and closes the link to the robot
+    assert "Application shutdown complete" in log.read_text()  # `NebiServerManager.shutdown`, which releases the robot

@@ -11,10 +11,11 @@
   * `extensions` - loaded nebi extensions add routes, static files, cockpit UI modules and allowed origins
     (`GET /api/extensions` lists them for the page)
 
-Run with `nebi-cockpit serve` (or `uvicorn nebi_cockpit.app:create_app --factory`). Only this machine is served unless a
-token is configured: `nebi-cockpit serve --host <address>` generates one, `PYNEBI_TOKEN` sets it for any way of starting
-the app (including `uvicorn ... --factory --host 0.0.0.0`); other machines get a 403 without it. Installed extensions
-plug in through `nebi_cockpit.extensions` (e.g. nebi-cli mounts the `nebi` agent API `/agent/*` this way).
+Run with `nebi-cockpit serve` (or `uvicorn nebi_cockpit.app:create_app --factory --timeout-graceful-shutdown 2`, see
+`SHUTDOWN_GRACE_S`). Only this machine is served unless a token is configured: `nebi-cockpit serve --host <address>`
+generates one, `PYNEBI_TOKEN` sets it for any way of starting the app (including `uvicorn ... --factory --host 0.0.0.0`);
+other machines get a 403 without it. Installed extensions plug in through `nebi_cockpit.extensions` (e.g. nebi-cli mounts
+the `nebi` agent API `/agent/*` this way).
 """
 
 from __future__ import annotations
@@ -57,14 +58,7 @@ def _distribution_version(name: str) -> str:
         return "0+unknown"
 
 
-__all__ = [
-    "SHUTDOWN_GRACE_S",
-    "STATIC_DIR",
-    "ConnectionSwitchBody",
-    "NebiServerManager",
-    "configure_security",
-    "create_app",
-]
+__all__ = ["SHUTDOWN_GRACE_S", "STATIC_DIR", "ConnectionSwitchBody", "NebiServerManager", "configure_security", "create_app"]
 
 # How long the requests in progress may take to end once the server is asked to stop (uvicorn's `timeout_graceful_shutdown`).
 # The MJPEG video is a response without an end, and uvicorn would wait for whoever watches it.

@@ -69,8 +69,10 @@ def _cmd_rc_joystick(robot: MockNebiRobot, d: Any, _seq: int) -> None:
     robot.apply_joystick_state(st, from_ucp_wire=False)
 
 
-# The camera sub-modes of the robot's reference. A real LZ100 (firmware V26.11.19.01) acknowledges any other number, such as
-# nebi's former Spotlight 5, with result_code 0 and the sub-mode it was in: nothing changes.
+# The camera sub-modes of Mondo Robotics' reference (https://github.com/Mondo-Robotics/Beni-SDK) and the ego one. A real LZ100
+# (firmware V26.11.19.01, https://github.com/mmaudet/nebi/issues/10) acknowledged 5, nebi's former Spotlight and the only
+# undefined number tried, with result_code 0 and the sub-mode it was in: nothing changed. The simulator does the same for every
+# undefined number (its own choice for the others), and it enters Spotlight even with nothing selected (not tried on the robot).
 _CAMERA_SUB_MODES = frozenset(int(m) for m in CameraSubMode)
 
 
@@ -250,14 +252,26 @@ def _cmd_camera_relative_trajectory_replay_catalog_query_req(robot: MockNebiRobo
         robot.bus.publish_proto("/cmd/camera/relative_trajectory_replay_catalog_query_rsp", rsp, seq_num=seq)
 
 
-# `request_mode`s that select by position: 0 as the reference documents it, and 2, which it does not define but a real LZ100
-# (firmware V26.11.19.01) also starts tracking on. The robot starts tracking within 0.5 s, target 0 included.
+# `request_mode`s that select by position: 0, as Mondo Robotics' reference documents it
+# (https://github.com/Mondo-Robotics/Beni-SDK), and 2, which it does not define. A real LZ100 (firmware V26.11.19.01) starts
+# tracking within 0.5 s on both (https://github.com/mmaudet/nebi/issues/10). The simulator takes SIM_TRACKING_START_S, so that
+# code which asks for Spotlight right after a selection meets what it would meet on the robot.
 _SELECT_BY_POSITION_MODES = (0, 2)
+SIM_TRACKING_START_S = 0.3
+
+
+def _start_tracking(robot: MockNebiRobot, target_id: int) -> None:
+    robot.tracking_start = None
+    robot.tracking_enabled = True
+    robot.locked_target_id = target_id
 
 
 @_handler("/cmd/tracking/ctrl_cmd", needs_data=True)
 def _cmd_tracking_ctrl_cmd(robot: MockNebiRobot, d: Any, seq: int) -> None:
     sel = int(d.selected_id)
+    if robot.tracking_start is not None:  # a new command replaces a selection that has not started tracking yet
+        robot.tracking_start.cancel()
+        robot.tracking_start = None
     if int(d.start_tracking) == 0:
         # The documented cancel (the target's id, both coordinates 0): no target is left, `tracking_id` reads 255.
         robot.tracking_enabled = False
@@ -268,11 +282,11 @@ def _cmd_tracking_ctrl_cmd(robot: MockNebiRobot, d: Any, seq: int) -> None:
         if robot.latest_boxes:
             sel = int(min(robot.latest_boxes, key=lambda b: (b["cx"] - px) ** 2 + (b["cy"] - py) ** 2)["id"])
         else:
-            sel = 101  # nothing in view: the simulator tracks the person anyway
-        robot.tracking_enabled = True
-        robot.locked_target_id = sel
-    # Any other request_mode (1 = by tracking id): a real LZ100 acknowledges target 0 with result 0 and never starts
-    # tracking. Not checked with another id; the simulator does the same for all of them.
+            sel = 101  # the simulator's own choice: with nothing in view, a selection tracks the person anyway
+        # the acknowledgement comes first, the tracking after it
+        robot.tracking_start = asyncio.get_running_loop().call_later(SIM_TRACKING_START_S, _start_tracking, robot, sel)
+    # Any other request_mode (1, by tracking id): a real LZ100 acknowledged target 0 with result 0 and never started tracking
+    # (issue #10, above). No other id was tried by id: the simulator does the same for all of them (its own choice).
     robot.bus.publish(
         "/cmd/tracking/ctrl_cmd_ack",
         seq_num=seq,

@@ -1,27 +1,35 @@
 """Target selection against the simulator: a target is selected by the position of its box (`request_mode` 0), as Mondo
 Robotics' protocol reference documents it (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`).
 
-Real LZ100 (firmware V26.11.19.01): a selection by position starts tracking within 0.5 s, target 0 included, and the
-documented cancel (`start_tracking` 0, both coordinates 0) leaves the robot with no target (`tracking_id` 255). Selecting
-target 0 by its id (`request_mode` 1) is acknowledged with `result` 0 but never starts tracking. The simulator does the same.
+Real LZ100 (firmware V26.11.19.01), https://github.com/mmaudet/nebi/issues/10: a selection by position starts tracking
+within 0.5 s, and the documented cancel (`start_tracking` 0, both coordinates 0) leaves the robot with no target
+(`tracking_id` 255). Selecting target 0 by its id (`request_mode` 1) is acknowledged with `result` 0 but never starts
+tracking; no other id was tried by id. What the simulator does beyond that is its own choice: it starts tracking 0.3 s after a
+selection, and it tracks the person (101) when a selection finds no box in view.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+import time
 from collections.abc import AsyncIterator, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from PIL import Image
 
 from nebi import AsyncNebiClient
+from nebi.domains.tracking import TARGET_LIST_MAX_AGE_S, TrackingController
 from nebi.exceptions import NebiError
 from nebi.sim.topics import TOPIC_HANDLERS
 from nebi.simulator import MockNebiRobot
+from nebi.types import DetectedTarget, RobotTelemetrySnapshot
 
 NO_TARGET = 255  # `/status/tracking/status` tracking_id while nothing is selected
+TARGET_DATA = "/data/tracking/target_data"
 
 
 async def _wait_until(predicate: Callable[[], object], timeout: float = 3.0) -> bool:
@@ -77,8 +85,24 @@ def ctrl_cmds(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, float, fl
     return seen
 
 
+def _robot_refusing_every_command(monkeypatch: pytest.MonkeyPatch, result: int) -> None:
+    """The simulated robot acknowledges every `/cmd/tracking/ctrl_cmd` with `result` and does nothing (1 invalid id, 2 target
+    unavailable in the reference)."""
+
+    def handler(robot: Any, d: Any, seq: int) -> None:
+        robot.bus.publish(
+            "/cmd/tracking/ctrl_cmd_ack",
+            seq_num=seq,
+            result=result,
+            selected_id=int(d.selected_id),
+            start_tracking=int(d.start_tracking),
+        )
+
+    monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/tracking/ctrl_cmd", (handler, True))
+
+
 @pytest.mark.asyncio
-async def test_a_target_is_selected_by_the_position_of_its_box_target_0_included(
+async def test_a_target_is_selected_by_the_position_of_its_box(
     monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
 ) -> None:
     async with _connected(monkeypatch, [_box(0, 0.30, 0.55), _box(7, 0.70, 0.50)]) as (_sim, robot):
@@ -86,7 +110,7 @@ async def test_a_target_is_selected_by_the_position_of_its_box_target_0_included
         assert ack["start_tracking"] == 1 and ack["selected_id"] == 0
         assert ctrl_cmds == [(0, 1, pytest.approx(0.30), pytest.approx(0.55), 0)]
         assert await _wait_until(lambda: robot.telemetry.tracking_active)
-        assert robot.telemetry.locked_target_id == 0  # target 0 is a target, not "no target"
+        assert robot.telemetry.locked_target_id == 0  # 0 is an id like another, not "no target"
 
         await robot.tracking.lock_target(7)
         assert ctrl_cmds[-1] == (7, 1, pytest.approx(0.70), pytest.approx(0.50), 0)
@@ -103,6 +127,35 @@ async def test_a_target_the_telemetry_does_not_hold_is_an_error_not_a_guess(
         assert exc.value.code == "TARGET_NOT_IN_VIEW"
         assert exc.value.details == {"target_id": 99, "in_view": [0, 7]}
         assert ctrl_cmds == []  # nothing was sent
+
+
+@pytest.mark.asyncio
+async def test_with_two_targets_of_the_same_id_the_point_picks_the_nearest(
+    monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
+) -> None:
+    async with _connected(monkeypatch, [_box(7, 0.20, 0.50), _box(7, 0.80, 0.50)]) as (_sim, robot):
+        await robot.tracking.lock_target(7, x=0.75, y=0.5)
+        await robot.tracking.lock_target(7, x=0.10, y=0.4)
+        await robot.tracking.lock_target(7)  # no point: the first one listed
+        assert ctrl_cmds == [
+            (7, 1, pytest.approx(0.80), pytest.approx(0.50), 0),
+            (7, 1, pytest.approx(0.20), pytest.approx(0.50), 0),
+            (7, 1, pytest.approx(0.20), pytest.approx(0.50), 0),
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("result", [1, 2])
+async def test_a_selection_the_robot_refuses_is_an_error(monkeypatch: pytest.MonkeyPatch, result: int) -> None:
+    async with _connected(monkeypatch, [_box(7, 0.70, 0.50)]) as (sim, robot):
+        _robot_refusing_every_command(monkeypatch, result)
+        for ask in (lambda: robot.tracking.lock_target(7), lambda: robot.tracking.lock_point(0.7, 0.5)):
+            with pytest.raises(NebiError) as exc:
+                await ask()
+            assert exc.value.code == "SELECTION_REFUSED" and exc.value.details["result"] == result
+        assert not sim.tracking_enabled
+        # not for a cancel: nobody checked what the robot answers when it has nothing to cancel
+        assert (await robot.tracking.unlock_target())["result"] == result
 
 
 @pytest.mark.asyncio
@@ -132,6 +185,21 @@ async def test_the_documented_cancel_keeps_the_target_id_and_zeroes_the_coordina
 
 
 @pytest.mark.asyncio
+async def test_the_cancel_names_a_target_that_was_lost_as_well(
+    monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
+) -> None:
+    async with _connected(monkeypatch, [_box(7, 0.70, 0.50)]) as (sim, robot):
+        await robot.tracking.lock_target(7)
+        assert await _wait_until(lambda: robot.telemetry.tracking_active)
+        sim.tracking_enabled = False  # lost: the status stops saying "tracking" but still names the target
+        assert await _wait_until(lambda: not robot.telemetry.tracking_active)
+        assert robot.telemetry.locked_target_id == 7
+
+        await robot.tracking.unlock_target()
+        assert ctrl_cmds[-1] == (7, 0, 0.0, 0.0, 0)
+
+
+@pytest.mark.asyncio
 async def test_the_simulator_acknowledges_a_selection_by_id_but_never_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
     async with _connected(monkeypatch, [_box(0, 0.30, 0.55)]) as (_sim, robot):
         rsp = await robot.bus.request(
@@ -147,3 +215,60 @@ async def test_the_simulator_acknowledges_a_selection_by_id_but_never_tracks(mon
         assert int(rsp.data.result) == 0
         await asyncio.sleep(0.6)  # the robot starts tracking within 0.5 s of a selection by position
         assert not robot.telemetry.tracking_active and robot.telemetry.locked_target_id == NO_TARGET
+
+
+@pytest.mark.asyncio
+async def test_the_simulator_starts_tracking_a_moment_after_the_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _connected(monkeypatch, [_box(7, 0.70, 0.50)]) as (sim, robot):
+        await robot.tracking.lock_target(7)
+        assert not sim.tracking_enabled  # the acknowledgement comes first (on the robot, tracking follows within 0.5 s)
+        assert await _wait_until(lambda: sim.tracking_enabled and sim.locked_target_id == 7, timeout=1.0)
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_before_the_tracking_has_started_leaves_no_target(monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _connected(monkeypatch, [_box(7, 0.70, 0.50)]) as (sim, robot):
+        await robot.tracking.lock_target(7)
+        await robot.tracking.unlock_target()
+        await asyncio.sleep(0.6)
+        assert not sim.tracking_enabled and sim.locked_target_id == NO_TARGET
+
+
+class _Bus:
+    """The part of the bus the tracking controller uses: records what it is sent and acknowledges it."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def request(self, _topic: str, _ack_topic: str, *, timeout: float, **fields: Any) -> Any:
+        self.sent.append(fields)
+        ack = {"result": 0, "selected_id": fields["selected_id"], "start_tracking": fields["start_tracking"]}
+        return SimpleNamespace(data=SimpleNamespace(**ack))
+
+
+def _controller(bus: _Bus, *, detections_age_s: float | None) -> TrackingController:
+    """A controller whose telemetry holds one target, last detected `detections_age_s` ago (None: never)."""
+    tel = RobotTelemetrySnapshot()
+    tel.targets = [DetectedTarget(7, "person", None, 0.7, 0.5, 0.2, 0.5)]
+    if detections_age_s is not None:
+        tel.topic_ts[TARGET_DATA] = time.monotonic() - detections_age_s
+    return TrackingController(bus, get_telemetry=lambda: tel)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_list_of_detections_that_is_too_old_is_not_a_view() -> None:
+    bus = _Bus()
+    with pytest.raises(NebiError) as exc:
+        await _controller(bus, detections_age_s=TARGET_LIST_MAX_AGE_S + 3.0).lock_target(7)
+    assert exc.value.code == "TARGET_NOT_IN_VIEW"
+    age = re.search(r"(\d+(?:\.\d+)?) s old", exc.value.message)
+    assert age and float(age.group(1)) >= TARGET_LIST_MAX_AGE_S + 3.0, exc.value.message  # says how old they are
+    assert bus.sent == []
+
+    with pytest.raises(NebiError) as exc:
+        await _controller(bus, detections_age_s=None).lock_target(7)  # nothing ever received
+    assert exc.value.code == "TARGET_NOT_IN_VIEW" and "no detection" in exc.value.message
+    assert bus.sent == []
+
+    await _controller(bus, detections_age_s=TARGET_LIST_MAX_AGE_S / 2).lock_target(7)  # a recent list is a view
+    assert len(bus.sent) == 1

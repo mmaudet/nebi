@@ -37,7 +37,8 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
             robot.yaw_rate_rps = 0.0
             robot.posture_state = RobotPostureState.CHARGING
 
-    # Autonomous target follow / orbit / spotlight
+    # Spotlight turns toward the target without driving. Follow, which drives after it, is not offered by nebi yet; the
+    # simulator keeps it for the ticket that brings it back.
     elif (
         robot.tracking_enabled
         and robot.mission_id == int(MissionId.CAMERA)

@@ -68,9 +68,9 @@ says what each one does, what nebi sends, and what the robot's answer to a reque
   dock) for the Pet mission, and no 1. (documented, [mission request][req]) So nebi's "leave the dock" sends what the
   reference calls docking, and its "return to the dock" sends a number that the reference does not list. Not checked on
   the LZ100. ([issue 72][i72])
-- The text of `FOLLOW_NOT_AVAILABLE` gives, as its reason, that nothing stops a follow when the app disappears. The
-  follow watchdog now does ([issue 20](https://github.com/mmaudet/nebi/issues/20)). The refusal itself stays until
-  Follow has been checked on a robot. ([issue 69](https://github.com/mmaudet/nebi/issues/69))
+- Follow is the one sub-mode of the reference that nebi does not send: it answers `FOLLOW_NOT_AVAILABLE`, because
+  Follow drives the robot and nobody has checked it on a robot. (code, `NebiFollowUnavailableError` in
+  [`exceptions.py`](../../nebi-lib/src/nebi/exceptions.py))
 
 ## Not checked
 

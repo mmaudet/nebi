@@ -96,13 +96,13 @@ nobody checked. The commands below run on the simulator as well as on a robot. W
      (code, `RECOVERY_HINTS` in `nebi.catalog.faults`)
   3. The list is out of date. A cleared event can be missed. (documented, [event][event]) When the robot does not
      answer the query for its list, the cockpit has only the events received since it connected: the answer of
-     `POST /api/system/hms/refresh` then says `"source": "events"`, with a note, and the page does not show that note.
-     (code, `api_hms_refresh` in `nebi_cockpit.routes_system`, and the Refresh button in `system.js`)
-- **Fix:** fix the cause first. Click **Acknowledge** when the page offers it, or run `nebi faults --clear <code>`. The
-  hint of nebi calls this button "Clear". For a fault that the robot did not ask about, nebi answers
-  `HMS_NO_PENDING_ACTION` and sends nothing. Click **Refresh** to ask the robot for its list again, or reconnect: nebi
-  asks again 0.3 s after it connects. For a fault that clears by itself and does not, nebi's own advice is to restart
-  the robot.
+     `POST /api/system/hms/refresh` then says `"source": "events"`, with a note, and the page shows that note after you
+     click **Refresh**, where it would otherwise give the count of faults. (code, `api_hms_refresh` in
+     `nebi_cockpit.routes_system`, and the Refresh button in `system.js`; [issue 69][i69])
+- **Fix:** fix the cause first. Click **Acknowledge** when the page offers it, or run `nebi faults --clear <code>`.
+  For a fault that the robot did not ask about, nebi answers `HMS_NO_PENDING_ACTION` and sends nothing. Click
+  **Refresh** to ask the robot for its list again, or reconnect: nebi asks again 0.3 s after it connects. For a fault
+  that clears by itself and does not, nebi's own advice is to restart the robot.
 - **Source:** the [health codes note](../protocol/health-codes.md). Acknowledging a fault was not checked on a robot
   (`clear_hms_fault` in `nebi.domains.system` says so).
 
@@ -138,6 +138,7 @@ nobody checked. The commands below run on the simulator as well as on a robot. W
 [i17]: https://github.com/mmaudet/nebi/issues/17
 [i18]: https://github.com/mmaudet/nebi/issues/18
 [i21]: https://github.com/mmaudet/nebi/issues/21
+[i69]: https://github.com/mmaudet/nebi/issues/69
 [c2]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7883837037
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
 [joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick

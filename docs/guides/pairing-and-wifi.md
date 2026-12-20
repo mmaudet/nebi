@@ -107,9 +107,9 @@ Source: `nebi up --help`, `nebi discover --help`, `cmd_down` in `nebi_cli.cli` a
 ## What survives a power-off
 
 - **Lost: the robot's link to your Wi-Fi.** After a restart the robot is back on its own hotspot, not on the network it
-  used before (checked on an LZ100, V26.11.19.01, 2026-12-20, [issue 10][]). nebi's own hint adds that it then only
-  listens on Bluetooth (`AFTER_BOOT_HINT` in `nebi.flows`). So after every power-on, send your Wi-Fi again: run
-  `nebi setup-wifi`, or choose **Wake up over Bluetooth and connect to Home Wi-Fi** in the cockpit.
+  used before (checked on an LZ100, V26.11.19.01, 2026-12-20, [issue 10][]). So after every power-on, send your Wi-Fi
+  again over Bluetooth: run `nebi setup-wifi`, or choose **Wake up over Bluetooth and connect to Home Wi-Fi** in the
+  cockpit.
 - **Sent again by one command, if you save it.** With a `wifi.json` (below), `nebi setup-wifi` needs no option: it reads
   the network from the file. Without the file it uses the Wi-Fi your computer is on and asks for the password.
 - **Kept on your computer:** `identity.json`, `wifi.json`, `agent.json` and the others in the next section.

@@ -64,6 +64,9 @@ nebi setup-wifi --ssid "MyWiFi" --password "secret"   # remembered: next time ju
 
 Or use **Wake up over Bluetooth and connect to Home Wi-Fi** in the cockpit's connection menu, which does the same.
 
+The whole path, the files nebi keeps and what to do when a step fails are in
+[Pairing the robot and joining your Wi-Fi](docs/guides/pairing-and-wifi.md).
+
 ## Web cockpit
 
 ```bash
@@ -169,6 +172,14 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 - Choreographed firmware motions (dances) and still photos can't be triggered from outside the official app on
   current firmware. Record a clip instead, or grab a frame from the live video.
 - Tested on the LZ110 with firmware V26.10.28. Other models and firmware versions may differ.
+
+## Documentation
+
+- [Pairing the robot and joining your Wi-Fi](docs/guides/pairing-and-wifi.md): from the box to a connected cockpit
+- [Tracking a person](docs/guides/tracking.md): select someone, use Spotlight, and stop it
+- [The LZ100 on firmware V26.11](docs/guides/lz100-v26-11.md): what this robot does differently, and what was checked
+- [Troubleshooting](docs/guides/troubleshooting.md): by symptom, with the cause, the fix and the source
+- [Protocol notes](docs/protocol/README.md): what the robot sends and expects, with what was checked on a robot
 
 ## More
 

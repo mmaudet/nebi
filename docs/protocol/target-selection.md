@@ -1,0 +1,94 @@
+# Selecting a target
+
+To track somebody, you pick one of the targets the robot detects. This note says what the list of targets holds, the
+ways to select one, how to cancel, and what the robot reports back. The [tracking guide](../guides/tracking.md) shows
+the buttons and the commands. How the statuses and sources are written is explained in the [index](README.md).
+
+## The list of targets
+
+- The list holds at most 5 targets. Each has an id from 0 to 255, the centre of its box (0 to 1, from the top left of
+  the image) and a state: candidate, tracked or lost. (documented, [target data][data])
+- With one person in view, the list arrives at least 17 times a second. With nobody in view: not recorded. (observed,
+  LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
+- When the person walks out of view, the list keeps their last entry for about 4 s, with a box that no longer moves.
+  (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
+
+## Three ways to select
+
+All three are one request, `/cmd/tracking/ctrl_cmd`, with a `request_mode`. The answer has a `result`: 0 is success,
+1 an invalid id, 2 a target that is not available or was lost. (documented, [select][ctrl] and [answer][ack])
+
+- **By position** (`request_mode` 0): the id and the centre of the target's box. The position is what the robot matches
+  on, so it is needed even with a non-zero id. (documented, [select][ctrl]) Tracking started within 0.5 s on
+  2026-12-19 and within 0.12 to 0.14 s on 2026-12-20. (observed, LZ100 V26.11.19.01, [issue 10][i10])
+- **By id** (`request_mode` 1, called assisted Spotlight): the reference documents it. (documented, [select][ctrl]) With
+  target 0 the robot answered with `result` 0 and never tracked. (observed, LZ100 V26.11.19.01, 2026-12-19,
+  [issue 10][i10]) A non-zero id was not tried.
+- **By point** (`request_mode` 2): a place in the image and id 0, which is how nebi sends it. The reference does not
+  define this mode. Tracking started within 0.5 s. (observed, LZ100 V26.11.19.01, 2026-12-19, [issue 10][i10])
+
+A `result` of 0 only says the request was accepted. To know that tracking started, look at the tracking status, and for
+Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes][guide])
+
+## Cancel, and no target
+
+- To cancel, send `start_tracking` 0 with the id of the target and both coordinates at 0. (documented, [select][ctrl])
+  After Manual and this cancel, the robot was in Manual with no target. (observed, LZ100 V26.11.19.01, 2026-12-19,
+  [issue 10][i10])
+- The id 255 means "no target". (documented, [tracking status][status])
+
+## What the robot reports back
+
+- The tracking status says whether the robot tracks (`status` 1) and which id (`tracking_id`). (documented,
+  [tracking status][status]) With one person in view it arrives once a second, with gaps of 0.97 to 1.07 s. (observed,
+  LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
+- When the target is lost in Spotlight, tracking stops at once and `tracking_id` keeps the id for 4 s, then reads 255.
+  The robot goes back to Manual about one second after that, so 5 s after tracking stopped. It did not select the person
+  again when they came back later. Seen in one try. A return within the 4 s was not tried. (observed, LZ100
+  V26.11.19.01, 2026-12-20, [issue 10][i10])
+
+## What nebi does
+
+- `nebi track <id>`, the Lock button and a click on a person's box select by position. A click elsewhere in the image
+  and `nebi track x,y` select by point. (code, `lock_target` and `lock_point` in
+  [`tracking.py`](../../nebi-lib/src/nebi/domains/tracking.py))
+- nebi never selects by id alone. (code, same functions)
+- When it selects a target, a list older than 2 s counts as "nothing in view", and `TARGET_NOT_IN_VIEW` answers. At 17
+  lists a second or more, an older list is not what the robot sees now. (code, `TARGET_LIST_MAX_AGE_S`)
+- A non-zero `result` raises `SELECTION_REFUSED`. (code, `lock_target`)
+- The answer to a cancel is not checked: nobody tried what the robot says when nothing is selected. (code,
+  `unlock_target`)
+
+## Where nebi differs
+
+- The size of a box. The reference gives `width` and `height` in pixels. nebi reads them as fractions of the image: the
+  cockpit's click test uses them so, and `nebi targets` guesses a distance from the height (`distance_estimated` is
+  true). (code, `_on_data_tracking_target_data` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py)) What the LZ100 sends was not checked. ([issue 75][i75])
+- The kind of a target. nebi calls a target a pet when bit 0 of `reserved_state_flags` is set. The reference says to
+  ignore those flags. This is an assumption, and nobody checked it on a robot. (code, same function;
+  [issue 75][i75])
+- A person who left the image stays in the list for 4 s, with a frozen box, and nebi's test of the age of the list does
+  not reject that entry. Nobody tried to select it. (assumption; observed for the list, see above;
+  [issue 75][i75])
+- The Detect menu of the Follow tab sends 0, 1 or 2 on `/cmd/tracking/model_switch_cmd`, a topic that the reference does
+  not list. Its labels are "People + pets" for 0, "People only" for 1 and "Pets only" for 2. The reference reports the
+  type of a tracked target as 0 for a person and 1 for a dog, and so does the docstring of `switch_target_type`.
+  (documented, [tracking status][status]; code, `switch_target_type` in
+  [`tracking.py`](../../nebi-lib/src/nebi/domains/tracking.py) and the `select-target-type` menu in
+  [`index.html`](../../nebi-cockpit/src/nebi_cockpit/static/index.html)) Not checked on a robot.
+  ([issue 75][i75])
+
+## Not checked
+
+- A selection by id with a non-zero id.
+- A person who comes back into view within 4 s of being lost.
+- What the list holds with nobody in view.
+
+[data]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/data/tracking/target_data
+[ctrl]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/tracking/ctrl_cmd
+[ack]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/tracking/ctrl_cmd_ack
+[status]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/tracking/status
+[guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
+[i10]: https://github.com/mmaudet/nebi/issues/10
+[i75]: https://github.com/mmaudet/nebi/issues/75

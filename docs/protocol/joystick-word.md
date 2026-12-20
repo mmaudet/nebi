@@ -1,0 +1,102 @@
+# The joystick word
+
+nebi drives the robot with one 64-bit number, the joystick word, sent as `/cmd/rc/joystick`. It carries the sticks, the
+stunts and a few switches that matter for safety. This note says what the bits do, and where nebi names them
+differently from the [reference][joy]. nebi's own layout is the `JOY_*` constants in
+[`types.py`](../../nebi-lib/src/nebi/types.py). How the statuses and sources are written is explained in the
+[index](README.md).
+
+## What the bits do
+
+- Bits 0 to 38 hold four sticks, bits 39 to 49 the roll and the height, bit 50 a jump and bits 51 to 53 a flip (1 front,
+  2 back, 3 left, 4 right). nebi puts them where the reference does. (documented, [joystick][joy])
+- The reference asks for 50 words a second. After 500 ms with no new word, the robot counts the joystick as lost.
+  (documented, [joystick][joy] and [quick start][quick])
+- A jump flag is held for 10 words and a flip for 9. After a jump the robot ignores a new one for about 0.42 s, after a
+  flip for about 2.5 s, and does not queue it. (documented, [joystick][joy]) nebi holds them the same way. (code,
+  `jump` and `flip` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py))
+- Bit 62 with bit 50 makes a standing long jump. It needs the robot to be nearly still, or the robot does an ordinary
+  jump. (documented, [joystick][joy]) Bit 62 alone did nothing visible: no turn, one try, standing. (observed, LZ100
+  V26.11.19.01, 2026-12-20, [issue 10][i10] and [issue 34][i34])
+- Bit 63 is `no_liveview`, the preview switch, inverted. nebi clears it from every word, so the live view stays on.
+  (documented, [joystick][joy]; code, `JOYSTICK_WIRE_MASK` in [`types.py`](../../nebi-lib/src/nebi/types.py))
+
+## The emergency stop, bit 58
+
+- The reference calls it `ispause`. (documented, [joystick][joy]) The robot's `is_paused` follows it: 1 within 0.2 s of
+  setting the bit, 0 within 0.2 s of clearing it, in four changes seated and two standing. (observed, LZ100
+  V26.11.19.01, 2026-12-20, [issue 10][i10])
+- Standing, the robot kept balancing in place at the same height for 4 s, in one try. The pause does not cut the
+  motors. Nobody tried it while the robot walks, jumps or sits. (observed, LZ100 V26.11.19.01, 2026-12-20,
+  [issue 10][i10])
+- A pause did not survive a reconnection: paused, link closed for 2 s, then a new nebi session whose bit starts at 0,
+  and the first status already read `is_paused` 0. Whether the end of the session or the new bit released it is not
+  known. (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
+- nebi flips the bit once when a stop is asked and none holds. A second E-STOP changes nothing, and only Resume flips
+  it back (the cockpit's button, or `POST /api/motion/resume`). A client keeps the bit across its own reconnections, and
+  a new client starts at 0. The answer says what the robot reports (`is_paused` true, false or empty), and when it is
+  not true, it warns that the robot may still move. (code, `PauseSwitch` in
+  [`_pause.py`](../../nebi-lib/src/nebi/domains/_pause.py), `emergency_stop` and `resume` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py); [issue 19][i19])
+- The `nebi` command refuses a motion command while the stop holds, with `ROBOT_PAUSED`, except `nebi mode manual`,
+  which ends what the robot does by itself. It also refuses a `nebi up` that would replace the connection (another
+  robot, or `--reconnect`), because a new session starts with the bit at 0 and could release the pause. No command
+  releases it. (code, `precheck` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py) and
+  `_refuse_while_paused` in [`session_ops.py`](../../nebi-cli/src/nebi_cli/session_ops.py); ran on the simulator,
+  2026-12-20)
+- Whether the robot reads the bit as a level or reacts to its changes is not known: both fit what was measured. (code,
+  the docstring of `PauseSwitch`) This is why nebi flips the bit once and leaves it alone.
+
+## Stand and fold, bit 59
+
+- The reference calls it `islock`: 0 requests standing, 1 requests folding. (documented, [joystick][joy])
+- A new session that began with the bit at 0 stood a folded robot up. (observed by upstream, 2026-11-16, according to
+  the docstring of [`latch.py`](../../nebi-lib/src/nebi/latch.py); the model and the firmware are not recorded there)
+  Upstream's explanation is that the robot remembers the last value it received, across sessions. (assumption)
+- So nebi puts the last value it sent to that robot in every word, from the first heartbeat, and keeps it in a file
+  between runs. (code, `load_latch` in [`latch.py`](../../nebi-lib/src/nebi/latch.py)) To fold, it raises the bit and
+  keeps it. To stand, it lowers the bit, after raising it for a moment when it was already 0, so that the robot sees a
+  change. (code, `sit` and `stand` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) The dead-man layers and
+  this latch are described in the [nebi README](../../nebi-lib/README.md#architecture).
+
+## Where nebi differs
+
+- Channels 1 and 2. The reference calls bits 11 to 21 turning speed and bits 22 to 32 gimbal yaw. nebi calls them
+  sideways movement (`lx`) and yaw rate (`rx`). `nebi drive left` and `right` and the A and D keys use the first. `nebi
+  turn`, the 180° button and the left and right arrow keys use the second. (documented, [joystick][joy]; code, `turn` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py) and `DRIVE_AXES` in
+  [`locomotion_ops.py`](../../nebi-cli/src/nebi_cli/locomotion_ops.py)) Which of the two turns the body on an LZ100 was
+  not recorded: the timed turn is waiting for its check on the robot. ([issue 34][i34] and [issue 72][i72])
+- Bits 56 and 57. The reference calls them `nav_flag`, a navigation level with three values: off (0), obstacle
+  avoidance (1) and automatic jumping (2). nebi puts its speed gear there: Soft 0, Standard 1, Sport 2. So Soft sends
+  "off" and Sport sends "automatic jumping", as the reference reads them. (documented, [joystick][joy]; code,
+  `SpeedGearWire` in [`types.py`](../../nebi-lib/src/nebi/types.py)) What an LZ100 does with each value was not
+  recorded. ([issue 72][i72])
+- Bits 54 and 55. The reference calls them `max_speed`. nebi calls them a posture command: it writes 1 during the short
+  first step of a stand sequence that starts with bit 59 at 0, and 2 when it folds the robot. (code,
+  `_set_stand_fold_bit` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) What the robot does with it was
+  not recorded. ([issue 72][i72])
+- Bits 60 and 61. With bit 60 at 0 the robot reads the camera's vertical stick as an angle, and at 1 as a speed. Bit 61
+  is the third-person mode. (documented, [joystick][joy]) nebi calls the first one an action button and always sends 0.
+  It calls the second one the roll mode, and the "Roll tilt" switch of the cockpit sets it. The simulator then tilts the
+  body with `lx`. On the wire `lx` stays on its own channel, so a robot should go on driving with it (assumption).
+  (code, `JoystickState` in [`types.py`](../../nebi-lib/src/nebi/types.py) and `parse_joystick` in
+  [`ws_routes.py`](../../nebi-cockpit/src/nebi_cockpit/ws_routes.py); [issue 72][i72])
+- The reference words bit 59 as a request. nebi's code treats a change of the bit as the trigger, and raises it for a
+  moment before it lowers it. (code, comments in `stand` and `sit`) Whether the LZ100 follows the level or the change
+  was not recorded. ([issue 75][i75])
+
+## Not checked
+
+- Which stick turns the body, and which one moves it sideways, on an LZ100.
+- What the pause does while the robot walks, jumps or sits.
+- Whether a pause survives a reconnection that keeps bit 58 at 1 (after [issue 19][i19]).
+- Whether the robot reads bits 58 and 59 as levels or as changes.
+
+[joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick
+[quick]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#quick-start
+[i10]: https://github.com/mmaudet/nebi/issues/10
+[i19]: https://github.com/mmaudet/nebi/issues/19
+[i34]: https://github.com/mmaudet/nebi/issues/34
+[i72]: https://github.com/mmaudet/nebi/issues/72
+[i75]: https://github.com/mmaudet/nebi/issues/75

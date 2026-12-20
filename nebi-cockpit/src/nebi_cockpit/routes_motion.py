@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException
 
+from nebi.exceptions import NebiError
 from nebi_cockpit.deps import ClientDep, ManagerDep
 from nebi_cockpit.schemas import (
     FlipBody,
@@ -28,6 +29,21 @@ control = APIRouter(prefix="/api/control", tags=["control"])
 
 # --- Motion & autonomy ---
 
+_Stunt = TypeVar("_Stunt", JumpBody, FlipBody)
+
+
+def _require_confirmed(body: _Stunt | None, what: str) -> _Stunt:
+    """The body of a stunt that was confirmed, else CONFIRM_REQUIRED (400). The stunt routes call it before they look for a
+    robot, so a bare call is refused whether one is connected or not."""
+    if body is None or not body.confirm:
+        raise NebiError(
+            "CONFIRM_REQUIRED",
+            f"{what} moves the robot at once, so it was not sent.",
+            stage="motion",
+            hint='Make sure there is clear space around the robot, then add "confirm": true to the JSON body.',
+        )
+    return body
+
 
 @motion.post("/stand")
 async def api_stand(client: ClientDep) -> dict[str, Any]:
@@ -45,13 +61,15 @@ async def api_estop(client: ClientDep) -> dict[str, Any]:
 
 
 @motion.post("/jump")
-async def api_jump(body: JumpBody, client: ClientDep) -> dict[str, Any]:
-    return {"ok": True, "seq": await client.motion.jump(height=body.height)}
+async def api_jump(manager: ManagerDep, body: JumpBody | None = None) -> dict[str, Any]:
+    stunt = _require_confirmed(body, "A jump")
+    return {"ok": True, "seq": await manager.require_client().motion.jump(height=stunt.height)}
 
 
 @motion.post("/flip")
-async def api_flip(body: FlipBody, client: ClientDep) -> dict[str, Any]:
-    return {"ok": True, "seq": await client.motion.flip(direction=body.direction)}
+async def api_flip(manager: ManagerDep, body: FlipBody | None = None) -> dict[str, Any]:
+    stunt = _require_confirmed(body, "A flip")
+    return {"ok": True, "seq": await manager.require_client().motion.flip(direction=stunt.direction)}
 
 
 @motion.post("/turn_around")

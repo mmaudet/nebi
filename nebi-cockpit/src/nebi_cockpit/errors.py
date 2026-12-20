@@ -38,13 +38,14 @@ _BAD_REQUEST_CODES = frozenset(
         "UNKNOWN_ENGINE", "UNKNOWN_PRESET", "BAD_TEXT",  # /api/voice
         "LED_BAD_COLOR", "LED_BAD_HOLD", "LED_BAD_LOOPS", "LED_BAD_BRIGHTNESS", "LED_UNKNOWN_EXPRESSION",  # /api/eyes
         "UNKNOWN_SUB_MODE",  # /api/motion/mission, /api/tracking/follow_mode
+        "CONFIRM_REQUIRED",  # /api/motion/jump and /flip without "confirm": true
     }
 )
 
 
 def http_status_for_nebi_error(err: NebiError) -> int:
-    """HTTP status for a `NebiError`: 503 no link, 504 RPC timeout, 409 needs user action, 400 bad voice/eye args,
-    501 not supported by the robot, else 502."""
+    """HTTP status for a `NebiError`: 503 no link, 504 RPC timeout, 409 needs user action, 400 bad voice/eye args or a
+    stunt that was not confirmed, 501 not supported by the robot, else 502."""
     if isinstance(err, (NebiNotConnectedError, NebiLinkLostError)):
         return 503
     if isinstance(err, NebiRpcTimeoutError):

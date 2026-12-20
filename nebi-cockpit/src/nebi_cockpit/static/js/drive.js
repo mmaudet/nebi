@@ -16,6 +16,7 @@ const JOY_KEEPALIVE_MS = 80;
 const NEUTRAL_BURST = 3;
 const GAMEPAD_DEADZONE = 0.08;
 const ESC_DOUBLE_PRESS_MS = 600;
+const STUNT_ARM_MS = 2000;
 const SHORTCUT_JUMP_HEIGHT = 0.8;
 const BUTTON_JUMP_HEIGHT = 0.85;
 // Keyboard drive: [key, axis, value], applied in order (a later key wins when both are held).
@@ -92,6 +93,8 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
+  // A held Enter repeats its click: on Jump or a flip, that must not stand for the second click
+  if (e.repeat && e.key === "Enter" && e.target.matches?.("#btn-jump, [data-flip]")) return void e.preventDefault();
   if (isTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
   if (swallowsSpace(e)) return void e.preventDefault();
   if (!$("media-modal").classList.contains("hidden")) {
@@ -172,7 +175,38 @@ function sendNeutralNow() {
   }
 }
 
+// ---------------------------------------------------------------- stunts: the first click arms, the second one sends
+
+// Jump and the flips move the robot at once, so the first click on one only arms it (the way a first Esc does for the
+// emergency stop) and a second click on the same control within STUNT_ARM_MS sends the command, with `confirm: true`.
+// Arming a control disarms the others, and nothing stays armed once the time is up, a command has been sent (whether
+// or not it worked) or the link to the robot is gone.
+const armed = { key: null, button: null, timer: 0 };
+
+const linkIsUp = () =>
+  state.wsControl?.readyState === WebSocket.OPEN && !!state.connection?.connected && !state.connection.degraded;
+
+function disarm() {
+  clearTimeout(armed.timer);
+  armed.button?.classList.remove("armed");
+  armed.key = armed.button = null;
+}
+
+/** `key` names the control (a button, or the gamepad's A), `button` is the one that shows the state (none for the pad). */
+function confirmTwice(key, button, ask, send) {
+  const confirming = armed.key === key;
+  disarm();
+  if (!linkIsUp()) return void toast("No stable link to the robot", "error");
+  if (confirming) return send();
+  armed.key = key;
+  armed.button = button;
+  button?.classList.add("armed");
+  armed.timer = setTimeout(disarm, STUNT_ARM_MS);
+  toast(ask, "info");
+}
+
 setInterval(() => {
+  if (armed.key && !linkIsUp()) disarm();
   const ax = { lx: state.stickLeft.x, ly: state.stickLeft.y, rx: state.stickRight.x, ry: state.stickRight.y };
   let fromGamepad = false;
 
@@ -202,9 +236,13 @@ setInterval(() => {
       fromGamepad = true;
     }
     gpPill.classList.toggle("pill-active", fromGamepad);
-    // A / Cross = jump (edge-triggered)
+    // A / Cross = jump (edge-triggered), after a second press like the Jump button
     const aDown = !!pad.buttons[0]?.pressed;
-    if (aDown && !state.padButtons[0]) post("/api/motion/jump", { height: SHORTCUT_JUMP_HEIGHT });
+    if (aDown && !state.padButtons[0]) {
+      confirmTwice("gamepad-a", null, "Press A again to jump", () =>
+        post("/api/motion/jump", { height: SHORTCUT_JUMP_HEIGHT, confirm: true })
+      );
+    }
     state.padButtons[0] = aDown;
   } else {
     gpPill.classList.add("pill-off");
@@ -260,7 +298,11 @@ on("btn-stand", "click", () => post("/api/motion/stand", {}, "Standing & self-ba
 on("btn-sit", "click", () => post("/api/motion/sit", {}, "Folding legs"));
 on("btn-dock", "click", () => post("/api/motion/dock", {}, "Autonomous docking engaged"));
 on("btn-undock", "click", () => post("/api/motion/undock", {}, "Undocking"));
-on("btn-jump", "click", () => post("/api/motion/jump", { height: BUTTON_JUMP_HEIGHT }, "Jump!"));
+on("btn-jump", "click", (e) =>
+  confirmTwice(e.currentTarget, e.currentTarget, "Click again to jump", () =>
+    post("/api/motion/jump", { height: BUTTON_JUMP_HEIGHT, confirm: true }, "Jump!")
+  )
+);
 on("btn-turn180", "click", () => post("/api/motion/turn_around", {}, "180° quick turn"));
 on("btn-ego-mode", "click", async () => {
   // The firmware only enters pet mode while standing and still: say what actually happened.
@@ -272,9 +314,12 @@ on("btn-ego-mode", "click", async () => {
   else toast("Pet mode requested (no mode report from the robot to confirm)", "info");
 });
 $$("[data-flip]").forEach((btn) =>
-  btn.addEventListener("click", () =>
-    post("/api/motion/flip", { direction: Number(btn.dataset.flip) }, `${btn.textContent.replace(/^\S+\s/, "")}!`)
-  )
+  btn.addEventListener("click", () => {
+    const name = btn.textContent.replace(/^\S+\s/, ""); // "Front flip", without its arrow
+    confirmTwice(btn, btn, `Click again for a ${name.toLowerCase()}`, () =>
+      post("/api/motion/flip", { direction: Number(btn.dataset.flip), confirm: true }, `${name}!`)
+    );
+  })
 );
 
 on("gear-selector", "click", (e) => {

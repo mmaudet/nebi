@@ -66,10 +66,12 @@ class SimLinkDropBody(_Body):
 
 class JumpBody(_Body):
     height: float = 0.8
+    confirm: bool = False  # the route refuses (CONFIRM_REQUIRED) unless this is true
 
 
 class FlipBody(_Body):
     direction: int = 2  # 1=front, 2=back, 3=left, 4=right
+    confirm: bool = False  # the route refuses (CONFIRM_REQUIRED) unless this is true
 
 
 class SpeedGearBody(_Body):

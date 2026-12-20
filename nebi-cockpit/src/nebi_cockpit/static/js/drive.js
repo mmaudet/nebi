@@ -204,7 +204,7 @@ setInterval(() => {
     gpPill.classList.toggle("pill-active", fromGamepad);
     // A / Cross = jump (edge-triggered)
     const aDown = !!pad.buttons[0]?.pressed;
-    if (aDown && !state.padButtons[0]) post("/api/motion/jump", { height: SHORTCUT_JUMP_HEIGHT });
+    if (aDown && !state.padButtons[0]) post("/api/motion/jump", { height: SHORTCUT_JUMP_HEIGHT, confirm: true });
     state.padButtons[0] = aDown;
   } else {
     gpPill.classList.add("pill-off");
@@ -260,7 +260,7 @@ on("btn-stand", "click", () => post("/api/motion/stand", {}, "Standing & self-ba
 on("btn-sit", "click", () => post("/api/motion/sit", {}, "Folding legs"));
 on("btn-dock", "click", () => post("/api/motion/dock", {}, "Autonomous docking engaged"));
 on("btn-undock", "click", () => post("/api/motion/undock", {}, "Undocking"));
-on("btn-jump", "click", () => post("/api/motion/jump", { height: BUTTON_JUMP_HEIGHT }, "Jump!"));
+on("btn-jump", "click", () => post("/api/motion/jump", { height: BUTTON_JUMP_HEIGHT, confirm: true }, "Jump!"));
 on("btn-turn180", "click", () => post("/api/motion/turn_around", {}, "180° quick turn"));
 on("btn-ego-mode", "click", async () => {
   // The firmware only enters pet mode while standing and still: say what actually happened.
@@ -273,7 +273,7 @@ on("btn-ego-mode", "click", async () => {
 });
 $$("[data-flip]").forEach((btn) =>
   btn.addEventListener("click", () =>
-    post("/api/motion/flip", { direction: Number(btn.dataset.flip) }, `${btn.textContent.replace(/^\S+\s/, "")}!`)
+    post("/api/motion/flip", { direction: Number(btn.dataset.flip), confirm: true }, `${btn.textContent.replace(/^\S+\s/, "")}!`)
   )
 );
 

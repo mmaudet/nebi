@@ -67,6 +67,13 @@ bindVirtualStick($("stick-right"), $("knob-right"), state.stickRight);
 // number keys follow the tab bar's order (core tabs + extension tabs, System last)
 const tabOrder = () => Array.from(document.querySelectorAll("#domain-tabs .tab"), (b) => b.dataset.tab);
 
+// Space does nothing here, but it is swallowed (keydown and keyup) so that it never clicks the focused button, a stunt
+// button for one, nor flips the focused switch, nor scrolls the page. Text fields keep it, and so do the buttons of a
+// dialog, but not a button behind an open dialog that still has the focus.
+const swallowsSpace = (e) =>
+  e.code === "Space" &&
+  !(isTyping() || e.metaKey || e.ctrlKey || e.altKey || document.activeElement?.closest(".modal-backdrop"));
+
 window.addEventListener("keydown", (e) => {
   // Esc: close the top modal, otherwise double-press = E-STOP
   if (e.key === "Escape") {
@@ -86,17 +93,13 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (isTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (swallowsSpace(e)) return void e.preventDefault();
   if (!$("media-modal").classList.contains("hidden")) {
     if (e.key === "ArrowLeft") return void stepMedia(-1);
     if (e.key === "ArrowRight") return void stepMedia(1);
   }
   if ($$(".modal-backdrop:not(.hidden)").length) return;
 
-  if (e.code === "Space") {
-    e.preventDefault();
-    if (!e.repeat) post("/api/motion/jump", { height: SHORTCUT_JUMP_HEIGHT });
-    return;
-  }
   if (!e.repeat) {
     const k = e.key.toLowerCase();
     if (k === "p") return void $("btn-photo").click();
@@ -110,7 +113,11 @@ window.addEventListener("keydown", (e) => {
   if (e.code.startsWith("Arrow")) e.preventDefault();
   state.keys.add(e.code);
 });
-window.addEventListener("keyup", (e) => state.keys.delete(e.code));
+window.addEventListener("keyup", (e) => {
+  state.keys.delete(e.code);
+  // A focused button is clicked on Space's keyup: cancel that one too, rather than rely on the keydown alone.
+  if (swallowsSpace(e)) e.preventDefault();
+});
 
 // Dead-man hygiene: losing focus / hiding the tab must stop the robot, never leave a stick latched.
 // Hidden tabs throttle timers to ~1 Hz, which would otherwise re-arm the server's 0.5 s dead-man

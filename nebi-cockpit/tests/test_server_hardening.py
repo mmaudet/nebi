@@ -164,7 +164,8 @@ def test_dns_rebinding_host_refused(app_client) -> None:
 def test_token_required_for_remote_peers_when_exposed() -> None:
     app = create_app(start_simulator=False)
     configure_security(app, bind_host="0.0.0.0", token="s3cret-token")
-    with TestClient(app) as client:  # peer "testclient" is not loopback
+    # another machine: the in-process "testclient" peer counts as this machine
+    with TestClient(app, base_url="http://192.0.2.10:8000", client=("192.0.2.30", 50000)) as client:
         assert client.get("/").status_code == 200
         assert client.get("/static/js/main.js").status_code == 200
         assert client.get("/api/status").status_code == 403
@@ -172,9 +173,9 @@ def test_token_required_for_remote_peers_when_exposed() -> None:
         assert client.get("/api/status", headers={"x-pynebi-token": "s3cret-token"}).status_code == 200
         assert client.get("/api/status?token=s3cret-token").status_code == 200
         assert client.get("/api/status", cookies={"pynebi_token": "s3cret-token"}).status_code == 200
-        with pytest.raises(WebSocketDisconnect), client.websocket_connect("/ws/control") as ws:
+        with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://192.0.2.10:8000/ws/control") as ws:
             ws.receive_text()
-        with client.websocket_connect("/ws/control?token=s3cret-token") as ws:
+        with client.websocket_connect("ws://192.0.2.10:8000/ws/control?token=s3cret-token") as ws:
             assert json.loads(ws.receive_text())["type"] == "status"
 
 

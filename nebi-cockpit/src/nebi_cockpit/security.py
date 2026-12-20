@@ -13,11 +13,14 @@ reach it through the user's browser:
   Requests without Origin/Referer are non-browser clients (curl, the `nebi` CLI, nebi's drive loop on
   `ws://127.0.0.1:8000/ws/control`) and stay allowed: a browser always sends Origin on WebSockets and on
   cross-origin POSTs.
-* **Token** (only when `nebi-cockpit serve --host` binds a non-loopback address): requests from non-loopback
-  peers must present the token via `X-Pynebi-Token`, `?token=` or the `pynebi_token` cookie (set by
-  `static/auth.js`). `/`, `/static/*` and `/favicon.ico` are exempt so the page can load and pick the
-  token up from its URL. Loopback peers (local CLI, local helper services) never need it; the Host/Origin checks
-  already cover local browsers.
+* **Token** (however the app was started: the app cannot know which address uvicorn bound, so the rule rests on the
+  peer): requests that do not come from this machine must present the token via `X-Pynebi-Token`, `?token=` or the
+  `pynebi_token` cookie (set by `static/auth.js`), and are refused when no token is configured. `nebi-cockpit serve
+  --host` (non-loopback) generates one, `PYNEBI_TOKEN` sets it for any other start. `/`, `/static/*` and
+  `/favicon.ico` are exempt once a token exists, so the page can load and pick the token up from its URL. This machine
+  is a loopback peer (local CLI, local helper services; `::ffff:127.0.0.1` included) that sends none of the proxy
+  headers `X-Forwarded-For`, `X-Real-IP`, `Forwarded`: a proxy on this machine connects from loopback whoever its
+  callers are. The Host/Origin checks already cover local browsers.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ import json
 import os
 import secrets
 import socket
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -43,8 +46,13 @@ STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 TOKEN_HEADER = "x-pynebi-token"
 TOKEN_COOKIE = "pynebi_token"
 _TOKEN_EXEMPT_PATHS = frozenset({"/", "/favicon.ico"})
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")  # how a reverse proxy names the caller it connects for
 WS_POLICY_VIOLATION = 1008
 _TESTCLIENT_PEER = "testclient"  # starlette.testclient's synthetic peer; never seen on a real socket
+# Also sent as a WebSocket close reason, so at most 123 bytes.
+REMOTE_REFUSED = (
+    "No access token is set, so other machines are refused: use nebi-cockpit serve --host <address> or set PYNEBI_TOKEN"
+)
 
 
 def _split_env(name: str) -> list[str]:
@@ -56,9 +64,12 @@ def is_loopback_host(host: str) -> bool:
     if h in LOOPBACK_NAMES:
         return True
     try:
-        return ipaddress.ip_address(h).is_loopback
+        addr = ipaddress.ip_address(h)
     except ValueError:
         return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped  # a dual-stack socket reports IPv4 clients as ::ffff:a.b.c.d (not loopback to older stdlibs)
+    return addr.is_loopback
 
 
 def _is_ip_literal(host: str) -> bool:
@@ -119,7 +130,8 @@ class SecurityConfig:
         except OSError:
             pass
         origins = set(_split_env("PYNEBI_ALLOWED_ORIGINS"))
-        return cls(bind_host=bind_host, token=token or None, allowed_hosts=hosts, allowed_origins=origins)
+        token = token or os.environ.get("PYNEBI_TOKEN") or None  # whatever started the app: `PYNEBI_TOKEN` is the fallback
+        return cls(bind_host=bind_host, token=token, allowed_hosts=hosts, allowed_origins=origins)
 
     @property
     def requires_token(self) -> bool:
@@ -167,6 +179,15 @@ def generate_token() -> str:
 
 def _token_exempt(path: str) -> bool:
     return path in _TOKEN_EXEMPT_PATHS or path.startswith("/static/")
+
+
+def _is_local_peer(peer: str | None, headers: Mapping[str, str]) -> bool:
+    """The request comes from this machine: a loopback peer (or starlette's in-process test client) with no proxy in
+    between. A proxy on this machine connects from loopback whoever its callers are, so a request that carries one of
+    its headers is never local."""
+    if any(name in headers for name in _PROXY_HEADERS):
+        return False
+    return peer is not None and (peer == _TESTCLIENT_PEER or is_loopback_host(peer))
 
 
 class SecurityMiddleware:
@@ -232,8 +253,11 @@ class SecurityMiddleware:
             if src is not None and not cfg.origin_allowed(src, host_header, server_port, peer):
                 return "Cross-origin request refused"
 
+        remote = not _is_local_peer(peer, headers)
+        if remote and not cfg.requires_token:
+            return REMOTE_REFUSED
         needs_token = cfg.requires_token and not _token_exempt(scope.get("path", ""))
-        if needs_token and not (peer and is_loopback_host(peer)):
+        if needs_token and remote:
             qs = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
             cookie_tok = None
             for part in cookies.split(";"):

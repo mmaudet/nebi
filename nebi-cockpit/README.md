@@ -58,8 +58,12 @@ elsewhere the card is listen-only.
 path the browser uses). `--voice NAME` picks an OS voice, `--engine` another engine, `--wav file.wav` plays an audio
 file (decoded with PyAV, no ffmpeg needed), `--gain 2` boosts it.
 
-**Exposed beyond loopback** (`--host 0.0.0.0`): remote peers must present a token (printed at start; `PYNEBI_TOKEN`
-chooses it; header `X-Pynebi-Token`, `?token=` or cookie). Loopback peers never need it; Host/Origin checks always apply.
+**Other machines** need a token, however the app was started: a request that does not come from this machine gets a 403
+unless it presents one (header `X-Pynebi-Token`, `?token=` or cookie). `--host 0.0.0.0` (any non-loopback address)
+generates it and prints it at start. `PYNEBI_TOKEN` chooses it, and gives one to `uvicorn nebi_cockpit.app:create_app
+--factory` or any other way of serving the app (with no token, only this machine is served). Loopback peers never need
+it, except behind a reverse proxy on this machine: a request carrying `X-Forwarded-For`, `X-Real-IP` or `Forwarded`
+counts as coming from another machine. Host/Origin checks always apply.
 
 ## Layout
 

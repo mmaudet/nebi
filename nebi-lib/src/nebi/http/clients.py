@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,7 @@ from nebi.http.media_support import (
     link_aux_files,
     normalize_file,
     normalize_stats,
+    plain_http_allowed,
     status_error,
     unreachable_error,
 )
@@ -39,21 +41,34 @@ def _make_async_http_client(
     local_address: str | None = None,
     *,
     verify: bool = True,
+    trust_env: bool = True,
 ) -> httpx.AsyncClient:
     transport = httpx.AsyncHTTPTransport(local_address=local_address, verify=verify) if local_address else None
-    return httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport, verify=verify)
+    return httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport, verify=verify, trust_env=trust_env)
 
 
 class _HttpServiceClient:
-    """One robot HTTP daemon at `http://<host>:<port>`, optionally bound to a local address (split-socket flows)."""
+    """One robot HTTP daemon at `http://<host>:<port>` (`https://` with `tls`, whose certificate is not verified),
+    optionally bound to a local address (split-socket flows)."""
 
-    def __init__(self, host: str, port: int, timeout: float, local_address: str | None = None) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        timeout: float,
+        local_address: str | None = None,
+        *,
+        tls: bool = False,
+        trust_env: bool = True,
+    ) -> None:
         self.host = host
         self.port = port
         self.timeout = timeout
-        self.base_url = f"http://{host}:{port}"
+        self.base_url = f"{'https' if tls else 'http'}://{host}:{port}"
         self.local_address = local_address
-        self._client = _make_async_http_client(self.base_url, timeout=timeout, local_address=local_address)
+        self._client = _make_async_http_client(
+            self.base_url, timeout=timeout, local_address=local_address, verify=not tls, trust_env=trust_env
+        )
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         return await self._client.request(method, path, **kwargs)
@@ -69,7 +84,7 @@ class _HttpServiceClient:
 
 
 class _TlsUpgradingClient(_HttpServiceClient):
-    """Shared http:// -> https:// upgrade for the robot's local daemons.
+    """http:// -> https:// upgrade for a daemon that is sent no secret (the config daemon; `_TlsFirstClient` is the other way).
 
     Real firmware serves some ports over TLS with a self-signed device certificate (hence verify=False, the LAN
     peer is authenticated by the MD-TS layer, not by this HTTP channel). We only switch to https when a plain
@@ -94,6 +109,93 @@ class _TlsUpgradingClient(_HttpServiceClient):
             self._client, self.base_url = tls, https_url
             logger.info("%s:%d speaks TLS; switched to https", self.host, self.port)
             return resp
+
+
+_TLS_STATE_ERRORS = (
+    ssl.SSLWantReadError,
+    ssl.SSLWantWriteError,
+    ssl.SSLSyscallError,
+    ssl.SSLZeroReturnError,
+    ssl.SSLEOFError,
+)
+
+
+def _failed_in_tls_handshake(exc: BaseException) -> bool:
+    """True when a connection attempt died inside the TLS handshake: the peer answered, but not in TLS.
+
+    A refused connection, a reset, a timeout or a connection closed without an answer never qualifies: none of them tells
+    what the port speaks.
+    """
+    todo: list[BaseException] = [exc]
+    seen: set[int] = set()
+    while todo:
+        err = todo.pop()
+        if id(err) in seen:
+            continue
+        seen.add(id(err))
+        if isinstance(err, ssl.SSLError) and not isinstance(err, _TLS_STATE_ERRORS):
+            return True
+        todo += [e for e in (err.__cause__, err.__context__) if e is not None]
+    return False
+
+
+class _TlsFirstClient(_HttpServiceClient):
+    """https:// first, for a daemon that is sent a secret (the media server's bearer token).
+
+    The robot serves TLS with a self-signed device certificate (hence verify=False), as `nebi.http.media_support` notes
+    for firmware V26.10.28.x; a later firmware was not checked. A request, secret included, is only written once the TLS
+    handshake is done, so a port that does not speak TLS never gets it from the https attempt. Plain http:// is a fallback
+    for one case: the port failed the TLS handshake and is on this machine (`plain_http_allowed`: the bundled simulator).
+    A port that does not answer (refused, reset, closed, timeout) is no sign of a port that is not TLS, and once https has
+    answered, plain http:// is never used again. After the fallback the client stays on plain http, so only the first
+    request pays for a failed handshake. A port on this machine is never reached through the environment's proxy.
+    """
+
+    def __init__(self, host: str, port: int, timeout: float, local_address: str | None = None) -> None:
+        super().__init__(host, port, timeout, local_address, tls=True, trust_env=not plain_http_allowed(host))
+        self._scheme: str | None = None  # what the port has answered so far: "https", or "http" (it is not TLS)
+        self._plain: httpx.AsyncClient | None = None
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        return await self._dispatch(method, path, False, kwargs)
+
+    @staticmethod
+    async def _send_on(client: httpx.AsyncClient, method: str, path: str, stream: bool, kwargs: dict[str, Any]) -> httpx.Response:
+        return await client.send(client.build_request(method, path, **kwargs), stream=stream)
+
+    async def _dispatch(self, method: str, path: str, stream: bool, kwargs: dict[str, Any]) -> httpx.Response:
+        """Send one request (`stream`: leave the body unread), https first; see the class docstring for the fallback."""
+        if self._scheme == "http" and self._plain is not None:
+            return await self._send_on(self._plain, method, path, stream, kwargs)
+        try:
+            resp = await self._send_on(self._client, method, path, stream, kwargs)
+        except httpx.ConnectError as exc:
+            if self._scheme == "https" or not _failed_in_tls_handshake(exc):
+                raise
+            if not plain_http_allowed(self.host):
+                detail = f" ({exc})" if str(exc) else ""
+                raise httpx.ConnectError(
+                    f"TLS handshake failed{detail}; plain http is only used for a simulator on this machine"
+                ) from exc
+            return await self._send_plain(method, path, stream, kwargs)
+        self._scheme = "https"
+        return resp
+
+    async def _send_plain(self, method: str, path: str, stream: bool, kwargs: dict[str, Any]) -> httpx.Response:
+        """The fallback for a simulator on this machine. Its one client ignores the environment's proxy settings."""
+        if self._plain is None:  # one client, however many first requests probe at once
+            self._plain = _make_async_http_client(
+                f"http://{self.host}:{self.port}", self.timeout, self.local_address, trust_env=False
+            )
+        resp = await self._send_on(self._plain, method, path, stream, kwargs)
+        self._scheme, self.base_url = "http", f"http://{self.host}:{self.port}"
+        logger.info("%s:%d does not speak TLS; using plain http (simulator on this machine)", self.host, self.port)
+        return resp
+
+    async def close(self) -> None:
+        await super().close()
+        if self._plain is not None:
+            await self._plain.aclose()
 
 
 class ConfigHttpClient(_TlsUpgradingClient):
@@ -121,11 +223,12 @@ class ConfigHttpClient(_TlsUpgradingClient):
         return await self._json("POST", "/config/v1/local/commit", json={"values": values})
 
 
-class MediaHttpClient(_TlsUpgradingClient):
+class MediaHttpClient(_TlsFirstClient):
     """Client for the robot media server's album & streaming REST API (`:8084/media/*`).
 
-    Sends the media bearer token (see `nebi.http.media_support`), retries once with the next token candidate
-    after a 401, and normalizes firmware payloads to stable keys (`file_id`, `filename`, `size_bytes`, ...).
+    Sends the media bearer token (see `nebi.http.media_support`) inside TLS, or in plain HTTP to a simulator on this
+    machine (`_TlsFirstClient`), retries once with the next token candidate after a 401, and normalizes firmware payloads
+    to stable keys (`file_id`, `filename`, `size_bytes`, ...).
     Failures raise `NebiError` with an LLM-friendly code/message/hint: `MEDIA_AUTH_REQUIRED`, `MEDIA_UNREACHABLE`,
     `MEDIA_NOT_FOUND`, `MEDIA_STORAGE_BUSY` or `MEDIA_HTTP_ERROR`.
     """
@@ -257,13 +360,7 @@ class MediaHttpClient(_TlsUpgradingClient):
 
     async def _open_stream(self, path: str, headers: dict[str, str]) -> httpx.Response:
         try:
-            req = self._client.build_request("GET", path, headers=self._auth_headers(headers))
-            try:
-                return await self._client.send(req, stream=True)
-            except (httpx.RemoteProtocolError, httpx.ReadError):
-                await self._request("HEAD", path, headers=self._auth_headers())  # shared logic decides about TLS
-                req = self._client.build_request("GET", path, headers=self._auth_headers(headers))
-                return await self._client.send(req, stream=True)
+            return await self._dispatch("GET", path, True, {"headers": self._auth_headers(headers)})
         except httpx.HTTPError as exc:
             raise unreachable_error(self._endpoint, path, exc) from exc
 

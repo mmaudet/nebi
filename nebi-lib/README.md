@@ -168,6 +168,13 @@ calls fail with `MEDIA_TOKEN_MISSING`; a wrong one gives `MEDIA_AUTH_REQUIRED`, 
 says whether your token matches the SHA-256 digest the firmware checks (`nebi.http.media_support.token_matches_firmware`).
 The bundled simulator accepts the public `SIM_MEDIA_TOKEN`, so tests and `--sim` need no setup.
 
+The token never leaves this machine outside TLS. Every session opens with an HTTPS request and stays on HTTPS once the
+port has answered. The robot's certificate is self-signed (noted on firmware V26.10.28.x), so it is not verified. The
+simulator serves plain HTTP, so only on this machine (`127.0.0.1`, `::1`, `localhost`) does a port that fails the TLS
+handshake get plain HTTP instead, and the client then stays on it. Any other host is never sent plain HTTP: a port there
+that does not speak TLS, like a simulator on another machine, gives `MEDIA_UNREACHABLE`. A port that does not answer
+(refused, reset, closed, timeout) never switches to plain HTTP.
+
 ## Text-to-speech
 
 `nebi say` (nebi-cli; and the babble of `emote` / `body` / `idle`) renders speech with a pluggable engine (`nebi.tts`).

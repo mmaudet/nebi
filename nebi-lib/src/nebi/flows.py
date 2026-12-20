@@ -81,7 +81,7 @@ def normalize_flow(flow: str | ConnectionFlow, host: str | None) -> str:
 
 
 AFTER_BOOT_HINT = (
-    "After every power-on Nebi does not rejoin Wi-Fi by itself, it only listens on Bluetooth: re-send the Wi-Fi "
+    "After every power-on Nebi does not rejoin Wi-Fi by itself, it is back on its own hotspot: re-send the Wi-Fi "
     "over BLE (cockpit 'Wake up over Bluetooth and connect to Home Wi-Fi', or `nebi setup-wifi`), then connect on the LAN."
 )
 

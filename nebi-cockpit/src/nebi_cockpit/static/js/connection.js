@@ -284,7 +284,7 @@ const FLOW_HELP = {
     "Enter its IP address, or leave it blank and Connect to search your network.",
   ],
   ble_home_wifi: [
-    "Use this after every power-on: Nebi then only listens on Bluetooth.",
+    "Use this after every power-on: Nebi is then back on its own hotspot, not on your Wi-Fi.",
     "Keep Nebi near this computer and enter your Wi-Fi name and password.",
     "If asked, hold Nebi's button for 3–5 seconds. This computer briefly joins Nebi's hotspot, then returns to your Wi-Fi and connects.",
   ],

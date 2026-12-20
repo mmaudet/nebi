@@ -30,7 +30,7 @@ ships a simulator so everything runs without hardware, and is tested against a p
 
 Retail `LZ110` / `LZ100` robots use an encrypted **`MD-TS`** X25519 + AES-256-GCM transport across both BLE (`0x55`/`0x56`) and Zenoh-over-UCP (`app/security/session` ↔ `device/security/session`), and the official mobile app does not expose a UI button to switch Nebi onto your Home Wi-Fi router.
 
-> **Every power-on:** Nebi does not rejoin the home Wi-Fi by itself — it only advertises BLE. Run the BLE → Wi-Fi
+> **Every power-on:** Nebi does not rejoin the home Wi-Fi by itself — it is back on its own hotspot. Run the BLE → Wi-Fi
 > provisioning below after each boot (`nebi setup-wifi` with no arguments uses `~/.config/pynebi/wifi.json`
 > `{"ssid": …, "password": …}` when present), then reconnect the cockpit (Connection dialog or `POST /api/connection/retry`).
 

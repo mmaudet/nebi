@@ -46,7 +46,7 @@ FLOWS = [
     {
         "id": "ble_home_wifi",
         "name": "Wake up over Bluetooth and connect to Home Wi-Fi",
-        "desc": "After every power-on Nebi only listens on Bluetooth: pair, send it your Wi-Fi, then connect.",
+        "desc": "After every power-on Nebi is on its own hotspot, not on your Wi-Fi: pair, send it your Wi-Fi, then connect.",
         "badge": "After power-on",
     },
     {

@@ -10,6 +10,7 @@ import pytest
 from nebi import AsyncNebiClient, CameraSubMode, GameType, StuntDirection
 from nebi.exceptions import NebiError
 from nebi.simulator import MockNebiRobot
+from nebi.types import JoystickState
 
 
 async def wait_until(predicate: Callable[[], object], timeout: float = 3.0, interval: float = 0.02) -> bool:
@@ -215,3 +216,25 @@ def test_latch_is_per_robot_and_skips_simulator(tmp_path, monkeypatch) -> None:
     assert latch.load_latch("192.0.2.10") is True
     assert latch.apply_latch(0, "192.0.2.10") == latch.BIT59
     assert latch.apply_latch(latch.BIT59, None) == 0
+
+
+@pytest.mark.asyncio
+async def test_every_stick_position_reaches_the_simulator_and_its_statuses_keep_coming() -> None:
+    """The robot's end of the link takes each 8-byte packet of channel 0 as a joystick word, whatever its first byte: here the
+    four that also start a message of the Zenoh tunnel."""
+    sim = MockNebiRobot(ucp_port=0, http_port=0)
+    await sim.start()
+    try:
+        async with AsyncNebiClient(**sim.client_kwargs()) as robot:
+            for ly, first_byte in ((0.7, 0xA4), (0.701, 0xA5), (0.702, 0xA6), (0.703, 0xA7)):
+                assert JoystickState(ly=ly).pack() & 0xFF == first_byte
+                robot.motion.set_axes(ly=ly)
+                assert await wait_until(lambda ly=ly: abs(sim.joystick.ly - ly) < 1e-4), hex(first_byte)
+
+            def _driving() -> bool:
+                robot.motion.set_axes(ly=0.7)
+                return robot.telemetry.velocity_mps > 0.2
+
+            assert await wait_until(_driving, interval=0.1)
+    finally:
+        await sim.stop()

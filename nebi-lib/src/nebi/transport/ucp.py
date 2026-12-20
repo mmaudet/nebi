@@ -467,7 +467,10 @@ class UcpEndpointSession:
                         self.rtt_ms = round(0.75 * self.rtt_ms + 0.25 * sample_ms, 2)
             return
 
-        if channel == UCP_CH_CONTROL and len(payload) == UCP_JOYSTICK_PAYLOAD_LEN and payload[0] not in Z_UCP_FRAME_TYPES:
+        # On the robot's side (the simulator), an 8-byte packet of channel 0 is always a joystick word, also when the position of
+        # the sticks gives it the first byte of a Zenoh-over-UCP frame.
+        may_be_zenoh = self.on_joystick_frame is None and payload[0] in Z_UCP_FRAME_TYPES
+        if channel == UCP_CH_CONTROL and len(payload) == UCP_JOYSTICK_PAYLOAD_LEN and not may_be_zenoh:
             # Official 8-byte Channel 0 + SACK packet (`RcJoystick` in bits 0..62 + `no_liveview_flag` in bit 63)
             (hb_u64,) = struct.unpack("<Q", payload)
             self.liveview_enabled = not (hb_u64 & UCP_NO_LIVEVIEW_BIT)

@@ -79,12 +79,13 @@ An error has a `detail`, which says in words what went wrong. An error of the ro
 `code` for programs, a `message`, a `hint` and `details`, and `connection`, the state of the link. Each route lists the codes \
 of its own. Any of them can also answer:
 
-- 422 when the body or a parameter has the wrong form. `detail` is then a list, with one entry for each field.
+- 422 when the body or a parameter has the wrong form, or a number is outside what nebi can send. `detail` is then a list, \
+with one entry for each field that was refused: its `loc` names the field and its `msg` says what is wrong. Nothing was sent \
+to the robot.
 - 503 `NOT_CONNECTED` when the route needs a robot and none is connected, or another code when the link is lost on the way.
 - 504 `RPC_TIMEOUT` when the robot does not answer in time.
 - 502 when the robot refuses, or when the link to it fails: the code says which.
-- 500, with the text `Internal Server Error` and no `detail`, when the cockpit itself fails. Some routes do so for a value \
-out of range (https://github.com/mmaudet/nebi/issues/68).
+- 500, with the text `Internal Server Error` and no `detail`, when the cockpit itself fails.
 """
 
 # backwards-compatible private alias

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+
+from nebi.domains.audio import AudioController
 
 
 class _Body(BaseModel):
@@ -12,12 +14,19 @@ class _Body(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
 
+# The messages to the robot keep most of their numbers in 32 bits that cannot be negative, a few in 64. A number outside is refused
+# here with a 422: the library would raise a ValueError when it builds the message, and the route would answer a bare 500.
+UINT32_MAX = 2**32 - 1
+UInt32 = Annotated[int, Field(ge=0, le=UINT32_MAX)]
+UInt64 = Annotated[int, Field(ge=0, le=2**64 - 1)]
+FLOAT32_MAX = (2 - 2**-23) * 2.0**127
+
 # Fields of several bodies, described once.
 BleAddress = Annotated[str, Field(description="The robot's Bluetooth address. Empty: the first robot found.")]
 CountryCode = Annotated[str, Field(description="Two letters, sent to the robot over Bluetooth for its Wi-Fi.")]
 ButtonWait = Annotated[float, Field(description="How many seconds to wait for somebody to hold the robot's button.")]
 WifiSecurity = Annotated[
-    int, Field(description="The network's security, as `/api/system/wifi/scan` gives it. 0 is an open network.")
+    UInt32, Field(description="The network's security, as `/api/system/wifi/scan` gives it. 0 is an open network.")
 ]
 
 
@@ -103,17 +112,17 @@ class JumpBody(_Body):
 
 
 class FlipBody(_Body):
-    direction: int = Field(default=2, description="1 to the front, 2 to the back, 3 to the left, 4 to the right.")
+    direction: int = Field(default=2, ge=1, le=4, description="1 to the front, 2 to the back, 3 to the left, 4 to the right.")
     confirm: bool = Field(default=False, description="Has to be true: the robot moves at once.")
 
 
 class SpeedGearBody(_Body):
-    gear: int = Field(default=2, description="1 is soft, 2 standard, 3 sport.")
+    gear: int = Field(default=2, ge=1, le=3, description="1 is soft, 2 standard, 3 sport.")
 
 
 class MissionBody(_Body):
-    mission_id: int = Field(description="1 camera, 2 game, 3 pet, 4 self-calibration, 10 QA, 11 RL.")
-    sub_mode: int = Field(default=0, description="Depends on the mission. For the camera: 0 Manual, 1 Spotlight, 6 ego.")
+    mission_id: UInt32 = Field(description="1 camera, 2 game, 3 pet, 4 self-calibration, 10 QA, 11 RL.")
+    sub_mode: UInt32 = Field(default=0, description="Depends on the mission. For the camera: 0 Manual, 1 Spotlight, 6 ego.")
 
 
 class ZoomBody(_Body):
@@ -122,7 +131,7 @@ class ZoomBody(_Body):
 
 class EisBody(_Body):
     enabled: bool = True
-    level: int = Field(default=1, description="1 is standard, 2 enhanced.")
+    level: UInt32 = Field(default=1, description="1 is standard, 2 enhanced.")
 
 
 class ToggleBody(_Body):
@@ -130,21 +139,29 @@ class ToggleBody(_Body):
 
 
 class ProfileBody(_Body):
-    profile_id: int = Field(description="The `id` of one of the `camera_profiles` in `/api/catalog`.")
+    profile_id: UInt32 = Field(description="The `id` of one of the `camera_profiles` in `/api/catalog`.")
 
 
 class ProExposureBody(_Body):
     pro_mode: bool = Field(default=True, description="False gives everything back to the camera.")
-    shutter_ns: int = Field(default=0, description="The exposure time in nanoseconds. 0 leaves it to the camera.")
-    iso: int = Field(default=0, description="0 leaves it to the camera.")
-    wb_kelvin: int = Field(default=5500, description="The white balance. 0 leaves it to the camera.")
+    shutter_ns: UInt64 = Field(default=0, description="The exposure time in nanoseconds. 0 leaves it to the camera.")
+    iso: UInt32 = Field(default=0, description="0 leaves it to the camera.")
+    wb_kelvin: UInt32 = Field(default=5500, description="The white balance. 0 leaves it to the camera.")
     ev_compensation: float = 0.0
+
+    @field_validator("ev_compensation")
+    @classmethod
+    def _ev_compensation_fits_in_the_message(cls, ev: float) -> float:
+        """The message has 32 bits for it, where a larger number becomes infinity."""
+        if abs(ev) > FLOAT32_MAX:
+            raise ValueError("too large to be sent")
+        return ev
 
 
 class StreamConfigBody(_Body):
     streaming: bool | None = Field(default=None, description="True starts the live video, false stops it.")
-    bitrate_kbps: int | None = None
-    fps: int | None = None
+    bitrate_kbps: UInt32 | None = None
+    fps: UInt32 | None = None
     request_idr: bool = Field(default=False, description="Ask for a whole picture now, as a viewer that has just come needs.")
 
 
@@ -180,8 +197,16 @@ class IntValueBody(_Body):
     value: int
 
 
+class SoundEffectBody(_Body):
+    value: UInt32 = Field(description="The `id` of one of the `sound_effects` in `/api/catalog`.")
+
+
+class TargetTypeBody(_Body):
+    value: UInt32 = Field(description="The cockpit's page sends 0 for people and pets, 1 for people only, 2 for pets only.")
+
+
 class GameStartBody(_Body):
-    game_type: int = Field(description="The `id` of one of the `games` in `/api/catalog`.")
+    game_type: UInt32 = Field(description="The `id` of one of the `games` in `/api/catalog`.")
 
 
 class GameActionBody(_Body):
@@ -198,12 +223,21 @@ class GameInputBody(_Body):
 
 class PlayFileBody(_Body):
     audio_path: str = Field(description="Where the file is on the robot.")
-    play_action: int = Field(default=1, description="1 plays, 0 stops.")
+    play_action: UInt32 = Field(default=1, description="1 plays, 0 stops.")
 
 
 class MicSelectBody(_Body):
-    kind: int = Field(default=0, description="0 is no microphone, 1 the robot's own, 2 a Bluetooth one.")
-    mac: str = Field(default="", description="The address of the Bluetooth microphone.")
+    kind: int = Field(default=0, ge=0, le=2, description="0 is no microphone, 1 the robot's own, 2 a Bluetooth one.")
+    mac: str = Field(default="", description="The address of the Bluetooth microphone. Only `kind` 2 reads it.")
+
+    @field_validator("mac")
+    @classmethod
+    def _mac_is_an_address_where_it_is_read(cls, mac: str, info: ValidationInfo) -> str:
+        """The library reads the address with `kind` 2 only, and sends zeros with the others: whatever is there then is not
+        checked. With `kind` 2, an empty address is still sent as zeros."""
+        if info.data.get("kind") == 2:
+            AudioController.encode_mac6(mac)  # its ValueError becomes the 422
+        return mac
 
 
 class ParamsUpdateBody(_Body):
@@ -222,13 +256,30 @@ class LedRgbBody(_Body):
 
 
 class UwbVibrateBody(_Body):
-    slot: int = Field(default=0, description="Which remote control.")
-    level: int = 2
+    slot: UInt32 = Field(default=0, description="Which remote control.")
+    level: UInt32 = 2
 
 
 class HmsCodeBody(_Body):
     code: str = Field(default="0x01010001", description="The code of the fault, in hexadecimal.")
     instance: int = 0
+
+    @field_validator("code")
+    @classmethod
+    def _code_is_hexadecimal(cls, code: str) -> str:
+        """`clear_hms_fault` and `inject_hms_fault` read it with `int(code, 16)`, and a fault code has 32 bits."""
+        try:
+            fits = 0 <= int(code, 16) <= UINT32_MAX
+        except ValueError:
+            fits = False
+        if not fits:
+            raise ValueError("not a hexadecimal number of 32 bits, such as 0xF0010012")
+        return code
+
+
+class HmsInjectBody(HmsCodeBody):
+    # The simulator puts the instance in a message, where it is a number of 32 bits. `clear_hms_fault` only looks it up.
+    instance: UInt32 = 0
 
 
 class WifiConnectBody(_Body):

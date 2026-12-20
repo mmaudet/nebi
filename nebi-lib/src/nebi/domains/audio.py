@@ -5,6 +5,7 @@ The full-duplex intercom lives in `nebi.intercom.Intercom` (`AsyncNebiClient.int
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -153,7 +154,7 @@ class AudioController(DomainController):
     # --- Wireless BLE Microphones (`/cmd/mic/*`) ---
 
     @staticmethod
-    def _encode_mac6(mac: str | bytes) -> bytes:
+    def encode_mac6(mac: str | bytes) -> bytes:
         """Encode a Bluetooth MAC (`AA:BB:CC:DD:EE:FF`, `AABBCCDDEEFF`, 6 raw bytes, or empty) into 6 raw bytes."""
         if not mac:
             return b"\x00" * 6
@@ -163,8 +164,8 @@ class AudioController(DomainController):
                 return raw
             raise ValueError(f"Bluetooth MAC must be 6 raw bytes, got {len(raw)} bytes")
         cleaned = mac.strip().replace(":", "").replace("-", "")
-        if len(cleaned) != 12:
-            raise ValueError(f"Invalid Bluetooth MAC address: {mac!r}")
+        if not re.fullmatch(r"[0-9A-Fa-f]{12}", cleaned):  # `fromhex` would skip a space inside, and give fewer bytes
+            raise ValueError(f"{mac!r} is not a Bluetooth address, which is twelve hexadecimal digits")
         return bytes.fromhex(cleaned)
 
     async def scan_wireless_mics(self, start: bool = True, duration_s: int = 8, timeout: float = 2.0) -> dict[str, Any]:
@@ -192,7 +193,7 @@ class AudioController(DomainController):
         For `kind=2`, `mac` is the 6-byte Bluetooth address (string `"AA:BB:CC:DD:EE:FF"` or 6 raw bytes).
         For `kind=0/1`, 6 zero bytes are sent as required by the official protocol.
         """
-        mac_bytes = self._encode_mac6(mac) if int(kind) == 2 else b"\x00" * 6
+        mac_bytes = self.encode_mac6(mac) if int(kind) == 2 else b"\x00" * 6
         return await self._request_ints(
             "/cmd/mic/source_select_req",
             "/cmd/mic/source_select_rsp",
@@ -209,5 +210,5 @@ class AudioController(DomainController):
             "/cmd/mic/forget_rsp",
             ("ret_code", "removed_count"),
             timeout=timeout,
-            macs=self._encode_mac6(mac),
+            macs=self.encode_mac6(mac),
         )

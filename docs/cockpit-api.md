@@ -19,13 +19,14 @@ An error has a `detail`, which says in words what went wrong. An error of the ro
 `code` for programs, a `message`, a `hint` and `details`, and `connection`, the state of the link. Each route lists the
 codes of its own. Any of them can also answer:
 
-- 422 when the body or a parameter has the wrong form. `detail` is then a list, with one entry for each field.
+- 422 when the body or a parameter has the wrong form, or a number is outside what nebi can send. `detail` is then a
+  list, with one entry for each field that was refused: its `loc` names the field and its `msg` says what is wrong.
+  Nothing was sent to the robot.
 - 503 `NOT_CONNECTED` when the route needs a robot and none is connected, or another code when the link is lost on the
   way.
 - 504 `RPC_TIMEOUT` when the robot does not answer in time.
 - 502 when the robot refuses, or when the link to it fails: the code says which.
-- 500, with the text `Internal Server Error` and no `detail`, when the cockpit itself fails. Some routes do so for a
-  value out of range (https://github.com/mmaudet/nebi/issues/68).
+- 500, with the text `Internal Server Error` and no `detail`, when the cockpit itself fails.
 
 ## Status
 
@@ -222,7 +223,7 @@ Flip. Nothing is sent without `"confirm": true`.
 
 Body:
 
-- `direction`: integer, default `2`. 1 to the front, 2 to the back, 3 to the left, 4 to the right.
+- `direction`: integer, 1 to 4, default `2`. 1 to the front, 2 to the back, 3 to the left, 4 to the right.
 - `confirm`: boolean, default `false`. Has to be true: the robot moves at once.
 
 Errors:
@@ -235,7 +236,7 @@ Choose the speed gear, which says how fast the sticks drive the robot.
 
 Body:
 
-- `gear`: integer, default `2`. 1 is soft, 2 standard, 3 sport.
+- `gear`: integer, 1 to 3, default `2`. 1 is soft, 2 standard, 3 sport.
 
 ### `POST /api/motion/mission`
 
@@ -246,8 +247,9 @@ to show that the robot is in the one that was asked for.
 
 Body:
 
-- `mission_id`: integer, required. 1 camera, 2 game, 3 pet, 4 self-calibration, 10 QA, 11 RL.
-- `sub_mode`: integer, default `0`. Depends on the mission. For the camera: 0 Manual, 1 Spotlight, 6 ego.
+- `mission_id`: integer, 0 to 4294967295, required. 1 camera, 2 game, 3 pet, 4 self-calibration, 10 QA, 11 RL.
+- `sub_mode`: integer, 0 to 4294967295, default `0`. Depends on the mission. For the camera: 0 Manual, 1 Spotlight, 6
+  ego.
 
 Errors:
 
@@ -326,13 +328,13 @@ Errors:
 
 ### `POST /api/tracking/target_type`
 
-Choose what the robot looks for. The cockpit's page sends 0 for people and pets, 1 for people only and 2 for pets only.
-In the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers this command takes was not
-checked (https://github.com/mmaudet/nebi/issues/75).
+Choose what the robot looks for. In the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers
+this command takes was not checked (https://github.com/mmaudet/nebi/issues/75).
 
 Body:
 
-- `value`: integer, required.
+- `value`: integer, 0 to 4294967295, required. The cockpit's page sends 0 for people and pets, 1 for people only, 2 for
+  pets only.
 
 ### `GET /api/tracking/pnl_mode`
 
@@ -355,7 +357,7 @@ Start one of the robot's games: `games` in `/api/catalog` lists them.
 
 Body:
 
-- `game_type`: integer, required. The `id` of one of the `games` in `/api/catalog`.
+- `game_type`: integer, 0 to 4294967295, required. The `id` of one of the `games` in `/api/catalog`.
 
 Errors:
 
@@ -451,7 +453,7 @@ same (https://github.com/Mondo-Robotics/Beni-SDK).
 Body:
 
 - `enabled`: boolean, default `true`.
-- `level`: integer, default `1`. 1 is standard, 2 enhanced.
+- `level`: integer, 0 to 4294967295, default `1`. 1 is standard, 2 enhanced.
 
 ### `POST /api/camera/horizon_lock`
 
@@ -472,7 +474,7 @@ to refuse while it records, or while the pre-recording is on (assumption), and t
 
 Body:
 
-- `profile_id`: integer, required. The `id` of one of the `camera_profiles` in `/api/catalog`.
+- `profile_id`: integer, 0 to 4294967295, required. The `id` of one of the `camera_profiles` in `/api/catalog`.
 
 ### `POST /api/camera/pro_exposure`
 
@@ -481,9 +483,10 @@ Set the exposure by hand, or give it back to the camera with `"pro_mode": false`
 Body:
 
 - `pro_mode`: boolean, default `true`. False gives everything back to the camera.
-- `shutter_ns`: integer, default `0`. The exposure time in nanoseconds. 0 leaves it to the camera.
-- `iso`: integer, default `0`. 0 leaves it to the camera.
-- `wb_kelvin`: integer, default `5500`. The white balance. 0 leaves it to the camera.
+- `shutter_ns`: integer, 0 to 18446744073709551615, default `0`. The exposure time in nanoseconds. 0 leaves it to the
+  camera.
+- `iso`: integer, 0 to 4294967295, default `0`. 0 leaves it to the camera.
+- `wb_kelvin`: integer, 0 to 4294967295, default `5500`. The white balance. 0 leaves it to the camera.
 - `ev_compensation`: number, default `0.0`.
 
 ### `POST /api/camera/pre_record`
@@ -501,8 +504,8 @@ Change the live video. Only the fields that are given count.
 Body:
 
 - `streaming`: boolean or null, default `null`. True starts the live video, false stops it.
-- `bitrate_kbps`: integer or null, default `null`.
-- `fps`: integer or null, default `null`.
+- `bitrate_kbps`: integer, 0 to 4294967295 or null, default `null`.
+- `fps`: integer, 0 to 4294967295 or null, default `null`.
 - `request_idr`: boolean, default `false`. Ask for a whole picture now, as a viewer that has just come needs.
 
 ### `GET /api/camera/trajectories`
@@ -530,11 +533,11 @@ effects and eye expressions (`led_presets`).
 
 ### `POST /api/audio/sound_effect`
 
-Play one of the robot's sounds: `value` is the `id` of one of the `sound_effects` in `/api/catalog`.
+Play one of the robot's sounds.
 
 Body:
 
-- `value`: integer, required.
+- `value`: integer, 0 to 4294967295, required. The `id` of one of the `sound_effects` in `/api/catalog`.
 
 ### `POST /api/audio/play_file`
 
@@ -543,7 +546,7 @@ Play an audio file that is on the robot, or stop it.
 Body:
 
 - `audio_path`: string, required. Where the file is on the robot.
-- `play_action`: integer, default `1`. 1 plays, 0 stops.
+- `play_action`: integer, 0 to 4294967295, default `1`. 1 plays, 0 stops.
 
 ### `POST /api/audio/voice_wakeup`
 
@@ -572,8 +575,8 @@ Diagnostic: raw audio-service parameter read (`/cmd/common/get_parameter_req`).
 
 Query:
 
-- `category`: integer, required.
-- `parameter_id`: integer, required.
+- `category`: integer, 0 to 4294967295, required.
+- `parameter_id`: integer, 0 to 4294967295, required.
 
 ### `POST /api/audio/mic/scan`
 
@@ -589,8 +592,8 @@ Choose the microphone that the robot records with.
 
 Body:
 
-- `kind`: integer, default `0`. 0 is no microphone, 1 the robot's own, 2 a Bluetooth one.
-- `mac`: string, default `""`. The address of the Bluetooth microphone.
+- `kind`: integer, 0 to 2, default `0`. 0 is no microphone, 1 the robot's own, 2 a Bluetooth one.
+- `mac`: string, default `""`. The address of the Bluetooth microphone. Only `kind` 2 reads it.
 
 ### `POST /api/system/ping`
 
@@ -643,8 +646,8 @@ Make a remote control vibrate.
 
 Body:
 
-- `slot`: integer, default `0`. Which remote control.
-- `level`: integer, default `2`.
+- `slot`: integer, 0 to 4294967295, default `0`. Which remote control.
+- `level`: integer, 0 to 4294967295, default `2`.
 
 ### `GET /api/system/hms`
 
@@ -674,7 +677,7 @@ Simulator: raise this fault. 400 when no simulator runs.
 Body:
 
 - `code`: string, default `"0x01010001"`. The code of the fault, in hexadecimal.
-- `instance`: integer, default `0`.
+- `instance`: integer, 0 to 4294967295, default `0`.
 
 ### `GET /api/system/wifi/scan`
 
@@ -689,7 +692,8 @@ Body:
 
 - `ssid`: string, required.
 - `password`: string, default `""`.
-- `security`: integer, default `2`. The network's security, as `/api/system/wifi/scan` gives it. 0 is an open network.
+- `security`: integer, 0 to 4294967295, default `2`. The network's security, as `/api/system/wifi/scan` gives it. 0 is
+  an open network.
 
 ### `POST /api/system/wifi/provision`
 
@@ -700,7 +704,8 @@ Body:
 
 - `ssid`: string, required.
 - `password`: string, default `""`.
-- `security`: integer, default `2`. The network's security, as `/api/system/wifi/scan` gives it. 0 is an open network.
+- `security`: integer, 0 to 4294967295, default `2`. The network's security, as `/api/system/wifi/scan` gives it. 0 is
+  an open network.
 - `switch_connection`: boolean, default `true`. Connect to the robot on your Wi-Fi once it is there.
 - `timeout_sec`: integer, default `25`. How many seconds the robot may take to join.
 

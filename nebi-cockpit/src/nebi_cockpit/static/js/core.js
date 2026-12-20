@@ -73,6 +73,22 @@ export function toast(msg, kind = "ok") {
 
 // ---------------------------------------------------------------- API
 
+// Where a field of a request comes from: the first part of the `loc` of an entry of a 422, which is not part of its name.
+const REQUEST_PARTS = ["body", "query", "path", "header", "cookie"];
+
+/** What the `detail` of an error says. A 422 holds a list with one entry for each field that was refused: "field: what is wrong". */
+function detailText(detail) {
+  if (!Array.isArray(detail)) return String(detail);
+  return detail
+    .map((entry) => {
+      const loc = Array.isArray(entry.loc) ? entry.loc : [];
+      const field = (REQUEST_PARTS.includes(loc[0]) ? loc.slice(1) : loc).join(".");
+      const reason = String(entry.msg ?? "").replace(/^Value error, /, "");
+      return field ? `${field}: ${reason}` : reason;
+    })
+    .join("; ");
+}
+
 export async function api(path, method = "GET", body = null) {
   const opts = { method, headers: {} };
   if (body !== null) {
@@ -92,7 +108,7 @@ export async function api(path, method = "GET", body = null) {
     const msg = bErr
       ? `[${bErr.code}] ${bErr.message}`
       : parsed && parsed.detail
-      ? String(parsed.detail)
+      ? detailText(parsed.detail)
       : txt || `HTTP ${resp.status}`;
     const err = new Error(msg);
     err.nebiError = bErr;

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
 from nebi import (
     CATALOG,
     JoystickState,
@@ -173,10 +175,12 @@ def test_official_sdk_protocol_decoders_and_helpers() -> None:
     assert int(CameraCmdType.RECORD_AUDIO) == 0x0800
 
     # Audio MAC encoding: 6 raw bytes for Bluetooth MACs, 6 zero bytes for empty
-    assert AudioController._encode_mac6("") == b"\x00" * 6
-    assert AudioController._encode_mac6("AA:BB:CC:11:22:33") == bytes.fromhex("AABBCC112233")
-    assert AudioController._encode_mac6("aabbcc112233") == bytes.fromhex("AABBCC112233")
-    assert AudioController._encode_mac6(b"\x01\x02\x03\x04\x05\x06") == b"\x01\x02\x03\x04\x05\x06"
+    assert AudioController.encode_mac6("") == b"\x00" * 6
+    assert AudioController.encode_mac6("AA:BB:CC:11:22:33") == bytes.fromhex("AABBCC112233")
+    assert AudioController.encode_mac6("aabbcc112233") == bytes.fromhex("AABBCC112233")
+    assert AudioController.encode_mac6(b"\x01\x02\x03\x04\x05\x06") == b"\x01\x02\x03\x04\x05\x06"
+    with pytest.raises(ValueError, match="not a Bluetooth address"):
+        AudioController.encode_mac6("AA BB CCDDEE")  # twelve characters, but only five bytes
 
     # HMS split (module_id, 16-bit fault_code) reconstruction: (0xF003 << 16) | 0x0301 == 0xF0030301
     alert = hms_alert(0x0301, 0, module_id=0xF003)

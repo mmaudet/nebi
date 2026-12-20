@@ -35,6 +35,14 @@ COMMON_STATUSES = {"200", "422"}
 COLUMNS = 120
 
 
+def limit_text(value: float) -> str:
+    """A limit of a number, which is a float in the OpenAPI schema. A whole one is written whole: `:g` would write 4294967295 as
+    4.29497e+09. A float cannot hold 2**64 - 1, where an unsigned number of 64 bits ends, and the schema says 2**64 instead."""
+    if value == 2.0**64:
+        return str(2**64 - 1)
+    return str(int(value)) if value == int(value) else f"{value:g}"
+
+
 def type_name(schema: dict[str, Any]) -> str:
     """The type of a field in words, such as "integer or null, 0 or more"."""
     if "anyOf" in schema:
@@ -42,9 +50,9 @@ def type_name(schema: dict[str, Any]) -> str:
     name = str(schema.get("type", "any value"))
     limits = []
     if "minimum" in schema and "maximum" in schema:
-        limits.append(f"{schema['minimum']:g} to {schema['maximum']:g}")
+        limits.append(f"{limit_text(schema['minimum'])} to {limit_text(schema['maximum'])}")
     elif "minimum" in schema:
-        limits.append(f"{schema['minimum']:g} or more")
+        limits.append(f"{limit_text(schema['minimum'])} or more")
     if "maxLength" in schema:
         limits.append(f"at most {schema['maxLength']} characters")
     return ", ".join([name, *limits])

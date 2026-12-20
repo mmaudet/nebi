@@ -20,13 +20,15 @@ from nebi_cockpit.deps import ClientDep, ManagerDep, SimulatorDep, require_maint
 from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import (
     HmsCodeBody,
-    IntValueBody,
+    HmsInjectBody,
     LedExpressionBody,
     LedRgbBody,
     MicSelectBody,
     ParamsUpdateBody,
     PlayFileBody,
+    SoundEffectBody,
     ToggleBody,
+    UInt32,
     UwbVibrateBody,
     WifiConnectBody,
     WifiProvisionBody,
@@ -106,8 +108,8 @@ async def api_catalog() -> dict[str, Any]:
 
 
 @router.post("/audio/sound_effect")
-async def api_sfx(body: IntValueBody, client: ClientDep) -> dict[str, Any]:
-    """Play one of the robot's sounds: `value` is the `id` of one of the `sound_effects` in `/api/catalog`."""
+async def api_sfx(body: SoundEffectBody, client: ClientDep) -> dict[str, Any]:
+    """Play one of the robot's sounds."""
     return await client.audio.play_sound_effect(body.value)
 
 
@@ -138,7 +140,7 @@ async def api_audio_intercom_status(client: ClientDep) -> dict[str, Any]:
 
 
 @router.get("/audio/parameter")
-async def api_audio_parameter(category: int, parameter_id: int, client: ClientDep) -> dict[str, Any]:
+async def api_audio_parameter(category: UInt32, parameter_id: UInt32, client: ClientDep) -> dict[str, Any]:
     """Diagnostic: raw audio-service parameter read (`/cmd/common/get_parameter_req`)."""
     return await client.audio.get_parameter(category, parameter_id)
 
@@ -223,7 +225,7 @@ async def api_hms_clear(body: HmsCodeBody, client: ClientDep) -> dict[str, Any]:
 
 
 @router.post("/system/hms/inject_sim_fault")
-async def api_hms_inject(body: HmsCodeBody, sim: SimulatorDep) -> dict[str, Any]:
+async def api_hms_inject(body: HmsInjectBody, sim: SimulatorDep) -> dict[str, Any]:
     """Simulator: raise this fault. 400 when no simulator runs."""
     sim.inject_hms_fault(body.code, body.instance)
     return {"ok": True, "injected": body.code}

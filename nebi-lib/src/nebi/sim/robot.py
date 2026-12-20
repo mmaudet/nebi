@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import socket
 import time
@@ -321,11 +320,12 @@ class MockNebiRobot:
         if self.tracking_start is not None:
             self.tracking_start.cancel()
         self.set_intercom_active(False)
+        crash: BaseException | None = None  # what the loop died of, raised once everything is released
         if self._sim_task is not None:
             self._sim_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._sim_task
+            (crash,) = await asyncio.gather(self._sim_task, return_exceptions=True)
             self._sim_task = None
+        self._hevc_enc = None  # libx265 keeps its pool of threads until the encoder is freed; `start()` makes a new one
 
         if self._http_server is not None:
             self._http_server.should_exit = True
@@ -341,6 +341,8 @@ class MockNebiRobot:
             await self.zenoh_tunnel.close()
         await self.ucp_server.stop()
         await self.bus.close()
+        if isinstance(crash, Exception):  # not a CancelledError
+            raise crash
 
     def _init_encoder(self) -> None:
         enc: Any = av.CodecContext.create("libx265", "w")  # a video codec context (PyAV stubs differ by version)

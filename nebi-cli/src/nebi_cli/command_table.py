@@ -15,14 +15,19 @@ BODY_CHOICES = ("nod", "shake", "perk", "cower", "wiggle", "curious", "sleep", "
 FORCE = Arg(
     "force",
     "bool",
-    "Override this command's own refusal (flip confirmation, obstacle/clearance stop, not-standing). "
-    "Never bypasses the being-carried check (see --ignore-carried).",
+    "Override this command's own refusal (flip confirmation, obstacle/clearance stop, not-standing, a destructive "
+    "`pub`/`req` topic). Never bypasses the being-carried check (see --ignore-carried).",
 )
 IGNORE_CARRIED = Arg(
     "ignore_carried",
     "bool",
     "Move even though the robot reports being carried/held, or the carried state is unknown (no carried-state source). "
     "Rarely right: only when a human is holding it on purpose.",
+)
+RAW_TOPIC_NOTE = (
+    "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, deactivation, joystick "
+    "calibration, positioning mode control, and /cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, "
+    "sending nothing, unless you pass --force. `nebi topics` marks them with `needs_force: true`."
 )
 
 CORE_COMMANDS: tuple[Cmd, ...] = (
@@ -552,6 +557,7 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "List protocol topics (184) usable with `nebi pub` / `nebi req`.",
         (Arg("search", "str", "Substring filter.", positional=True),),
         ("nebi topics led", "nebi topics /cmd/camera"),
+        notes="`needs_force: true` marks a topic that `pub` / `req` refuse without --force (`/cmd/mission/request`: mission_id 4 only).",
     ),
     Cmd(
         "pub",
@@ -560,8 +566,10 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         (
             Arg("topic", "str", "Topic, e.g. /cmd/audio/play_file_req.", positional=True, required=True),
             Arg("fields", "json", "JSON object of `data` fields.", positional=True, default="{}"),
+            FORCE,
         ),
         ("nebi pub /cmd/audio/play_file_req '{\"audio_path\": \"/md/etc/trumpet.wav\", \"play_action\": 1}'",),
+        notes=RAW_TOPIC_NOTE,
     ),
     Cmd(
         "req",
@@ -572,8 +580,10 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
             Arg("fields", "json", "JSON object of `data` fields.", positional=True, default="{}"),
             Arg("response", "str", "Response topic (default: derived from *_req -> *_rsp)."),
             Arg("timeout", "duration", "RPC timeout.", default=3.0),
+            FORCE,
         ),
         ("nebi req /cmd/common/get_version_req",),
+        notes=RAW_TOPIC_NOTE,
     ),
     # ------------------------------------------------------------------ meta
     Cmd("guide", "meta", "Print the agent manual: safety rules, workflows, recipes. Read this first.", (), ("nebi guide",), local=True),

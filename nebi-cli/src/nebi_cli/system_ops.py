@@ -7,11 +7,30 @@ from typing import Any
 
 from google.protobuf.json_format import MessageToDict
 
-from nebi.catalog.registry import CATALOG
+from nebi.catalog.registry import CATALOG, normalize_topic
+from nebi.types import MissionId
 from nebi_cli import spec as S
 from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.registry import Args, CommandGroup, command
 from nebi_cli.util import param_values
+
+# Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does, and `nebi topics` marks them.
+# A text says what the topic's name says. Three say more, and the code backs it: nebi-lib's media.py (`format_storage`, for the
+# storage operation), tracking.py (`set_pnl_mode` and its PNL_* modes, for the positioning service) and types.py (`MissionId`,
+# whose mission 4 is the self-calibration).
+# tests/test_agent_raw_topics.py fails when a topic named reset / deactivate / calibration / upgrade is neither here nor
+# justified there.
+DESTRUCTIVE_TOPICS: dict[str, str] = {
+    "/cmd/system/factory_reset_req": "performs a factory reset",
+    "/cmd/ota/upgrade_control_req": "controls an OTA upgrade",
+    "/cmd/storage/op_req": "runs a storage operation, which can format the SD card or the internal storage",
+    "/cmd/security/device_deactivate_req": "deactivates the device",
+    "/cmd/common/accessory_deactivate_req": "deactivates an accessory",
+    "/cmd/rc/joystick_calib_req": "requests a joystick calibration",
+    "/cmd/pnl/mode_ctrl_req": "switches the positioning mode: 1, 3 and 4 are calibration modes, and every switch resets the VIO",
+    "/cmd/mission/request": "requests the self-calibration (mission_id 4)",
+}
+MISSION_REQUEST = "/cmd/mission/request"  # only destructive for the self-calibration mission
 
 
 def parse_fields(raw: Any) -> dict[str, Any]:
@@ -30,6 +49,25 @@ def parse_fields(raw: Any) -> dict[str, Any]:
 
 def _unknown_topic(exc: KeyError) -> AgentError:
     return AgentError("UNKNOWN_TOPIC", str(exc), hint="`nebi topics <search>` lists valid topics.", exit_code=S.EXIT_USAGE)
+
+
+def _require_force_for_destructive(a: Args, fields: dict[str, Any]) -> None:
+    """CONFIRM_REQUIRED for a destructive topic without --force, before anything is sent.
+
+    The topic is read the way the catalog reads it (`app/` / `device/` prefix, no leading slash), so no spelling that
+    reaches the bus gets past this."""
+    if a.get("force"):
+        return
+    path = normalize_topic(a["topic"])
+    what = DESTRUCTIVE_TOPICS.get(path)
+    if what is None or (path == MISSION_REQUEST and fields.get("mission_id") != MissionId.SELF_CALIBRATION):
+        return
+    raise AgentError(
+        "CONFIRM_REQUIRED",
+        f"{path} is destructive, so it was not sent.",
+        hint=f"It {what}. Re-run with --force only if that is really intended.",
+        exit_code=S.EXIT_SAFETY,
+    )
 
 
 class SystemCommands(CommandGroup):
@@ -55,7 +93,13 @@ class SystemCommands(CommandGroup):
     async def topics(self, a: Args) -> dict[str, Any]:
         q = (a.get("search") or "").lower()
         items = [
-            {"topic": t.path, "type": t.message, "app_can_publish": t.app_sends, "app_receives": t.app_receives}
+            {
+                "topic": t.path,
+                "type": t.message,
+                "app_can_publish": t.app_sends,
+                "app_receives": t.app_receives,
+                **({"needs_force": True} if t.path in DESTRUCTIVE_TOPICS else {}),
+            }
             for t in CATALOG.topics.values()
             if not q or q in t.path.lower() or q in t.message.lower()
         ]
@@ -64,8 +108,10 @@ class SystemCommands(CommandGroup):
     @command("pub")
     async def pub(self, a: Args) -> dict[str, Any]:
         c = self.client()
+        fields = parse_fields(a.get("fields"))
+        _require_force_for_destructive(a, fields)
         try:
-            seq = c.bus.publish(a["topic"], **parse_fields(a.get("fields")))
+            seq = c.bus.publish(a["topic"], **fields)
         except KeyError as exc:
             raise _unknown_topic(exc) from exc
         return {"topic": a["topic"], "seq": seq}
@@ -73,10 +119,10 @@ class SystemCommands(CommandGroup):
     @command("req")
     async def req(self, a: Args) -> dict[str, Any]:
         c = self.client()
+        fields = parse_fields(a.get("fields"))
+        _require_force_for_destructive(a, fields)
         try:
-            rsp = await c.bus.request(
-                a["topic"], a.get("response") or None, timeout=float(a.get("timeout") or 3.0), **parse_fields(a.get("fields"))
-            )
+            rsp = await c.bus.request(a["topic"], a.get("response") or None, timeout=float(a.get("timeout") or 3.0), **fields)
         except KeyError as exc:
             raise _unknown_topic(exc) from exc
         return {"topic": a["topic"], "response": MessageToDict(rsp, preserving_proto_field_name=True)}

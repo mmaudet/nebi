@@ -10,17 +10,24 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool, tool
+from pydantic import ValidationError
 
 from nebi_ai.bridge import RobotBridge
 from nebi_ai.config import PetConfig
 
-# Commands that physically move the robot body and are gated during autonomous ticks unless opted in.
-_LOCOMOTION_COMMANDS: frozenset[str] = frozenset(
-    {"stand", "drive", "turn", "move", "jump", "flip", "follow", "dock", "undock", "height"}
-)
+# `robot_command` runs the commands of the tools below, these core commands, which neither move the robot nor change its
+# settings, and the commands of installed extensions. A command that nebi gains later is refused until someone adds it here.
+_COMMANDS_WITHOUT_A_TOOL: frozenset[str] = frozenset({"media", "note", "recall", "remote", "topics"})
 
-# Destructive/lifecycle commands blocked from generic `robot_command` execution.
-_BLOCKED_GENERIC_COMMANDS: frozenset[str] = frozenset({"down", "shutdown", "disconnect", "estop", "flip"})
+# (command, its argument) -> the name that the command's tool gives to this argument, when it is another one.
+_TOOL_ARGUMENTS: dict[tuple[str, str], str] = {
+    ("drive", "distance"): "distance_m",
+    ("faults", "clear"): "clear_code",
+    ("follow", "distance"): "distance_m",
+    ("tilt", "for"): "duration_s",
+    ("wait", "for"): "for_event",
+    ("wait", "timeout"): "timeout_s",
+}
 
 
 def _fmt(envelope: dict[str, Any]) -> str:
@@ -362,27 +369,7 @@ def build_robot_tools(
 
         return json.dumps({"ok": True, "result": schema_dict(only=name.strip() or None)}, ensure_ascii=False)
 
-    @tool
-    async def robot_command(command: str, args_json: str = "{}") -> str:
-        """Invoke any `nebi` command (including extension commands discovered via `robot_schema`) by name."""
-        cmd = command.strip().lower()
-        if not cmd:
-            return json.dumps({"ok": False, "error": {"code": "BAD_ARGUMENT", "message": "command must not be empty"}})
-        if cmd in _BLOCKED_GENERIC_COMMANDS:
-            return json.dumps({"ok": False, "error": {"code": "COMMAND_BLOCKED", "message": f"Command '{cmd}' is not allowed via generic robot_command."}})
-        if cmd in _LOCOMOTION_COMMANDS and _locomotion_blocked():
-            return _locomotion_blocked_error(cmd)
-        if cmd in ("say", "sound") and not get_config().voice_enabled:
-            return json.dumps({"ok": False, "error": {"code": "VOICE_DISABLED", "message": "Voice is muted in settings."}})
-        try:
-            parsed_args = json.loads(args_json) if args_json.strip() else {}
-            if not isinstance(parsed_args, dict):
-                raise ValueError("args_json must decode to a JSON object")
-        except Exception as exc:
-            return json.dumps({"ok": False, "error": {"code": "BAD_ARGUMENT", "message": f"Invalid args_json: {exc}"}})
-        return _fmt(await bridge.call(cmd, parsed_args))
-
-    return [
+    tools: list[BaseTool] = [
         # Perception & senses
         robot_look,
         robot_listen,
@@ -423,7 +410,57 @@ def build_robot_tools(
         robot_follow,
         robot_unfollow,
         robot_idle,
-        # Universal extension access
+        # Universal discovery
         robot_schema,
-        robot_command,
     ]
+    tool_for = {t.name.removeprefix("robot_"): t for t in tools}
+
+    @tool(
+        description="Run a `nebi` command by name, with its arguments as a JSON object (see `robot_schema`). Commands: "
+        + ", ".join(sorted({*tool_for, *_COMMANDS_WITHOUT_A_TOOL}))
+        + " and those of installed extensions. A command that has a tool of its own takes that tool's arguments only."
+    )
+    async def robot_command(command: str, args_json: str = "{}") -> str | list[dict[str, Any]]:
+        from nebi_cli.extensions import ensure_agent_spec
+        from nebi_cli.spec import COMMANDS_BY_NAME, coerce_args, schema_dict
+
+        def refused(code: str, message: str) -> str:
+            return json.dumps({"ok": False, "error": {"code": code, "message": message}})
+
+        cmd = command.strip().lower()
+        if not cmd:
+            return refused("BAD_ARGUMENT", "command must not be empty")
+        ensure_agent_spec()
+        spec = COMMANDS_BY_NAME.get(cmd)
+        of_an_extension = cmd in schema_dict(only=cmd)["extension_commands"]
+        if cmd not in tool_for and cmd not in _COMMANDS_WITHOUT_A_TOOL and not of_an_extension:
+            return refused("COMMAND_BLOCKED", f"Command '{cmd}' is not allowed via generic robot_command.")
+        try:
+            args = json.loads(args_json) if args_json.strip() else {}
+            if not isinstance(args, dict):
+                raise ValueError("args_json must decode to a JSON object")
+        except Exception as exc:
+            return refused("BAD_ARGUMENT", f"Invalid args_json: {exc}")
+
+        own_tool = tool_for.get(cmd)
+        if own_tool is None:
+            if cmd == "media" and ((args.get("action") or "ls") not in ("ls", "get", "stats") or args.get("out") not in (None, "")):
+                return refused("COMMAND_BLOCKED", "`media` lists, counts and fetches files here: it neither deletes one nor takes `out`.")
+            if spec is not None and spec.motion_kind in ("body", "stunt") and _locomotion_blocked():
+                return _locomotion_blocked_error(cmd)
+            return _fmt(await bridge.call(cmd, args))
+
+        try:
+            args = coerce_args(spec, args) if spec is not None else args
+        except ValueError as exc:
+            return refused("BAD_ARGUMENT", str(exc))
+        args = {_TOOL_ARGUMENTS.get((cmd, name), name): value for name, value in args.items() if value is not None}
+        if unknown := args.keys() - own_tool.args.keys():
+            return refused("BAD_ARGUMENT", f"`{own_tool.name}` does not take {', '.join(sorted(unknown))}.")
+        try:
+            answer: str | list[dict[str, Any]] = await own_tool.ainvoke(args)
+        except ValidationError as exc:
+            return refused("BAD_ARGUMENT", str(exc))
+        return answer
+
+    return [*tools, robot_command]

@@ -73,6 +73,8 @@ nebi follow spotlight               # the same until you press Ctrl+C
 - **Manual** leaves Spotlight: the button in the Follow tab, or `nebi unfollow`, which also centres the sticks and
   releases the target. (code, `unfollow` in `nebi_cli.locomotion_ops`)
 - **Ctrl+C** on `nebi follow`, or the end of its `--for`.
+- **Another `nebi follow`** takes the place of the one that runs, which ends with `stopped_reason: released`, or with
+  `FOLLOW_CANCELLED` when it is still starting. (code, `follow` in `nebi_cli.locomotion_ops`)
 - **The follow watchdog.** With no cockpit page that answers, no `nebi follow` and no heartbeat for 2 seconds, the
   cockpit centres the sticks, asks for Manual and releases the target, and tries again every second until the robot
   shows it. A robot that somebody put in another mode in the meantime stays in it: only its target is released. A page
@@ -87,7 +89,9 @@ nebi follow spotlight               # the same until you press Ctrl+C
   `FOLLOW_CANCELLED`. (code, `stop` and `follow` in `nebi_cli.locomotion_ops`)
 - **The emergency stop** (the E-STOP button, Esc twice, or `nebi estop`) pauses the robot, and **Resume** in the cockpit
   releases it. Asked while the robot is out of reach, it goes out when the robot is connected again. nebi does not
-  release the target on a pause, but `nebi unfollow` and `nebi mode manual` still work on a paused robot. Whether the
+  release the target on a pause, but `nebi unfollow` and `nebi mode manual` still work on a paused robot. A
+  `nebi follow` that is still starting gives up, and releases what it asked for, unless somebody selected a target or
+  asked for Spotlight since: that is theirs. (code, `follow` in `nebi_cli.locomotion_ops`) Whether the
   robot ends Spotlight on a pause was not checked. What a pause does to the body, and when nebi sends a stop again, is
   in the [joystick word note](../protocol/joystick-word.md#the-emergency-stop-bit-58).
 

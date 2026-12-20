@@ -194,11 +194,11 @@
           <div class="drive-group">
             <div class="section-label">Stunts</div>
             <div class="grid-6 stunts">
-              <button class="btn btn-accent" id="btn-jump" title="Jump">Jump</button>
-              <button class="btn btn-light" data-flip="1">↑ Front flip</button>
-              <button class="btn btn-light" data-flip="2">↓ Back flip</button>
-              <button class="btn btn-light" data-flip="3">← Left flip</button>
-              <button class="btn btn-light" data-flip="4">→ Right flip</button>
+              <button class="btn btn-accent" id="btn-jump" title="Jump (click twice to confirm)">Jump</button>
+              <button class="btn btn-light" data-flip="1" title="Click twice to confirm">↑ Front flip</button>
+              <button class="btn btn-light" data-flip="2" title="Click twice to confirm">↓ Back flip</button>
+              <button class="btn btn-light" data-flip="3" title="Click twice to confirm">← Left flip</button>
+              <button class="btn btn-light" data-flip="4" title="Click twice to confirm">→ Right flip</button>
               <button class="btn btn-light" id="btn-turn180">↻ 180° spin</button>
             </div>
           </div>
@@ -857,7 +857,7 @@
     </div>
   </div>
 
-  <div class="toasts" id="toast-container"></div>
+  <div class="toasts" id="toast-container" aria-live="polite"></div>
   <!-- auth.js runs first (patches fetch/WebSocket with the access token). The cockpit is ES modules
        (static/js/main.js, which also imports the UI modules of loaded extensions listed by /api/extensions);
        the deferred classic scripts after it keep their original run order. -->

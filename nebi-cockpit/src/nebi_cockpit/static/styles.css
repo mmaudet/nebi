@@ -106,6 +106,8 @@ kbd {
 .rec-icon { width: 11px; height: 11px; border-radius: 50%; background: var(--danger); transition: border-radius .15s; }
 .btn-record.recording { background: var(--danger); color: #fff; border-color: var(--danger); }
 .btn-record.recording .rec-icon { background: #fff; border-radius: 2px; }
+/* Jump and the flips wait for a second click for 2 s: the armed one looks like the emergency stop, ring included */
+.btn.armed, .btn.armed:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #fff; box-shadow: 0 0 0 3px var(--danger-soft); }
 .btn-row { display: flex; align-items: center; gap: 8px; }
 .btn-row.wrap { flex-wrap: wrap; }
 

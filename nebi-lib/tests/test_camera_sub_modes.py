@@ -1,9 +1,11 @@
 """Camera sub-modes against the simulator: the numbers of Mondo Robotics' protocol reference (Manual 0, Spotlight 1,
 Follow 2), and a sub-mode change that counts only when the acknowledgement reports the sub-mode that was asked for.
 
-Reference: https://github.com/Mondo-Robotics/Beni-SDK (`protocol-reference.en.md`). A real LZ100 (firmware V26.11.19.01)
-acknowledges Spotlight sent as 1 with `current_sub_mode` 1 and holds it; sent as 5, nebi's former number, it acknowledges
-with `result_code` 0 and `current_sub_mode` 0 and stays in Manual. The simulator does the same.
+Reference: https://github.com/Mondo-Robotics/Beni-SDK (`protocol-reference.en.md`). Real LZ100 (firmware V26.11.19.01),
+https://github.com/mmaudet/nebi/issues/10: Spotlight sent as 1 is acknowledged with `current_sub_mode` 1 and held; sent as 5,
+nebi's former number, it is acknowledged with `result_code` 0 and `current_sub_mode` 0 and the robot stays in Manual. 5 is the
+only undefined number that was tried, so the library sends no undefined number at all. The simulator acknowledges and ignores
+5 like the robot; what it does with the other undefined numbers is its own choice.
 """
 
 from __future__ import annotations
@@ -13,13 +15,15 @@ import contextlib
 import math
 import operator
 from collections.abc import AsyncIterator, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+import nebi
 from nebi import AsyncNebiClient, CameraSubMode, MissionId
-from nebi.domains._mission import require_applied
-from nebi.exceptions import NebiError
+from nebi.domains._mission import request_mission, require_applied
+from nebi.exceptions import NebiError, NebiFollowUnavailableError
 from nebi.sim.topics import TOPIC_HANDLERS
 from nebi.simulator import MockNebiRobot
 
@@ -67,7 +71,7 @@ def test_camera_sub_modes_are_numbered_like_the_robot() -> None:
     assert CameraSubMode(1).name == "SPOTLIGHT"
     assert CameraSubMode(2).name == "FOLLOW"
     with pytest.raises(ValueError):
-        CameraSubMode(5)  # nebi's former number for Spotlight: the robot has no such sub-mode
+        CameraSubMode(5)  # nebi's former number for Spotlight: the reference defines no sub-mode 5
 
 
 @pytest.mark.parametrize("name", RETIRED_NAMES)
@@ -80,7 +84,21 @@ def test_a_retired_follow_name_stays_importable_but_never_becomes_a_number(name:
             to_number(retired)
         assert exc.value.code == "FOLLOW_NOT_AVAILABLE"
         assert name in exc.value.message
-        assert "numbering" in exc.value.message and "ticket" in exc.value.message
+        assert "numbering" in exc.value.message and "ticket" not in exc.value.message
+
+
+def test_the_follow_error_speaks_to_whoever_asked_for_follow() -> None:
+    err = NebiFollowUnavailableError()
+    assert err.code == "FOLLOW_NOT_AVAILABLE"
+    assert err.message.startswith("Follow is not available yet: it drives the robot")
+    assert "ticket" not in err.message and "numbering" not in err.message and err.details == {}
+    old = NebiFollowUnavailableError("FOLLOW_ORBIT")  # the sentence about the old name only when an old name was used
+    assert old.message.endswith(err.message) and "FOLLOW_ORBIT" in old.message and "numbering" in old.message
+
+
+def test_the_follow_error_is_exported_like_its_siblings() -> None:
+    assert nebi.NebiFollowUnavailableError is NebiFollowUnavailableError
+    assert "NebiFollowUnavailableError" in nebi.__all__
 
 
 @pytest.mark.asyncio
@@ -119,21 +137,77 @@ async def test_nothing_sends_a_follow_while_it_is_not_offered(mission_requests: 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("old_spotlight", [5, 3, 4])
-async def test_a_sub_mode_the_robot_does_not_apply_is_a_refusal(
-    old_spotlight: int, mission_requests: list[tuple[int, int, bytes]]
+@pytest.mark.parametrize("number", [3, 4, 5, 7, 255, -1])
+async def test_a_camera_sub_mode_nobody_knows_is_refused_before_it_is_sent(
+    number: int, mission_requests: list[tuple[int, int, bytes]]
 ) -> None:
+    # nebi's old 3, 4 and 5 meant Lead, Orbit and Spotlight; nobody knows what a firmware does with another number
+    async with _connected() as (_sim, robot):
+        for ask in (
+            lambda: robot.tracking.set_follow_mode(number),
+            lambda: robot.motion.set_mission(MissionId.CAMERA, number),
+        ):
+            with pytest.raises(NebiError) as exc:
+                await ask()
+            assert exc.value.code == "UNKNOWN_SUB_MODE" and str(number) in exc.value.message
+        assert mission_requests == []
+
+
+@pytest.mark.asyncio
+async def test_only_the_camera_mission_has_its_sub_modes_checked() -> None:
+    class Bus:
+        def __init__(self) -> None:
+            self.sent: list[dict[str, Any]] = []
+
+        async def request(self, _topic: str, _ack: str, *, timeout: float, **fields: Any) -> Any:
+            self.sent.append(fields)
+            ack = {"result_code": 0, "current_mission_id": fields["mission_id"], "current_sub_mode": fields["sub_mode"]}
+            return SimpleNamespace(data=SimpleNamespace(HasField=lambda _name: False, **ack))
+
+    bus = Bus()
+    await request_mission(bus, int(MissionId.PET), 5)  # 5 is another mission's sub-mode, not a camera one
+    assert [(f["mission_id"], f["sub_mode"]) for f in bus.sent] == [(int(MissionId.PET), 5)]
+
+
+@pytest.mark.asyncio
+async def test_the_simulator_acknowledges_sub_mode_5_and_stays_in_manual() -> None:
+    async with _connected() as (sim, robot):
+        # on the bus, since the library no longer sends it
+        rsp = await robot.bus.request(
+            "/cmd/mission/request", "/cmd/mission/request_ack", timeout=2.0, version=1, mission_id=CAMERA, sub_mode=5
+        )
+        assert (int(rsp.data.result_code), int(rsp.data.current_sub_mode)) == (0, 0)
+        assert sim.mission_id == CAMERA and sim.sub_mode == int(CameraSubMode.MANUAL)
+
+
+@pytest.fixture()
+def robot_that_enters_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A simulated robot that acknowledges every mission request with the sub-mode it is already in."""
+
+    def handler(robot: Any, _d: Any, seq: int) -> None:
+        robot.bus.publish(
+            "/cmd/mission/request_ack",
+            seq_num=seq,
+            result_code=0,
+            current_mission_id=robot.mission_id,
+            current_sub_mode=robot.sub_mode,
+        )
+
+    monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/mission/request", (handler, True))
+
+
+@pytest.mark.asyncio
+async def test_a_robot_that_does_not_enter_spotlight_is_an_error(robot_that_enters_nothing: None) -> None:
     async with _connected() as (sim, robot):
         for ask in (
-            lambda: robot.tracking.set_follow_mode(old_spotlight),
-            lambda: robot.motion.set_mission(MissionId.CAMERA, old_spotlight),
+            lambda: robot.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT),
+            lambda: robot.motion.set_mission(MissionId.CAMERA, int(CameraSubMode.SPOTLIGHT)),
         ):
             with pytest.raises(NebiError) as exc:
                 await ask()
             assert exc.value.code == "SUB_MODE_NOT_APPLIED"
             # the acknowledgement is part of the error: accepted (0), but the robot is still in Manual
             assert exc.value.details["result_code"] == 0 and exc.value.details["current_sub_mode"] == 0
-        assert [sub for _mission, sub, _params in mission_requests] == [old_spotlight, old_spotlight]
         assert sim.mission_id == CAMERA and sim.sub_mode == int(CameraSubMode.MANUAL)
 
 

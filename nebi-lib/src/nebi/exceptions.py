@@ -71,12 +71,13 @@ class NebiNotConnectedError(NebiError, RuntimeError):
 class NebiFollowUnavailableError(NebiError):
     """Raised when something asks for Follow (camera sub-mode 2) or for a retired `CameraSubMode.FOLLOW_*` name.
 
-    Code `FOLLOW_NOT_AVAILABLE`. Follow drives the robot, so nebi does not offer it yet. `retired_name` is the old name
-    that was asked for, if any: nebi numbered the camera sub-modes differently from the robot before.
+    Code `FOLLOW_NOT_AVAILABLE`. Follow drives the robot, and nothing stops it yet when the app disappears, so nebi does not
+    offer it yet. `retired_name` is the old name that was asked for, if any: nebi numbered the camera sub-modes differently
+    from the robot's reference (https://github.com/Mondo-Robotics/Beni-SDK) before, and the message then says so.
     """
 
     def __init__(self, retired_name: str | None = None, *, hint: str | None = None) -> None:
-        message = "Follow is not available yet: it drives the robot, so it comes back with its own ticket."
+        message = "Follow is not available yet: it drives the robot, and nothing stops it yet when the app disappears."
         if retired_name:
             message = (
                 f"CameraSubMode.{retired_name} is retired: nebi's old numbering of the camera sub-modes was not the robot's "

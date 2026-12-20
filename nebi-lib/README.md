@@ -151,6 +151,10 @@ nebi-cockpit, 3–5 here):
 4. The UCP heartbeat falls back to a hold word after 0.25 s: sticks neutral, triggers cleared, latch kept.
 5. Every session starts from the hold word plus the persisted bit-59 latch.
 
+A timed turn (`turn()`, and `turn_around()` for 180°) sets the yaw stick again every 40 ms, for its own duration only. It ends
+at once, with the sticks centred, on an emergency stop, on `neutral()`, when somebody else pushes a stick, when the link is
+lost and when its task is cancelled, and it never resumes. The result's `stopped_reason` says which.
+
 Bit 59 (stand/fold) is a latched switch. Every frame must carry its current value, and `stand()` needs a fresh posture
 report.
 

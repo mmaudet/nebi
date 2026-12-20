@@ -11,8 +11,9 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
+from nebi.domains.motion import GEAR_SCALE, MAX_TURN_DEG
 from nebi.exceptions import NebiError, NebiFollowUnavailableError
 from nebi.types import CameraSubMode, SpeedGear, StuntDirection
 from nebi_cli import spec as S
@@ -29,14 +30,12 @@ logger = logging.getLogger(__name__)
 MAX_DRIVE_M = 5.0
 MAX_DRIVE_S = 20.0
 MAX_MOVE_S = 10.0
-MAX_TURN_DEG = 720.0
 
 POSTURE_WAIT_S = 8.0  # stand/sit: how long to wait for BALANCING / FOLDED
 DEFAULT_CLEARANCE_M = 0.3
 GIMBAL_STICK = 0.6  # ry deflection used by `tilt`
 STRAFE_SPEED_FACTOR = 0.8  # strafing is slower than driving forward at the same stick deflection
 
-GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
 GEAR_BY_NAME = {"soft": SpeedGear.SOFT, "standard": SpeedGear.STANDARD, "sport": SpeedGear.SPORT}
 
 # How long `follow` waits for the tracking to start after it selected a target. The robot takes up to 0.5 s to start it after a
@@ -166,7 +165,7 @@ class LocomotionCommands(CommandGroup):
             )
         axis, sign = DRIVE_AXES[direction]
         axes = {axis: sign * speed}
-        max_mps, _ = await self.motion.kinematics(c)
+        max_mps, _ = await c.motion.kinematics()
         nominal_mps = speed * max_mps * GEAR_SCALE.get(c.motion.joystick.speed_gear, 1.0) * (STRAFE_SPEED_FACTOR if axis == "lx" else 1.0)
         dur_s = float(dur) if dur is not None else 0.0
         est_s = (dist / nominal_mps) if dist is not None else dur_s
@@ -232,35 +231,28 @@ class LocomotionCommands(CommandGroup):
         c = self.client()
         warnings: list[str] = a["_warnings"]
         require_mobile(c, bool(a.get("force")), warnings)
-        direction = a["direction"]
-        if direction == "around":
-            async with self.motion.lock:
-                self.motion.new_epoch()
-                await c.motion.turn_around()
-                await asyncio.sleep(1.2)
-            return {"direction": "around", "degrees": 180, "method": "quick_turn", "summary": "spun around (~180°)"}
-        degrees = a.get("degrees")
-        deg = abs(float(90.0 if degrees is None else degrees))
-        if deg > MAX_TURN_DEG:
-            raise bad_arg("Max 720 degrees per turn.")
-        speed = max(0.1, min(1.0, float(a.get("speed") or 0.5)))
-        _, max_dps = await self.motion.kinematics(c)
-        rate = speed * max_dps * GEAR_SCALE.get(c.motion.joystick.speed_gear, 1.0)
-        hold_s = deg / rate + 0.1  # +ramp-up compensation
-        axes = {"rx": speed if direction == "right" else -speed}
+        around, degrees = a["direction"] == "around", a.get("degrees")
+        direction: Literal["left", "right"] = "right" if a["direction"] == "right" else "left"
+        deg = 180.0 if around else abs(float(90.0 if degrees is None else degrees))
+        if not 0 < deg <= MAX_TURN_DEG:
+            raise bad_arg(f"An angle is more than 0 and at most {MAX_TURN_DEG:.0f} degrees.")
         async with self.motion.lock:
             epoch = self.motion.new_epoch()
-            reason, elapsed = await self.motion.hold_axes(c, axes, epoch=epoch, until=done_after(hold_s), max_s=hold_s + 1)
+            turned = await c.motion.turn(
+                deg,
+                direction=direction,
+                speed=float(a.get("speed") or 0.5),
+                force=True,  # `require_mobile` has checked the posture
+                keep_going=lambda: self.motion.is_current(epoch),
+            )
         await asyncio.sleep(0.25)
-        done_deg = deg if reason == "done" else min(deg, max(0.0, (elapsed - 0.1) * rate))
+        reason = turned["stopped_reason"]
         return {
-            "direction": direction,
-            "requested_deg": round(deg, 1),
-            "estimated_deg": round(done_deg, 1),
+            **turned,
             "stopped_reason": "reached" if reason == "done" else reason,
             "method": "open_loop_timed",
-            "rate_dps": round(rate, 1),
-            "summary": f"turned {direction} ~{done_deg:.0f}° of {deg:.0f}°" + ("" if reason == "done" else f" ({reason})"),
+            "summary": f"turned {direction} ~{turned['estimated_deg']:.0f}° of {deg:.0f}°"
+            + ("" if reason == "done" else f" ({reason})"),
         }
 
     @command("move")
@@ -328,7 +320,6 @@ class LocomotionCommands(CommandGroup):
     async def gear(self, a: Args) -> dict[str, Any]:
         c = self.client()
         await c.motion.set_speed_gear(GEAR_BY_NAME[a["gear"]])
-        self.motion.forget_kinematics(c)
         return {"gear": a["gear"]}
 
     # ------------------------------------------------------------------ stunts

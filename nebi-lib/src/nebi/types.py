@@ -341,7 +341,8 @@ class JoystickState:
       - bit 59:      stand_up_fold (LATCHED switch: 0->1 edge = Fold, 1->0 edge = Stand Up)
       - bit 60:      action_button (hold timer reset)
       - bit 61:      roll_mode (client-side mode flag)
-      - bit 62:      turn_around (180-degree spin)
+      - bit 62:      turn_around (`jump_mode`: with bit 50, a long jump; alone, it did nothing visible on an LZ100,
+                     https://github.com/mmaudet/nebi/issues/10)
       - bit 63:      no_liveview / gamepad_source (on UCP :9007, bit 63 is the app bridge's no_liveview_flag)
     """
 
@@ -359,7 +360,7 @@ class JoystickState:
     stand_up_fold: bool = False  # bit 59 (latched stand/fold switch)
     action_button: bool = False  # bit 60
     roll_mode: bool = False  # bit 61
-    turn_around: bool = False  # bit 62 (180-degree spin on hardware)
+    turn_around: bool = False  # bit 62 (official SDK: jump_mode), only with jump_trigger, for a long jump
     gamepad_source: bool = False  # bit 63 (masked off on UCP :9007 where bit 63 = no_liveview_flag)
     no_liveview: bool = False  # bit 63 when sent over UCP 0x1051
 

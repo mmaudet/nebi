@@ -8,11 +8,11 @@ from typing import Any
 from google.protobuf.json_format import MessageToDict
 
 from nebi.catalog.registry import CATALOG, normalize_topic
+from nebi.domains.system import param_values
 from nebi.types import MissionId
 from nebi_cli import spec as S
 from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.registry import Args, CommandGroup, command
-from nebi_cli.util import param_values
 
 # Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does, and `nebi topics` marks them.
 # A text says what the topic's name says. Some say more, and nebi-lib's code backs it: media.py (`format_storage`, for the
@@ -89,7 +89,6 @@ class SystemCommands(CommandGroup):
             if not isinstance(vals, dict):
                 raise bad_arg("--set must be a JSON object.")
             res = await c.system.set_parameters(vals)
-            self.motion.forget_kinematics(c)
             return {"set": vals, "response": res}
         keys = [k.strip() for k in (a.get("keys") or "").split(",") if k.strip()] or None
         return {"params": param_values(await c.system.get_parameters(keys))}

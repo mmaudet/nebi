@@ -124,7 +124,7 @@ class IdleLoop:
         client = rt.manager.client
         if client is not None and client.motion.may_be_paused:
             return "the emergency stop is on"
-        if rt.motion.lock.locked():
+        if rt.motion.lock.locked() or (client is not None and client.motion.is_turning):
             return "a motion is running"
         if rt.activity.active:
             return "an agent command is running"

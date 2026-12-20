@@ -10,23 +10,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from nebi_cli.errors import STANDING, AgentError
 from nebi_cli.spec_model import EXIT_FAILED, EXIT_SAFETY
-from nebi_cli.util import param_values
 
 if TYPE_CHECKING:
     from nebi.client import AsyncNebiClient
 
 logger = logging.getLogger(__name__)
 
-# Nominal kinematics used for open-loop estimates (overridden by robot params when readable).
-DEFAULT_MAX_SPEED_MPS = 2.0  # md_function.max_speed at full stick, standard gear
-DEFAULT_MAX_YAW_DPS = 90.0  # md_function.max_yaw_rate at full stick, standard gear
 HOLD_TICK_S = 0.04  # joystick re-send period while holding axes (well inside the motion domain's AXIS_TTL)
 
 
@@ -68,12 +63,11 @@ def require_mobile(c: AsyncNebiClient, force: bool, warnings: list[str]) -> None
 
 
 class MotionGate:
-    """Motion lock + epochs + kinematics cache, shared by every command that moves the robot."""
+    """Motion lock + epochs, shared by every command that moves the robot."""
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
         self._epoch = 0
-        self._kin_cache: dict[int, tuple[float, float]] = {}
 
     @property
     def epoch(self) -> int:
@@ -122,28 +116,3 @@ class MotionGate:
         finally:
             neutral(c)
         return reason, time.monotonic() - t0
-
-    async def kinematics(self, c: AsyncNebiClient) -> tuple[float, float]:
-        """(max_speed_mps, max_yaw_dps) at full stick, standard gear; read once per client from robot params."""
-        key = id(c)
-        if key not in self._kin_cache:
-            speed, yaw = DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_YAW_DPS
-            try:
-                vals = param_values(
-                    await asyncio.wait_for(c.system.get_parameters(["md_function.max_speed", "md_function.max_yaw_rate"]), 2.5)
-                )
-                speed = float(vals.get("md_function.max_speed", speed) or speed)
-                yaw = float(vals.get("md_function.max_yaw_rate", yaw) or yaw)
-                if yaw < 10:  # stored in rad/s on some firmwares
-                    yaw = math.degrees(yaw)
-            except Exception:  # params unreadable on some firmwares: nominal values are a fine estimate
-                logger.debug("kinematics params unavailable; using defaults", exc_info=True)
-            self._kin_cache[key] = (max(0.2, speed), max(10.0, yaw))
-        return self._kin_cache[key]
-
-    def forget_kinematics(self, c: AsyncNebiClient | None = None) -> None:
-        """Drop cached kinematics (for one client after a gear/param change, or all after a reconnect)."""
-        if c is None:
-            self._kin_cache.clear()
-        else:
-            self._kin_cache.pop(id(c), None)

@@ -4,6 +4,7 @@ import { showPause } from "./estop.js";
 import { refreshMediaGallery } from "./media.js";
 import { loadParamsForm } from "./params.js";
 import { updateTelemetryDom } from "./telemetry.js";
+import { turnEnded } from "./turn.js";
 import { drawHudOverlay } from "./video.js";
 
 // Connection: the /ws/control status stream, connection stage / banner rendering and the connection modal.
@@ -67,6 +68,8 @@ export function connectControlWs() {
           updateTelemetryDom(msg.telemetry);
           if (state.useMjpegFallback) drawHudOverlay();
         }
+      } else if (msg.type === "turn") {
+        turnEnded(msg);
       }
     } catch (_) {
       // malformed frame: skip it, the next status push follows within ~66 ms
@@ -74,6 +77,7 @@ export function connectControlWs() {
   };
 
   ws.onclose = () => {
+    turnEnded();
     $("conn-dot").classList.remove("online", "degraded");
     $("conn-dot").classList.add("error");
     $("conn-stage-badge").textContent = "SERVER OFFLINE";

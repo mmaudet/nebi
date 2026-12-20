@@ -68,7 +68,6 @@ class SessionCommands(CommandGroup):
         self.motion.new_epoch()
         self.target = target
         await self.manager.switch_connection(body)
-        self.motion.forget_kinematics()
         await asyncio.sleep(CONNECT_SETTLE_S)
         self.events.emit("connected", target=target)
         return {"target": target, "already_connected": False, **self._status_core()}

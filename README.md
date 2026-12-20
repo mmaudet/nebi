@@ -27,7 +27,7 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 ## What you can do
 
 - **Drive** with on-screen joysticks, WASD or a gamepad, watching the live camera with person and pet detection.
-- **Do tricks:** stand up, sit, jump, flips, 180° spin, auto-dock.
+- **Do tricks:** stand up, sit, jump, flips, 180° turn, auto-dock.
 - **Track:** click a person in the video to select them, then turn on Spotlight in the Follow tab and the camera keeps
   them in frame while you drive. The robot following them around by itself is not available yet.
 - **Camera:** record 4K video, zoom, exposure, 46 recording profiles, and browse and download the robot's album.

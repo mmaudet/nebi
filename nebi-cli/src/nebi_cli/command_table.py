@@ -231,13 +231,14 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "Rotate in place by an angle (open-loop timed; ~±15% accuracy), then stop.",
         (
             Arg("direction", "str", "Turn direction.", positional=True, required=True, choices=("left", "right", "around")),
-            Arg("degrees", "angle", "Angle (default 90; `around` = 180 quick spin).", positional=True, default=90.0),
+            Arg("degrees", "angle", "Angle (default 90; `around` is `left 180`).", positional=True, default=90.0),
             Arg("speed", "float", "Yaw stick deflection 0.1..1.0.", default=0.5),
             FORCE,
             IGNORE_CARRIED,
         ),
         ("nebi turn left", "nebi turn right 45", "nebi turn around"),
-        notes="Verify with `nebi look` after turning if exact heading matters.",
+        notes="Verify with `nebi look` after turning if exact heading matters. stopped_reason: reached | stopped | "
+        "emergency_stop | taken_over (somebody pushed a stick) | link_lost.",
         moves_robot=True, motion_kind="body",
         timeout_s=40.0,
     ),

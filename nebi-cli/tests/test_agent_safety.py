@@ -3,6 +3,7 @@ cap, stop vs idle, speech while carried, structured error mapping. Simulator + t
 providing the carried state and people through the public extension API."""
 from __future__ import annotations
 
+import math
 import threading
 import time
 
@@ -270,3 +271,91 @@ def test_an_estop_from_the_cockpit_ends_a_running_move_for_good(env) -> None:
     heading = simulator.yaw_rad
     time.sleep(0.5)
     assert simulator.yaw_rad == pytest.approx(heading, abs=0.02)
+
+
+def _headings(simulator, stop: threading.Event) -> float:
+    """How far the simulator turns until `stop` is set, in degrees and to the left. Its own heading wraps at 180."""
+    turned, last = 0.0, simulator.yaw_rad
+    while not stop.is_set() or abs(simulator.yaw_rate_rps) > 0.01:
+        time.sleep(0.01)
+        turned += math.degrees((simulator.yaw_rad - last + math.pi) % (2 * math.pi) - math.pi)
+        last = simulator.yaw_rad
+    return turned
+
+
+def test_turn_around_is_a_left_turn_of_180_degrees(env) -> None:
+    call, runtime, _fake, _ = env
+    simulator = runtime.manager.simulator
+    answers = []
+    for args in ({"direction": "around"}, {"direction": "left", "degrees": 180}):
+        done, turned = threading.Event(), []
+        watch = threading.Thread(target=lambda t=turned, d=done: t.append(_headings(simulator, d)))
+        watch.start()
+        answers.append(call("turn", **args))
+        done.set()
+        watch.join(timeout=5.0)
+        assert turned[0] == pytest.approx(180, rel=0.15), answers[-1]
+        assert simulator.joystick.rx == 0.0
+    assert answers[0]["ok"] and answers[0]["result"] == answers[1]["result"], answers
+    assert answers[0]["result"]["stopped_reason"] == "reached"
+    assert (answers[0]["result"]["direction"], answers[0]["result"]["requested_deg"]) == ("left", 180.0)
+
+
+def test_turn_around_goes_through_the_same_checks_as_any_turn(env) -> None:
+    call, runtime, fake, _ = env
+    _carry(runtime, fake, True)
+    refused = call("turn", direction="left")["error"]["code"]
+    assert refused and call("turn", direction="around")["error"]["code"] == refused
+    _carry(runtime, fake, False)
+    assert call("sit")["ok"]
+    assert call("turn", direction="around")["error"]["code"] == "NOT_STANDING"
+    for degrees in (0, 721):
+        assert call("turn", direction="left", degrees=degrees, force=True)["error"]["code"] == "BAD_ARGUMENT"
+
+
+def test_idle_life_waits_for_a_half_turn_asked_in_the_cockpit(env) -> None:
+    """Its gestures push the sticks, which would end the turn."""
+    _call, runtime, _fake, http = env
+    with http.websocket_connect("/ws/control") as page:
+        page.send_json({"type": "turn", "action": "start"})
+        deadline = time.monotonic() + 5.0
+        while not runtime.manager.client.motion.is_turning:
+            assert time.monotonic() < deadline, "the turn did not start"
+            time.sleep(0.01)
+        assert runtime.idle.blocked() == "a motion is running"
+    while runtime.idle.blocked() is not None:
+        assert time.monotonic() < deadline, "idle life stays blocked"
+        time.sleep(0.01)
+
+
+def _push_a_stick(_call, http) -> None:
+    with http.websocket_connect("/ws/control") as page:
+        page.send_json({"type": "joystick", "ly": 0.3})
+        time.sleep(0.2)
+
+
+@pytest.mark.parametrize(
+    ("end_it", "reason"),
+    [
+        (lambda _call, http: http.post("/api/motion/estop"), "emergency_stop"),
+        (lambda call, _http: call("stop"), "stopped"),
+        (_push_a_stick, "taken_over"),
+    ],
+    ids=["E-STOP", "nebi stop", "a stick of the cockpit"],
+)
+def test_turn_around_ends_early_and_the_reply_says_why(env, end_it, reason) -> None:
+    call, runtime, _fake, http = env
+    simulator = runtime.manager.simulator
+    results: list[dict] = []
+    turn = threading.Thread(target=lambda: results.append(call("turn", direction="around")))
+    turn.start()
+    deadline = time.monotonic() + 5.0
+    while abs(simulator.yaw_rate_rps) < 0.3:
+        assert time.monotonic() < deadline, "the turn did not start"
+        time.sleep(0.02)
+    end_it(call, http)
+    turn.join(timeout=3.0)
+    assert not turn.is_alive()
+    assert results[0]["ok"] and results[0]["result"]["stopped_reason"] == reason, results
+    assert results[0]["result"]["estimated_deg"] < 90 and reason in results[0]["result"]["summary"]
+    assert runtime.manager.client.motion.joystick.rx == 0.0

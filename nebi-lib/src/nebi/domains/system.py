@@ -28,6 +28,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def param_values(raw: Any) -> dict[str, Any]:
+    """The values in an answer of `get_parameters()`: the config service wraps them (`{"ok": ..., "values": {...}}`), the Zenoh
+    fallback returns them alone."""
+    if isinstance(raw, dict) and isinstance(raw.get("values"), dict):
+        return raw["values"]
+    return raw if isinstance(raw, dict) else {}
+
+
 class SystemController(LedController, WifiController):
     """High-level async controller for Nebi system management, parameters, Wi-Fi, LEDs, UWB, HMS, and OTA."""
 
@@ -42,6 +50,8 @@ class SystemController(LedController, WifiController):
         self._ota_http = ota_http
         # Set by AsyncNebiClient: lets clear_hms_fault find the robot's pending HMS action requests.
         self.get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None
+        # Set by AsyncNebiClient: the yaw rate and speed that the timed moves count with are parameters.
+        self.on_parameters_set: Callable[[], None] | None = None
 
     def rebind(
         self,
@@ -179,6 +189,13 @@ class SystemController(LedController, WifiController):
             return {"ok": len(defaults) < len(vals) or not vals, "values": vals, "source": "zenoh", "defaults": defaults}
 
     async def set_parameters(self, values: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return await self._set_parameters(values)
+        finally:
+            if self.on_parameters_set is not None:
+                self.on_parameters_set()
+
+    async def _set_parameters(self, values: dict[str, Any]) -> dict[str, Any]:
         http_res: dict[str, Any] | None = None
         try:
             http_res = await self._config_http.commit(values)

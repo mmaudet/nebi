@@ -94,12 +94,6 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
         robot.yaw_rate_rps = 0.0
         robot.body_height_cm = 5.0 if robot.posture_state == RobotPostureState.FOLDED else 7.0
 
-    # 180 turn-around override
-    if robot.turn_around_rad_rem > 0.0:
-        step = min(robot.turn_around_rad_rem, 4.2 * dt)
-        robot.yaw_rad += step
-        robot.turn_around_rad_rem -= step
-
     # Integrate planar pose
     cos_y, sin_y = math.cos(robot.yaw_rad), math.sin(robot.yaw_rad)
     dx_w = (robot.vx_mps * cos_y - robot.vy_mps * sin_y) * dt

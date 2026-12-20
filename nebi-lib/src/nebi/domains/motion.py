@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import time
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
 from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
 from nebi.domains._pause import PauseSwitch
+from nebi.domains.system import param_values
 from nebi.exceptions import NebiError
 from nebi.latch import load_latch, save_latch
 from nebi.types import (
@@ -35,11 +38,30 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 AXIS_TTL_S = 0.5
+STICK_EPS = 1e-3  # a stick this close to the centre counts as centred
 # `stand()` only trusts a posture report this recent (otherwise the latch logic could fold a standing robot).
 POSTURE_FRESH_S = 1.5
 
 EGO_MODE_NEEDS_STANDING = "EGO_MODE_NEEDS_STANDING"
+TURN_NEEDS_STANDING = "TURN_NEEDS_STANDING"
+
+# What the robot does at full stick in the standard gear, unless its parameters say otherwise (see `kinematics()`).
+DEFAULT_MAX_SPEED_MPS = 2.0  # md_function.max_speed
+DEFAULT_MAX_YAW_DPS = 90.0  # md_function.max_yaw_rate
+KINEMATICS_TIMEOUT_S = 2.5
+GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
+
+MAX_TURN_DEG = 720.0
+TURN_TICK_S = 0.04  # the stick of a timed turn is set again this often, well inside AXIS_TTL_S
+TURN_RAMP_S = 0.1  # added to its duration: the robot does not turn at full rate at once
 _SCHEDULER_STATUS_TOPIC = "/status/scheduler/status"
+
+
+@dataclass
+class _Turn:
+    """A timed turn under way."""
+
+    ended: str | None = None  # why, once it has ended
 
 
 class MotionController(DomainController):
@@ -50,10 +72,14 @@ class MotionController(DomainController):
         bus: ZenohTopicBus,
         get_ucp_session: Callable[[], UcpEndpointSession | None] | None = None,
         get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None,
+        get_parameters: Callable[[list[str]], Awaitable[dict[str, Any]]] | None = None,
     ) -> None:
         super().__init__(bus)
         self._get_ucp = get_ucp_session
         self._get_telemetry = get_telemetry
+        self._get_parameters = get_parameters
+        self._kinematics: tuple[float, float] | None = None
+        self._turn: _Turn | None = None  # the timed turn that holds the yaw stick, if any
         self.joystick = JoystickState()
         self._stream_task: asyncio.Task[None] | None = None
         self._pulse_ticks: int = 0
@@ -86,6 +112,8 @@ class MotionController(DomainController):
     def _on_scheduler_status(self, _topic: str, msg: Any, _seq: int) -> None:
         if msg.data.HasField("is_paused"):
             self._pause.report(bool(msg.data.is_paused))
+            if self._pause.holds:
+                self._end_turn("emergency_stop")
 
     def session_ended(self) -> None:
         self._pause.session_ended()
@@ -93,6 +121,8 @@ class MotionController(DomainController):
     def reset_session_state(self) -> None:
         """Reset per-session state when establishing a new UCP session (keeps bits 58 and 59, height, gear)."""
         self._pause.new_session()
+        self._end_turn("link_lost")
+        self._kinematics = None
         self._baseline_sent = False
         self._pulse_ticks = 0
         self._pulse_override = None
@@ -103,7 +133,8 @@ class MotionController(DomainController):
 
     def neutral(self) -> int:
         """Centre all sticks (lx, ly, rx, ry, roll). Updates the latched state even while disconnected, so nothing
-        resumes after a reconnect; sends immediately when a link is up."""
+        resumes after a reconnect; sends immediately when a link is up. Also ends a timed turn."""
+        self._end_turn("stopped" if self._link_is_up() else "link_lost")
         self._zero_axes()
         try:
             return self.send_joystick_once()
@@ -148,6 +179,7 @@ class MotionController(DomainController):
         # with stand_up_fold=0 on a folded robot is a 1 -> 0 edge = stand up.
         st.stand_up_fold = self.joystick.stand_up_fold
         st.estop = self._pause.bit
+        st.turn_around = st.turn_around and st.jump_trigger  # the bit only makes a jump a long one
         ucp = self._get_ucp() if self._get_ucp is not None else None
         if ucp is not None:
             self._tx_seq = (self._tx_seq + 1) & 0xFFFFFFFF
@@ -170,6 +202,12 @@ class MotionController(DomainController):
         roll_mode: bool | None = None,
         gamepad_source: bool | None = None,
     ) -> int:
+        """Set the axes that are given, and send. A stick that is pushed ends a timed turn: whoever holds it takes over."""
+        if self._turn is not None:
+            if any(abs(v) > STICK_EPS for v in (lx, ly, rx, ry) if v is not None):
+                self._end_turn("taken_over")
+            else:
+                lx = ly = rx = ry = None  # centred sticks leave the turn alone
         if roll_mode is not None:
             self.joystick.roll_mode = roll_mode
         if any(v is not None for v in (lx, ly, rx, ry)):
@@ -235,6 +273,7 @@ class MotionController(DomainController):
             self._stream_task = None
 
     def _trigger_pulse(self, *, ticks: int = 5, **overrides: Any) -> int:
+        self._end_turn("stopped")  # before its stick is copied
         st = JoystickState(
             lx=self.joystick.lx,
             ly=self.joystick.ly,
@@ -284,6 +323,7 @@ class MotionController(DomainController):
 
     async def stand(self, *, force: bool = False) -> int:
         """Stand up: drop the latched `bit 59` (1 -> 0 edge = chassis enable)."""
+        self._end_turn("stopped")
         if not force and self._get_telemetry is not None:
             tel = self._get_telemetry()
             if not self._posture_fresh(tel) and not self.joystick.stand_up_fold:
@@ -324,6 +364,7 @@ class MotionController(DomainController):
 
     async def sit(self, *, force: bool = False) -> int:
         """Fold legs: raise and KEEP `bit 59` (0 -> 1 edge = chassis disable -> fold sequence)."""
+        self._end_turn("stopped")
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0
         if self.joystick.stand_up_fold and not force:
             return self.send_joystick_once()
@@ -338,6 +379,7 @@ class MotionController(DomainController):
         However often it is called, it never releases the pause: only `resume()` does. The stop is sent at once, then the
         robot gets up to `confirm_timeout` s to report the pause. In the result, `is_paused` is what it reports: True, False,
         or None when it reports nothing. Anything but True comes with a `hint`, since the robot may then still move."""
+        self._end_turn("emergency_stop")
         self._zero_axes()
         await self._ensure_baseline_sent()
         self._pause.stop()
@@ -403,13 +445,114 @@ class MotionController(DomainController):
         """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames."""
         return self._trigger_pulse(ticks=9, stunt=StuntDirection(int(direction)), jump_trigger=False, turn_around=False)
 
-    async def turn_around(self) -> int:
-        """Legacy helper pulsing bit 62 (official SDK defines bit 62 as `jump_mode` for standing long jump)."""
-        return self._trigger_pulse(turn_around=True)
+    async def turn(
+        self,
+        degrees: float,
+        *,
+        direction: Literal["left", "right"] = "left",
+        speed: float = 0.5,
+        force: bool = False,
+        keep_going: Callable[[], bool] | None = None,
+    ) -> dict[str, Any]:
+        """Turn on the spot: hold the yaw stick at `speed` (0.1 to 1) for as long as `degrees` should take, about 15 % off.
+
+        `stopped_reason` in the result is "done", or why the turn ended early: "emergency_stop" (any pause), "stopped"
+        (`neutral()`, a posture, a jump, a flip, another mission, or `keep_going`, asked at each tick, that answered False),
+        "taken_over" (another caller pushed a stick or started a turn) or "link_lost". The sticks are centred at the end, also
+        after a cancellation, but whoever took over keeps theirs. A robot that is known not to stand is refused with
+        `TURN_NEEDS_STANDING` (`force=True`: no check)."""
+        if not 0 < degrees <= MAX_TURN_DEG:
+            raise ValueError(f"degrees must be between 0 and {MAX_TURN_DEG:.0f}, not {degrees}")
+        tel = self._get_telemetry() if self._get_telemetry is not None else None
+        standing = tel is None or not self._posture_fresh(tel) or tel.robot_state == int(RobotPostureState.BALANCING)
+        if not standing and not force:
+            raise NebiError(
+                TURN_NEEDS_STANDING, "The robot can only turn while it stands.", stage="motion", hint="Make it stand up first."
+            )
+        speed = min(1.0, max(0.1, speed))
+
+        self._end_turn("taken_over")
+        turn = self._turn = _Turn()  # before the first wait, so that a stop ends a turn that has not started to move yet
+        j = self.joystick
+        j.lx = j.ly = j.rx = j.ry = 0.0  # the turn must not keep alive a stick that somebody stopped holding
+        if self._pause.holds:
+            self._end_turn("emergency_stop")  # at once, so that it does not start by itself when the pause ends
+        try:
+            _, max_yaw_dps = await self.kinematics()
+            rate_dps = speed * max_yaw_dps * GEAR_SCALE.get(j.speed_gear, 1.0)
+            hold_s = degrees / rate_dps + TURN_RAMP_S
+            started = time.monotonic()
+            elapsed = 0.0
+            while turn.ended is None:
+                if not self._link_is_up():
+                    turn.ended = "link_lost"
+                elif keep_going is not None and not keep_going():
+                    turn.ended = "stopped"
+                elif elapsed >= hold_s:
+                    turn.ended = "done"
+                else:
+                    j.rx = speed if direction == "right" else -speed
+                    self._axes_ts = time.monotonic()
+                    self.send_joystick_once()
+                    await asyncio.sleep(TURN_TICK_S)
+                elapsed = time.monotonic() - started
+        finally:
+            if self._turn is turn:  # nobody else ended it: there is no stick of another holder to keep
+                self._turn = None
+                self.neutral()
+        turned = degrees if turn.ended == "done" else min(degrees, max(0.0, elapsed - TURN_RAMP_S) * rate_dps)
+        return {
+            "direction": direction,
+            "requested_deg": round(float(degrees), 1),
+            "estimated_deg": round(float(turned), 1),
+            "stopped_reason": turn.ended,
+            "rate_dps": round(rate_dps, 1),
+        }
+
+    @property
+    def is_turning(self) -> bool:
+        """A timed turn is under way."""
+        return self._turn is not None
+
+    async def turn_around(self, *, keep_going: Callable[[], bool] | None = None) -> dict[str, Any]:
+        """Half a turn to the left: `turn(180)`."""
+        return await self.turn(180.0, keep_going=keep_going)
+
+    def _end_turn(self, reason: str) -> None:
+        """End the timed turn that is under way, if any, and centre its stick."""
+        turn, self._turn = self._turn, None
+        if turn is not None:
+            turn.ended = reason
+            self.joystick.rx = 0.0
+
+    def _link_is_up(self) -> bool:
+        return self._bus.is_open and (self._get_ucp is None or self._get_ucp() is not None)
+
+    async def kinematics(self) -> tuple[float, float]:
+        """(m/s, degrees/s) at full stick in the standard gear, read from the robot's parameters and kept until they change."""
+        if self._kinematics is None:
+            speed, yaw = DEFAULT_MAX_SPEED_MPS, DEFAULT_MAX_YAW_DPS
+            try:
+                if self._get_parameters is not None:
+                    keys = ["md_function.max_speed", "md_function.max_yaw_rate"]
+                    vals = param_values(await asyncio.wait_for(self._get_parameters(keys), KINEMATICS_TIMEOUT_S))
+                    speed = float(vals.get("md_function.max_speed", speed) or speed)
+                    yaw = float(vals.get("md_function.max_yaw_rate", yaw) or yaw)
+                    if yaw < 10:  # stored in rad/s on some firmwares
+                        yaw = math.degrees(yaw)
+            except Exception:  # params unreadable on some firmwares: nominal values are a fine estimate
+                logger.debug("kinematics params unavailable; using defaults", exc_info=True)
+            self._kinematics = (max(0.2, speed), max(10.0, yaw))
+        return self._kinematics
+
+    def forget_kinematics(self) -> None:
+        """Read the parameters again at the next `kinematics()`: they, or the gear, have changed."""
+        self._kinematics = None
 
     async def set_speed_gear(self, gear: SpeedGear | int) -> int:
         """Set speed / sensitivity gear (`SOFT=1`, `STANDARD=2`, `SPORT=3`)."""
         self.joystick.speed_gear = SpeedGear(int(gear))
+        self.forget_kinematics()
         return self.send_joystick_once()
 
     async def set_mission(
@@ -424,6 +567,7 @@ class MotionController(DomainController):
         A camera sub-mode change (other than ego, whose result `start_ego_mode` reports) must show in the acknowledgement:
         `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one."""
         mission, sub = int(mission_id), int(sub_mode)
+        self._end_turn("stopped")
         ack = await request_mission(self._bus, mission, sub, mode_params=mode_params, timeout=timeout)
         if mission == int(MissionId.CAMERA) and sub != int(CameraSubMode.EGO_INTERACTION):
             require_applied(ack, mission, sub)

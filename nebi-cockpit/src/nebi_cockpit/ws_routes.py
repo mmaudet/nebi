@@ -15,6 +15,8 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from nebi.client import AsyncNebiClient
+from nebi.domains.motion import AXIS_TTL_S, STICK_EPS
+from nebi.exceptions import NebiError
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cockpit.connection_manager import NebiServerManager
 from nebi_cockpit.deps import IntercomHubDep, ManagerDep
@@ -23,8 +25,6 @@ from nebi_cockpit.intercom_ws import intercom_socket
 logger = logging.getLogger(__name__)
 
 STICK_KEYS = ("lx", "ly", "rx", "ry", "roll")
-NEUTRAL_EPS = 1e-3
-"""|axis| at or below this counts as centred."""
 
 DEADMAN_DEFAULT_S = 0.5
 DEADMAN_MIN_S = 0.2
@@ -76,7 +76,7 @@ def parse_joystick(msg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _is_neutral(axes: dict[str, Any]) -> bool:
-    return all(abs(axes[k]) <= NEUTRAL_EPS for k in STICK_KEYS)
+    return all(abs(axes[k]) <= STICK_EPS for k in STICK_KEYS)
 
 
 def apply_neutral(client: AsyncNebiClient | None) -> bool:
@@ -134,8 +134,8 @@ class JoystickDeadman:
         self._last_input = time.monotonic()
         client = self._manager.client
         if _is_neutral(axes):
-            self.moving = True  # until neutral is confirmed applied
-            self.neutral()
+            if self.moving:  # this socket was driving; from any other, centred sticks must not end a half-turn
+                self.neutral()
             if client is not None and client.connected:
                 # keep height / roll_mode / gamepad flags current
                 client.motion.set_axes(**axes)
@@ -145,6 +145,40 @@ class JoystickDeadman:
         self.moving = True
         self._driven = client
         client.motion.set_axes(**axes)
+
+
+class HeldTurn:
+    """The half-turn that a `/ws/control` page asks for. The page holds it like a stick: it has to say again, within
+    `timeout_s`, that it still wants it."""
+
+    def __init__(self, manager: NebiServerManager, timeout_s: float) -> None:
+        self._manager = manager
+        self._timeout_s = timeout_s
+        self._asked = asyncio.Event()
+        self._held_until: float | None = None  # None: the page does not want a turn, or not any more
+
+    def handle(self, action: object) -> None:
+        """Apply one message: "start", "hold", or anything else to stop. A "hold" revives no turn that was stopped."""
+        if action == "start":
+            self._asked.set()
+        elif action != "hold" or self._held_until is None:
+            self._held_until = None
+            return
+        self._held_until = time.monotonic() + self._timeout_s
+
+    def _is_held(self) -> bool:
+        return self._held_until is not None and time.monotonic() <= self._held_until
+
+    async def next_answer(self) -> dict[str, Any]:
+        """Wait until the page asks for a half-turn, make it, and return what to tell the page. A cancellation ends it."""
+        await self._asked.wait()
+        try:
+            return {"ok": True, **await self._manager.require_client().motion.turn_around(keep_going=self._is_held)}
+        except NebiError as exc:
+            return {"ok": False, "detail": exc.message, "error": exc.to_dict()}
+        finally:
+            self._asked.clear()  # also what was asked during the turn
+            self._held_until = None
 
 
 def _error_text(message: str) -> str:
@@ -181,10 +215,15 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
     resumes after a reconnect. A controller holding a stick must keep sending (>= 10 Hz): the motion
     layer also expires stick axes ~0.5 s after the last update.
 
+    `{"type": "turn", "action": "start"}` makes half a turn to the left, which the page holds like a stick: it sends the
+    action "hold" at least every `deadman_s`, and every 0.5 s at most, and "stop" ends it. The server answers once, at the end,
+    with a `turn` message: `ok` and the result of `MotionController.turn_around()`, or `ok: false` with `detail` and `error`.
+
     A page keeps a lock / Spotlight / follow alive (`follow_watchdog`) by answering the status messages pushed here with
     `{"type": "heartbeat"}`, about twice a second; any other message does not count as an answer."""
     await ws.accept()
     deadman = JoystickDeadman(manager, parse_deadman_ms(ws.query_params.get("deadman_ms")))
+    turn = HeldTurn(manager, min(deadman.timeout_s, AXIS_TTL_S))  # no longer than a stick that is not sent again
     socket_key = manager.watchdog.opened()
 
     async def deadman_watch() -> None:
@@ -197,6 +236,10 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
         while True:
             await asyncio.sleep(STATUS_PUSH_PERIOD_S)
             await ws.send_text(json.dumps({"type": "status", **manager.status_dict()}))
+
+    async def half_turns() -> None:
+        while True:
+            await ws.send_text(json.dumps({"type": "turn", **await turn.next_answer()}))
 
     async def handle_joystick(msg: dict[str, Any]) -> None:
         try:
@@ -235,6 +278,8 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
             mtype = msg.get("type")
             if mtype == "joystick":
                 await handle_joystick(msg)
+            elif mtype == "turn":
+                turn.handle(msg.get("action"))
             elif mtype == "game_input":
                 await handle_game_input(msg)
             elif mtype == "heartbeat":
@@ -242,7 +287,7 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
 
     tasks = [
         asyncio.create_task(fn(), name=f"nebi-ws-control-{fn.__name__}")
-        for fn in (telemetry_pusher, command_receiver, deadman_watch)
+        for fn in (telemetry_pusher, command_receiver, deadman_watch, half_turns)
     ]
     try:
         await asyncio.gather(*tasks)
@@ -264,4 +309,4 @@ async def ws_intercom(ws: WebSocket, manager: ManagerDep, hub: IntercomHubDep) -
     await intercom_socket(ws, hub, lambda: manager.client)
 
 
-__all__ = ["JoystickDeadman", "apply_neutral", "parse_control_message", "parse_joystick", "router"]
+__all__ = ["HeldTurn", "JoystickDeadman", "apply_neutral", "parse_control_message", "parse_joystick", "router"]

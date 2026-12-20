@@ -21,13 +21,6 @@ async def wait_until(pred: Callable[[], bool], timeout: float, poll: float = 0.0
     return pred()
 
 
-def param_values(raw: Any) -> dict[str, Any]:
-    """Config agent replies `{"ok":..., "values": {...}}`; the Zenoh fallback returns a flat dict."""
-    if isinstance(raw, dict) and isinstance(raw.get("values"), dict):
-        return raw["values"]
-    return raw if isinstance(raw, dict) else {}
-
-
 def warn_once(warnings: list[str], msg: str) -> None:
     if msg not in warnings:
         warnings.append(msg)

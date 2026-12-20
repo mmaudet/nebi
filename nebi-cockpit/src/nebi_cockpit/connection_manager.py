@@ -89,8 +89,9 @@ def masked_credentials(creds: dict[str, Any] | None) -> dict[str, Any] | None:
 class NebiServerManager:
     """The cockpit's single robot link (`AsyncNebiClient`), multi-flow transitions, `MockNebiRobot` and video hub."""
 
-    def __init__(self, start_simulator: bool = False) -> None:
+    def __init__(self, start_simulator: bool = False, *, allow_maintenance: bool = False) -> None:
         self.start_simulator = start_simulator
+        self.allow_maintenance = allow_maintenance  # see `deps.require_maintenance`
         self.simulator: MockNebiRobot | None = None
         self.client: AsyncNebiClient | None = None
         self.video_hub = VideoStreamHub(on_keyframe_needed=self.request_keyframe)
@@ -475,6 +476,7 @@ class NebiServerManager:
         if self.client is None:
             return {
                 "connected": False,
+                "maintenance": self.allow_maintenance,
                 "connection": conn,
                 "telemetry": None,
                 "video": {"frames_decoded": self.video_hub.frames_decoded},
@@ -482,6 +484,7 @@ class NebiServerManager:
             }
         return {
             "connected": self.client.connected,
+            "maintenance": self.allow_maintenance,
             "connection": conn,
             "telemetry": self.client.telemetry.to_dict(),
             "video": {

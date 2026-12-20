@@ -16,11 +16,11 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
-from nebi_cockpit.deps import ClientDep
+from nebi_cockpit.deps import ClientDep, require_maintenance
 
 _FORWARD_RESPONSE_HEADERS = ("content-length", "content-encoding", "content-range", "accept-ranges", "last-modified", "etag")
 _STREAM_CHUNK_BYTES = 65536
@@ -96,11 +96,11 @@ async def api_media_content(file_id: str, request: Request, client: ClientDep) -
     )
 
 
-@router.delete("/files/{file_id}")
+@router.delete("/files/{file_id}", dependencies=[Depends(require_maintenance)])
 async def api_media_delete(file_id: str, client: ClientDep) -> dict[str, Any]:
     return await client.media.delete_file(file_id)
 
 
-@router.post("/format")
+@router.post("/format", dependencies=[Depends(require_maintenance)])
 async def api_media_format(client: ClientDep) -> dict[str, Any]:
     return await client.media.format_storage()

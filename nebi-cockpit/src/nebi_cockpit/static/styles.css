@@ -57,6 +57,8 @@ kbd {
   text-align: center;
 }
 .hidden { display: none !important; }
+/* the operations that need `nebi-cockpit serve --allow-maintenance`: hidden until the server says that it has it */
+body:not(.maintenance) .maintenance-on, body.maintenance .maintenance-off { display: none !important; }
 .hint { color: var(--text-2); font-size: 12.5px; margin: 0; }
 .spacer { flex: 1; }
 .grow { flex: 1; min-width: 0; }

@@ -138,7 +138,7 @@ drop.addEventListener("drop", (e) => {
 on("btn-ota-upload", "click", async () => {
   const f = otaFile();
   if (!f) return toast("Choose a firmware archive first", "info");
-  const ok = await confirmDialog("Upload firmware?", `${f.name} will be uploaded and the robot will start upgrading.`, "Upload");
+  const ok = await confirmDialog("Upload firmware?", `${f.name} will be uploaded and the robot will start upgrading.`, "Upload", "UPGRADE");
   if (!ok) return;
   const fd = new FormData();
   fd.append("file", f);

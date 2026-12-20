@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
 import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import quote
 
 import httpx
@@ -395,6 +396,16 @@ class MediaHttpClient(_TlsFirstClient):
         return {"ok": True, "file_id": str(file_id), **res}
 
 
+def _md5_and_size(file: BinaryIO) -> tuple[str, int]:
+    """Of the whole file, which is read in pieces."""
+    digest, size = hashlib.md5(), 0
+    file.seek(0)
+    while chunk := file.read(1 << 20):
+        digest.update(chunk)
+        size += len(chunk)
+    return digest.hexdigest(), size
+
+
 class OtaHttpClient(_HttpServiceClient):
     """Client for the robot's local firmware upload HTTP API (plain HTTP, no TLS upgrade)."""
 
@@ -404,15 +415,17 @@ class OtaHttpClient(_HttpServiceClient):
     async def list_packages(self) -> dict[str, Any]:
         return await self._json("GET", "/list")
 
-    async def upload_package(self, filename: str, content: bytes) -> dict[str, Any]:
-        md5_hex = await asyncio.to_thread(lambda: hashlib.md5(content).hexdigest())  # firmware images are large
-        files = {"file": (filename, content, "application/octet-stream")}
-        data = {"md5": md5_hex, "size": str(len(content))}
+    async def upload_package(self, filename: str, content: bytes | BinaryIO) -> dict[str, Any]:
+        """`content`: the package, or an open file that holds it and is never read whole (a package weighs hundreds of MB)."""
+        file = io.BytesIO(content) if isinstance(content, bytes) else content
+        md5_hex, size = await asyncio.to_thread(_md5_and_size, file)
+        files = {"file": (filename, file, "application/octet-stream")}
+        data = {"md5": md5_hex, "size": str(size)}
         return await self._json("POST", "/upload", data=data, files=files)
 
     async def upload_file_path(self, path: str | Path) -> dict[str, Any]:
-        p = Path(path)
-        return await self.upload_package(p.name, await asyncio.to_thread(p.read_bytes))
+        with await asyncio.to_thread(Path(path).open, "rb") as file:
+            return await self.upload_package(Path(path).name, file)
 
     async def create_v2_session(self, filename: str, size: int, sha256: str = "") -> dict[str, Any]:
         return await self._json("POST", "/v2/upgrades", json={"filename": filename, "size": size, "sha256": sha256})

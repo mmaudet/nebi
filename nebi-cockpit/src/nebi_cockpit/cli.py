@@ -28,7 +28,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
 
     # Installed extensions plug in here; with nebi-cli installed that includes the `nebi` agent API (/agent/*),
     # so the `nebi` CLI shares this process and its single robot link.
-    app = create_app(start_simulator=args.sim, port=args.port)
+    app = create_app(start_simulator=args.sim, port=args.port, allow_maintenance=args.allow_maintenance)
 
     # Exposed beyond loopback: remote peers must present a token (local CLI and helpers on 127.0.0.1 don't).
     token = token_for_host(args.host)
@@ -56,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--port", type=int, default=int(os.environ.get("PYNEBI_PORT", "8000")))
     p_serve.add_argument("--sim", action="store_true", help="Start the built-in robot simulator (default: no robot; connect from the UI)")
     p_serve.add_argument("--no-sim", action="store_true", help=argparse.SUPPRESS)  # old flag: now the default
+    p_serve.add_argument(
+        "--allow-maintenance", action="store_true",
+        help="Enable the firmware upload, the format of the robot's storage and the deletion of its recordings (default: off)",
+    )
     p_serve.add_argument(
         "--disable-extension", action="append", default=[], metavar="NAME",
         help="Skip this installed extension (repeatable), e.g. `nebi-cli` to not host the `nebi` agent API",

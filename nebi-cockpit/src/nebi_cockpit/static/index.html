@@ -433,8 +433,12 @@
           <div class="media-grid" id="media-grid"></div>
           <section class="group danger-zone">
             <div class="group-head">
-              <div><h3>Format storage</h3><p class="hint">Erases every photo and video on the robot.</p></div>
-              <button class="btn btn-danger-soft btn-sm" id="btn-media-format">Format…</button>
+              <div>
+                <h3>Format storage</h3>
+                <p class="hint maintenance-on">Erases every photo and video on the robot.</p>
+                <p class="hint maintenance-off">Format and delete are off. Start the cockpit with <code>nebi-cockpit serve --allow-maintenance</code> to enable them.</p>
+              </div>
+              <button class="btn btn-danger-soft btn-sm maintenance-on" id="btn-media-format">Format…</button>
             </div>
           </section>
         </div>
@@ -635,12 +639,13 @@
 
           <section class="group">
             <h3>Firmware update</h3>
-            <label class="dropzone" id="ota-drop">
+            <p class="hint maintenance-off">Firmware upload is off. Start the cockpit with <code>nebi-cockpit serve --allow-maintenance</code> to enable it.</p>
+            <label class="dropzone maintenance-on" id="ota-drop">
               <input type="file" id="ota-file" />
               <svg class="i i-lg"><use href="#i-upload"/></svg>
               <span id="ota-file-lbl">Choose or drop a firmware archive</span>
             </label>
-            <div class="field-inline">
+            <div class="field-inline maintenance-on">
               <div class="meter grow"><div class="meter-fill" id="ota-meter"></div></div>
               <button class="btn btn-primary btn-sm" id="btn-ota-upload">Upload &amp; upgrade</button>
             </div>
@@ -819,6 +824,10 @@
       <div class="modal-body">
         <h2 id="confirm-title">Are you sure?</h2>
         <p class="hint" id="confirm-msg"></p>
+        <div class="field">
+          <label for="confirm-word" id="confirm-word-lbl"></label>
+          <input type="text" id="confirm-word" class="input" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        </div>
       </div>
       <div class="modal-foot">
         <div class="spacer"></div>

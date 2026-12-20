@@ -87,11 +87,17 @@ def configure_security(app: FastAPI, *, bind_host: str = "127.0.0.1", token: str
 
 
 def create_app(
-    start_simulator: bool = False, *, bind_host: str = "127.0.0.1", token: str | None = None, port: int | None = None
+    start_simulator: bool = False,
+    *,
+    bind_host: str = "127.0.0.1",
+    token: str | None = None,
+    port: int | None = None,
+    allow_maintenance: bool = False,
 ) -> FastAPI:
     """`port`: where this app will be served (extensions read it as ``ctx.port``, e.g. for URLs they report).
-    `token`: what other machines must present; `PYNEBI_TOKEN` when not given, and without one they are refused."""
-    manager = NebiServerManager(start_simulator=start_simulator)
+    `token`: what other machines must present; `PYNEBI_TOKEN` when not given, and without one they are refused.
+    `allow_maintenance`: let this app upload a firmware, format the robot's storage and delete its recordings."""
+    manager = NebiServerManager(start_simulator=start_simulator, allow_maintenance=allow_maintenance)
 
     @asynccontextmanager
     async def lifespan(app_: FastAPI) -> AsyncIterator[None]:

@@ -168,20 +168,26 @@ export function fmtBytes(n) {
 export const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const titleCase = (s) => String(s).replace(/[_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-export function confirmDialog(title, msg, okLabel = "Confirm") {
+/** Ask before a maintenance operation: the OK button works once `word` is typed. */
+export function confirmDialog(title, msg, okLabel, word) {
   return new Promise((resolve) => {
+    const ok = $("confirm-ok"), typed = $("confirm-word"), modal = $("confirm-modal");
     $("confirm-title").textContent = title;
     $("confirm-msg").textContent = msg;
-    $("confirm-ok").textContent = okLabel;
-    const modal = $("confirm-modal");
+    $("confirm-word-lbl").textContent = `Type ${word} to confirm`;
+    ok.textContent = okLabel;
+    ok.disabled = true;
+    typed.value = "";
     modal.classList.remove("hidden");
+    typed.focus();
     const done = (v) => {
       modal.classList.add("hidden");
-      $("confirm-ok").onclick = null;
-      $("confirm-cancel").onclick = null;
+      ok.onclick = $("confirm-cancel").onclick = typed.oninput = typed.onkeydown = null;
       resolve(v);
     };
-    $("confirm-ok").onclick = () => done(true);
+    typed.oninput = () => { ok.disabled = typed.value !== word; };
+    typed.onkeydown = (e) => { if (e.key === "Enter") ok.click(); };  // does nothing while the button is disabled
+    ok.onclick = () => done(true);
     $("confirm-cancel").onclick = () => done(false);
     modal._cancel = () => done(false);
   });

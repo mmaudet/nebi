@@ -56,6 +56,7 @@ export function connectControlWs() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "status") {
+        document.body.classList.toggle("maintenance", msg.maintenance);
         answerStatus(ws);
         if (msg.control) showLastStop(msg.control.last_stop);
         if (msg.connection) applyConnection(msg.connection);

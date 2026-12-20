@@ -56,6 +56,9 @@ scripts/check.sh              # ruff + mypy + docs/cockpit-api.md + root tests +
   commit `docs/cockpit-api.md`, which it writes from the docstrings and the schemas. The check fails when that page is
   out of date.
 - Test robot-facing changes on the simulator first. When you test on hardware, supervise the robot and give it room.
+- What you learn about how the robot behaves, or change in what nebi sends it, goes into the
+  [protocol notes](docs/protocol/README.md): one short note per topic, each fact with its status (documented, observed
+  or inferred) and its source. Where the code disagrees with a note, the note says so and links the ticket.
 
 ## Testing the cockpit page
 

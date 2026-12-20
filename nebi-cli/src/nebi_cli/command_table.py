@@ -27,7 +27,7 @@ IGNORE_CARRIED = Arg(
 RAW_TOPIC_NOTE = (
     "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, deactivation, joystick "
     "calibration, positioning mode control, and /cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, "
-    "sending nothing, unless you pass --force."
+    "sending nothing, unless you pass --force. `nebi topics` marks them with `needs_force: true`."
 )
 
 CORE_COMMANDS: tuple[Cmd, ...] = (
@@ -557,6 +557,7 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "List protocol topics (184) usable with `nebi pub` / `nebi req`.",
         (Arg("search", "str", "Substring filter.", positional=True),),
         ("nebi topics led", "nebi topics /cmd/camera"),
+        notes="`needs_force: true` marks a topic that `pub` / `req` refuse without --force (`/cmd/mission/request`: mission_id 4 only).",
     ),
     Cmd(
         "pub",

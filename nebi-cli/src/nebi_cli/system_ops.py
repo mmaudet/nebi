@@ -14,7 +14,7 @@ from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.registry import Args, CommandGroup, command
 from nebi_cli.util import param_values
 
-# Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does.
+# Topics `pub` / `req` refuse without --force; the refusal's hint says what each one does, and `nebi topics` marks them.
 # A text says what the topic's name says. Three say more, and the code backs it: nebi-lib's media.py (`format_storage`, for the
 # storage operation), tracking.py (`set_pnl_mode` and its PNL_* modes, for the positioning service) and types.py (`MissionId`,
 # whose mission 4 is the self-calibration).
@@ -93,7 +93,13 @@ class SystemCommands(CommandGroup):
     async def topics(self, a: Args) -> dict[str, Any]:
         q = (a.get("search") or "").lower()
         items = [
-            {"topic": t.path, "type": t.message, "app_can_publish": t.app_sends, "app_receives": t.app_receives}
+            {
+                "topic": t.path,
+                "type": t.message,
+                "app_can_publish": t.app_sends,
+                "app_receives": t.app_receives,
+                **({"needs_force": True} if t.path in DESTRUCTIVE_TOPICS else {}),
+            }
             for t in CATALOG.topics.values()
             if not q or q in t.path.lower() or q in t.message.lower()
         ]

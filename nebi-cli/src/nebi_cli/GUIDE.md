@@ -210,6 +210,6 @@ First-time Wi-Fi onboarding of a retail robot uses the local tool: `nebi setup-w
 `nebi pub` and `nebi req` refuse the destructive topics unless you pass `--force`: factory reset, OTA upgrade control,
 storage operations (they can format), device and accessory deactivation, joystick calibration, positioning mode control,
 and `/cmd/mission/request` with `mission_id` 4 (the self-calibration). The refusal is `CONFIRM_REQUIRED` (exit 4):
-nothing was sent, and its hint says what the topic does.
+nothing was sent, and its hint says what the topic does. `nebi topics` marks them with `needs_force: true`.
 Add `--force` only when the human asked for exactly that operation.
 `nebi schema [command]` prints every command, argument, default and choice as JSON.

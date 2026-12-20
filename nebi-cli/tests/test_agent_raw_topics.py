@@ -177,6 +177,21 @@ def test_every_other_topic_works_as_before(robot: tuple[Call, Seen]) -> None:
     assert sent(seen, "factory_reset") == []
 
 
+def test_topics_marks_the_destructive_ones(robot: tuple[Call, Seen]) -> None:
+    call, _seen = robot
+    r = call("topics")["result"]
+    marked = {t["topic"]: t["needs_force"] for t in r["topics"] if "needs_force" in t}
+    assert {*DESTRUCTIVE, MISSION_REQUEST} <= set(marked)
+    assert set(marked) == set(DESTRUCTIVE_TOPICS)
+    assert all(flag is True for flag in marked.values())
+    assert r["count"] == len(r["topics"]) == len(CATALOG.topics)
+    # a search keeps the mark, and a harmless topic has none
+    assert [t["topic"] for t in call("topics", search="factory_reset")["result"]["topics"] if "needs_force" in t] == [
+        "/cmd/system/factory_reset_req"
+    ]
+    assert "needs_force" not in call("topics", search="/cmd/vt/reset_conn_req")["result"]["topics"][0]
+
+
 # Topics sendable by the app whose name says reset / deactivate / calibration / upgrade and that still need no --force.
 NOT_DESTRUCTIVE = {"/cmd/vt/reset_conn_req": "resets the video stream connection only (CameraDomain.reset_stream_connection)"}
 
@@ -198,10 +213,11 @@ def test_schema_and_guide_mention_force() -> None:
         cmd = S.schema_dict(name)["commands"][0]
         assert "force" in [a["name"] for a in cmd["args"]], name
         assert "--force" in cmd["notes"] and "CONFIRM_REQUIRED" in cmd["notes"], name
+    assert "needs_force" in S.schema_dict("topics")["commands"][0]["notes"]
     ns = build_parser().parse_args(["req", "/cmd/system/factory_reset_req", "--force"])
     assert ns_to_args(S.COMMANDS_BY_NAME["req"], ns)["force"] is True
     guide = resources.files("nebi_cli").joinpath("GUIDE.md").read_text(encoding="utf-8")
     hatch = guide.split("## Expert escape hatch")[1]
-    assert "--force" in hatch and "CONFIRM_REQUIRED" in hatch
+    assert "--force" in hatch and "CONFIRM_REQUIRED" in hatch and "needs_force: true" in hatch
     rule = guide.split("10. Only pass `--force`")[1].split("\n\n")[0]  # the safety rule on --force
     assert "destructive" in rule and "exactly that operation" in rule

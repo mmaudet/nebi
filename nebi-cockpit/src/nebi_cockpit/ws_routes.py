@@ -179,9 +179,13 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
 
     Neutral is applied to the latched joystick state even while the robot link is down, so nothing
     resumes after a reconnect. A controller holding a stick must keep sending (>= 10 Hz): the motion
-    layer also expires stick axes ~0.5 s after the last update."""
+    layer also expires stick axes ~0.5 s after the last update.
+
+    A page keeps a lock / Spotlight / follow alive (`follow_watchdog`) by answering the status messages pushed here with
+    `{"type": "heartbeat"}`, about twice a second; any other message does not count as an answer."""
     await ws.accept()
     deadman = JoystickDeadman(manager, parse_deadman_ms(ws.query_params.get("deadman_ms")))
+    socket_key = manager.watchdog.opened()
 
     async def deadman_watch() -> None:
         while True:
@@ -233,6 +237,8 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
                 await handle_joystick(msg)
             elif mtype == "game_input":
                 await handle_game_input(msg)
+            elif mtype == "heartbeat":
+                manager.watchdog.alive(socket_key)
 
     tasks = [
         asyncio.create_task(fn(), name=f"nebi-ws-control-{fn.__name__}")
@@ -245,6 +251,7 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
     except Exception as exc:  # any loop failing ends the session; the finally block makes it safe
         logger.debug("/ws/control ended: %r", exc)
     finally:
+        manager.watchdog.closed(socket_key)
         for t in tasks:
             t.cancel()
         if deadman.moving:

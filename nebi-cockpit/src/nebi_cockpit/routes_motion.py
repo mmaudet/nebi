@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from nebi_cockpit.deps import ClientDep
+from nebi_cockpit.deps import ClientDep, ManagerDep
 from nebi_cockpit.schemas import (
     FlipBody,
     FollowModeBody,
@@ -24,6 +24,7 @@ from nebi_cockpit.schemas import (
 motion = APIRouter(prefix="/api/motion", tags=["motion"])
 tracking = APIRouter(prefix="/api/tracking", tags=["tracking"])
 games = APIRouter(prefix="/api/games", tags=["games"])
+control = APIRouter(prefix="/api/control", tags=["control"])
 
 # --- Motion & autonomy ---
 
@@ -160,6 +161,17 @@ async def api_game_input(body: GameInputBody, client: ClientDep) -> dict[str, An
     return {"ok": True, "seq": seq}
 
 
+# --- Control client liveness ---
+
+
+@control.post("/heartbeat")
+async def api_control_heartbeat(manager: ManagerDep) -> dict[str, Any]:
+    """A script's proof of life for the follow watchdog: a lock, Spotlight or follow started through this cockpit is
+    released unless a `/ws/control` page answers, or this is called, at least every 2 s."""
+    manager.watchdog.alive()
+    return {"ok": True, "control": manager.watchdog.status()}
+
+
 router = APIRouter()
-for _sub in (motion, tracking, games):
+for _sub in (motion, tracking, games, control):
     router.include_router(_sub)

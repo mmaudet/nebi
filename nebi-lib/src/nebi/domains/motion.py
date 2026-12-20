@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
+from nebi.domains._pause import PauseSwitch
 from nebi.exceptions import NebiError
 from nebi.latch import load_latch, save_latch
 from nebi.types import (
@@ -38,6 +39,7 @@ AXIS_TTL_S = 0.5
 POSTURE_FRESH_S = 1.5
 
 EGO_MODE_NEEDS_STANDING = "EGO_MODE_NEEDS_STANDING"
+_SCHEDULER_STATUS_TOPIC = "/status/scheduler/status"
 
 
 class MotionController(DomainController):
@@ -65,9 +67,9 @@ class MotionController(DomainController):
         # So Fold = raise bit 59 and KEEP it raised; Stand = drop it (or pulse 0->1->0 when it is already 0,
         # which is a no-op disable followed by enable on a folded robot). Every outgoing frame must carry the
         # latched value, otherwise an unrelated frame with bit 59 = 0 stands the robot back up.
-        #   - `bit 58` (`estop`) is edge-toggled by the robot
-        self._estop_bit: bool = False
         self._baseline_sent: bool = False
+        self._pause = PauseSwitch()  # bit 58 (`estop`)
+        self._unsub_status = bus.subscribe_topic(_SCHEDULER_STATUS_TOPIC, self._on_scheduler_status)
         # The robot remembers the last bit-59 value it received ACROSS client sessions, so a fresh
         # session must not start from 0 blindly: resetting the latch to 0 while the robot was folded with
         # bit 59 = 1 made it stand up on reconnect (observed 2026-11-16). Persist + reconcile instead.
@@ -76,9 +78,21 @@ class MotionController(DomainController):
         self._latch_reconciled = False
         self._axes_ts = 0.0  # monotonic time sticks were last set by a caller
 
+    def rebind(self, bus: ZenohTopicBus) -> None:
+        self._unsub_status()
+        super().rebind(bus)
+        self._unsub_status = bus.subscribe_topic(_SCHEDULER_STATUS_TOPIC, self._on_scheduler_status)
+
+    def _on_scheduler_status(self, _topic: str, msg: Any, _seq: int) -> None:
+        if msg.data.HasField("is_paused"):
+            self._pause.report(bool(msg.data.is_paused))
+
+    def session_ended(self) -> None:
+        self._pause.session_ended()
+
     def reset_session_state(self) -> None:
-        """Reset per-session state when establishing a new UCP session (keeps the bit-59 latch, height, gear)."""
-        self._estop_bit = False
+        """Reset per-session state when establishing a new UCP session (keeps bits 58 and 59, height, gear)."""
+        self._pause.new_session()
         self._baseline_sent = False
         self._pulse_ticks = 0
         self._pulse_override = None
@@ -86,7 +100,6 @@ class MotionController(DomainController):
         self.joystick.posture = PostureCmd.HOLD
         self.joystick.stand_up_fold = load_latch(self.latch_key)
         self._latch_reconciled = False
-        self.joystick.estop = False
 
     def neutral(self) -> int:
         """Centre all sticks (lx, ly, rx, ry, roll). Updates the latched state even while disconnected, so nothing
@@ -134,7 +147,7 @@ class MotionController(DomainController):
         # Latched/edge bits always come from the controller, never from a caller-built state: a custom state
         # with stand_up_fold=0 on a folded robot is a 1 -> 0 edge = stand up.
         st.stand_up_fold = self.joystick.stand_up_fold
-        st.estop = self._estop_bit
+        st.estop = self._pause.bit
         ucp = self._get_ucp() if self._get_ucp is not None else None
         if ucp is not None:
             self._tx_seq = (self._tx_seq + 1) & 0xFFFFFFFF
@@ -230,7 +243,7 @@ class MotionController(DomainController):
             roll=self.joystick.roll,
             height=self.joystick.height,
             speed_gear=self.joystick.speed_gear,
-            estop=self._estop_bit,
+            estop=self._pause.bit,
             stand_up_fold=self.joystick.stand_up_fold,
             posture=self.joystick.posture,
             roll_mode=self.joystick.roll_mode,
@@ -319,17 +332,64 @@ class MotionController(DomainController):
     async def fold(self, *, force: bool = False) -> int:
         return await self.sit(force=force)
 
-    async def emergency_stop(self) -> int:
-        """Immediate emergency stop (`bit 58` `estop` edge-toggle + zero every axis)."""
+    async def emergency_stop(self, *, confirm_timeout: float = 2.0) -> dict[str, Any]:
+        """Pause the robot (bit 58, its emergency stop) and centre every axis.
+
+        However often it is called, it never releases the pause: only `resume()` does. The stop is sent at once, then the
+        robot gets up to `confirm_timeout` s to report the pause. In the result, `is_paused` is what it reports: True, False,
+        or None when it reports nothing. Anything but True comes with a `hint`, since the robot may then still move."""
         self._zero_axes()
         await self._ensure_baseline_sent()
-        self._estop_bit = not self._estop_bit
-        self.joystick.estop = self._estop_bit
+        self._pause.stop()
+        result = await self._send_pause_bit(True, confirm_timeout)
+        if result["is_paused"] is not True:
+            result["hint"] = (
+                "The stop was sent, but the robot does not report the pause: it may still move, so keep clear of it. "
+                "Resume takes the stop back."
+            )
+        return result
+
+    async def resume(self, *, confirm_timeout: float = 2.0) -> dict[str, Any]:
+        """Release the pause, whoever set it, or take back an emergency stop that the robot never confirmed.
+
+        Every axis is centred, so that a stick set before does not drive the robot. `is_paused` in the result is what the
+        robot reports within `confirm_timeout` s, as in `emergency_stop()`. Anything but False comes with a `hint`."""
+        self._zero_axes()
+        self._pause.release()
+        result = await self._send_pause_bit(False, confirm_timeout)
+        if result["is_paused"] is None:
+            result["hint"] = "The release was sent, but the robot does not report whether it is paused."
+        elif result["is_paused"]:
+            result["hint"] = "The robot still reports the pause. Try again, or release it with what paused it."
+        return result
+
+    async def _send_pause_bit(self, paused: bool, confirm_timeout: float) -> dict[str, Any]:
+        """Push bit 58 in a few frames at once, then wait for the robot to report `paused`."""
+        deadline = time.monotonic() + confirm_timeout
         seq = self._trigger_pulse(lx=0.0, ly=0.0, rx=0.0, ry=0.0, roll=0.0)
         for _ in range(3):
             await asyncio.sleep(0.015)
             seq = self.send_joystick_once(self._pulse_override or self.joystick)
-        return seq
+        while time.monotonic() < deadline:
+            if self._pause.reported is paused:
+                break
+            await asyncio.sleep(0.02)
+        return {"seq": seq, "is_paused": self._pause.reported}
+
+    @property
+    def pause_bit(self) -> bool:
+        """Bit 58 as every frame carries it, across sessions too."""
+        return self._pause.bit
+
+    @property
+    def may_be_paused(self) -> bool:
+        """The robot is paused, or may be: it was asked to, and its end was not seen."""
+        return self._pause.holds
+
+    @property
+    def stop_unconfirmed(self) -> bool:
+        """An emergency stop was sent, not released, and the robot does not report the pause."""
+        return self._pause.unconfirmed
 
     async def jump(self, height: float | None = None, *, long_jump: bool = False) -> int:
         """Trigger a jump (`bit 50` `jump_cmd`, held 10 frames at 50 Hz per official spec).

@@ -197,7 +197,7 @@ class MockNebiRobot:
         self._prev_stand_fold_bit: bool = False
         self._stand_fold_press_ts: float = 0.0
         self._prev_estop_bit: bool = False
-        self._estop_rebaseline: bool = False  # set on a new UCP peer: re-latch the estop baseline on its first frame
+        self.paused: bool = False  # the emergency stop, reported as `is_paused`
         self.media_files: dict[str, SimMediaAsset] = {}
         self.media_auth_failures = 0  # /media/* requests rejected by the bearer-token check
         self.media_counter: int = 0
@@ -385,10 +385,9 @@ class MockNebiRobot:
 
     def _on_ucp_peer_connected(self) -> None:
         self.force_idr = True
-        # Real LZ110: the robot keeps the previous bit-59 value across client sessions (a new
-        # client's first frame CAN produce an edge). Only the estop baseline is re-latched here.
-        if self._joy_edge_initialized:
-            self._estop_rebaseline = True
+        # Real LZ110: the robot keeps the previous bit-59 value across client sessions (a new client's first frame CAN
+        # produce an edge). Bit 58 does the same here: on a real LZ100, a pause was gone once a new session had started with
+        # the bit at 0 (https://github.com/mmaudet/nebi/issues/10).
 
     def _on_ucp_joystick_frame(self, word: int) -> None:
         """Emulate how the robot turns a UCP joystick word into motion (edge detection, latches, gear mapping)."""
@@ -406,43 +405,35 @@ class MockNebiRobot:
 
         stand_rising = False
         stand_falling = False
-        if self._estop_rebaseline:
-            self._estop_rebaseline = False
-            self._prev_estop_bit = st.estop
         if not self._joy_edge_initialized:
             self._joy_edge_initialized = True
             self._prev_stand_fold_bit = st.stand_up_fold
-            self._prev_estop_bit = st.estop
-            estop_triggered = (not from_ucp_wire) and st.estop
         else:
-            estop_triggered = (st.estop != self._prev_estop_bit) if from_ucp_wire else st.estop
+            if st.estop != self._prev_estop_bit:
+                self.paused = not self.paused
+                self.turn_around_rad_rem = 0.0
             if st.stand_up_fold and not self._prev_stand_fold_bit:
                 stand_rising = True
                 self._stand_fold_press_ts = now
             elif (not st.stand_up_fold) and self._prev_stand_fold_bit:
                 stand_falling = True
             self._prev_stand_fold_bit = st.stand_up_fold
-            self._prev_estop_bit = st.estop
+        self._prev_estop_bit = st.estop
 
-        if estop_triggered:
-            self.vx_mps = 0.0
-            self.vy_mps = 0.0
-            self.yaw_rate_rps = 0.0
-            self.posture_state = RobotPostureState.FOLDED
-        elif stand_rising:
+        if stand_rising:
             # Real LZ110 (verified live): bit-59 0->1 edge disables the chassis -> fold sequence.
             if self.posture_state not in (RobotPostureState.FOLDED, RobotPostureState.CHARGING):
                 self.vx_mps = 0.0
                 self.vy_mps = 0.0
                 self.yaw_rate_rps = 0.0
                 self.posture_state = RobotPostureState.FOLDED
-        elif stand_falling:
+        elif stand_falling and not self.paused:
             # Real LZ110: bit-59 1->0 edge enables the chassis -> stand up (also cancels a fold).
             if self.posture_state in (RobotPostureState.FOLDED, RobotPostureState.FOLDING, RobotPostureState.CHARGING):
                 self.posture_state = RobotPostureState.BALANCING
                 self.docked = False
                 self.charging = False
-        elif not from_ucp_wire and st.posture == PostureCmd.STAND:
+        elif not from_ucp_wire and st.posture == PostureCmd.STAND and not self.paused:
             self.posture_state = RobotPostureState.BALANCING
             self.docked = False
             self.charging = False
@@ -451,6 +442,8 @@ class MockNebiRobot:
 
         if not from_ucp_wire and st.speed_gear != SpeedGear.DEFAULT:
             self.speed_gear = int(st.speed_gear)
+        if self.paused:  # assumption: nobody has tried a jump, a flip or a turn on a paused robot
+            return
         if st.jump_trigger and self.jump_z_m <= 0.01 and self.posture_state == RobotPostureState.BALANCING:
             self.jump_vz = 2.2 + 1.8 * 0.8
             self.posture_state = RobotPostureState.JUMPING

@@ -154,6 +154,12 @@ nebi-cockpit, 3–5 here):
 Bit 59 (stand/fold) is a latched switch. Every frame must carry its current value, and `stand()` needs a fresh posture
 report.
 
+Bit 58 is the emergency stop, which pauses the robot: an LZ100 reported the pause within 0.2 s and, standing, went on
+balancing ([what was checked](https://github.com/mmaudet/nebi/issues/10)). `emergency_stop()` changes the bit once and never
+releases the pause, however often it is called: only `resume()` does. Both say in `is_paused` what the robot reports, and so
+does `telemetry.is_paused` (`None`: nothing yet). A client keeps the bit across its reconnections, so that the first frames of
+a session do not release a pause. A new client starts with the bit at 0.
+
 ## Development
 
 Part of the nebi monorepo: one venv at `nebi/.venv`, see the monorepo's root README.

@@ -241,7 +241,7 @@ JOY_JUMP_BIT = 50
 JOY_STUNT_SHIFT = 51  # 3 bits
 JOY_POSTURE_SHIFT = 54  # 2 bits (official SDK: max_speed / speed gear)
 JOY_GEAR_SHIFT = 56  # 2 bits (official SDK: nav_flag: 0=off, 1=obstacle avoidance, 2=auto jump)
-JOY_ESTOP_BIT = 58  # edge-toggled (official SDK: ispause)
+JOY_ESTOP_BIT = 58  # the emergency stop (official SDK: ispause), changed by domains/_pause.py only
 JOY_STAND_FOLD_BIT = 59  # LATCHED: 0 -> 1 = fold, 1 -> 0 = stand (official SDK: islock)
 JOY_ACTION_BIT = 60  # official SDK: pitch_input_is_stick (0=angle ref, 1=instantaneous pitch stick)
 JOY_ROLL_MODE_BIT = 61  # official SDK: third_person_mode
@@ -337,7 +337,7 @@ class JoystickState:
       - bits 51..53: stunt / flip (0..7; 1=front, 2=back, 3=left, 4=right)
       - bits 54..55: posture (2-bit auxiliary mode)
       - bits 56..57: speed_gear (`pack()`: SpeedGear value; wire via `pack_wire()`: 0=Soft, 1=Standard, 2=Sport)
-      - bit 58:      estop (edge-detected by the robot)
+      - bit 58:      estop (the pause: see `nebi.domains._pause`)
       - bit 59:      stand_up_fold (LATCHED switch: 0->1 edge = Fold, 1->0 edge = Stand Up)
       - bit 60:      action_button (hold timer reset)
       - bit 61:      roll_mode (client-side mode flag)
@@ -355,7 +355,7 @@ class JoystickState:
     stunt: StuntDirection = StuntDirection.NONE  # bits 51..53
     posture: PostureCmd = PostureCmd.HOLD  # bits 54..55
     speed_gear: SpeedGear = SpeedGear.DEFAULT  # bits 56..57
-    estop: bool = False  # bit 58 (edge-toggled on hardware)
+    estop: bool = False  # bit 58 (the pause)
     stand_up_fold: bool = False  # bit 59 (latched stand/fold switch)
     action_button: bool = False  # bit 60
     roll_mode: bool = False  # bit 61
@@ -544,6 +544,7 @@ class RobotTelemetrySnapshot:
     sub_mode: int = int(CameraSubMode.MANUAL)
     sub_mode_name: str = "MANUAL"
     is_locked: bool = False
+    is_paused: bool | None = None  # the emergency stop's pause; None until the robot reports it (it may never do so)
 
     # Battery / PMU
     battery_soc: int = 88

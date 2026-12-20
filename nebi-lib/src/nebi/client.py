@@ -54,7 +54,7 @@ from nebi.telemetry import apply_topic_message
 from nebi.transport.ucp import BytesCallback, UcpClient, UcpEndpointSession, VideoFrameCallback
 from nebi.transport.zenoh_bus import PublishCallback
 from nebi.transport.zenoh_ucp import ZenohTopicBus, ZenohUcpClientTunnel
-from nebi.types import SOFTAP_HOST, ConnectionFlow, ConnectionStage, RobotTelemetrySnapshot
+from nebi.types import JOY_ESTOP_BIT, SOFTAP_HOST, ConnectionFlow, ConnectionStage, RobotTelemetrySnapshot
 
 if TYPE_CHECKING:
     from nebi.simulator import MockNebiRobot
@@ -526,6 +526,8 @@ class AsyncNebiClient:
         for attempt_idx in range(max_tunnel_tries):
             if report:
                 self._set_stage(ConnectionStage.UCP_HANDSHAKING, f"Opening UCP v1 UDP session ({self.host}:{self.ucp_port})...")
+            if self.motion.pause_bit:  # the heartbeats start before the joystick stream: they must not release the pause
+                self.ucp.session.joystick_word |= 1 << JOY_ESTOP_BIT
             try:
                 await self.ucp.connect(timeout=timeout, reset_first=(attempt_idx > 0))
             except TimeoutError as exc:
@@ -690,8 +692,10 @@ class AsyncNebiClient:
         await self.media_http.close()
         await self.ota_http.close()
         self._transports_closed = True
-        # posture/lift telemetry from the old session must not be trusted by the next one
+        # posture/lift/pause telemetry from the old session must not be trusted by the next one
         self.telemetry.robot_state_ts = 0.0
+        self.telemetry.is_paused = None
+        self.motion.session_ended()
 
     async def _auto_reconnect_loop(self, initial_err: NebiLinkLostError) -> None:
         for attempt in range(1, self.max_reconnect_attempts + 1):

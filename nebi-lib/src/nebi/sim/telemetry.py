@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 from nebi.catalog.registry import CATALOG
-from nebi.types import CameraSubMode, MissionId
+from nebi.types import CameraSubMode, MissionId, RobotPostureState
 
 if TYPE_CHECKING:
     from nebi.sim.robot import MockNebiRobot
@@ -78,7 +78,8 @@ def publish_slow_telemetry(robot: MockNebiRobot) -> None:
         sub_mode=robot.sub_mode,
         request_source=1,
         ego_active=1 if (robot.mission_id == int(MissionId.CAMERA) and robot.sub_mode == int(CameraSubMode.EGO_INTERACTION)) else 0,
-        is_locked=1 if robot.charging else 0,
+        is_locked=0 if robot.posture_state == RobotPostureState.BALANCING else 1,  # "not standing"
+        is_paused=1 if robot.paused else 0,
     )
     robot.bus.publish(
         "/status/camera/status",

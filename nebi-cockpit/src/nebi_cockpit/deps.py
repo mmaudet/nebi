@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException
 from starlette.requests import HTTPConnection
 
 from nebi.client import AsyncNebiClient
+from nebi.exceptions import NebiError
 from nebi_cockpit.connection_manager import NebiServerManager
 from nebi_cockpit.intercom_ws import IntercomHub
 
@@ -31,6 +32,17 @@ def get_manager(conn: HTTPConnection) -> NebiServerManager:
 def get_client(conn: HTTPConnection) -> AsyncNebiClient:
     """The connected robot client; raises `NebiNotConnectedError` (-> 503 JSON) when there is none."""
     return get_manager(conn).require_client()
+
+
+def require_maintenance(conn: HTTPConnection) -> None:
+    """For the routes that can make the robot unusable or erase its recordings: refuse them (-> 403 JSON) unless the server
+    was started with `--allow-maintenance`. As a dependency it runs before the body is read, if the route declares none."""
+    if not get_manager(conn).allow_maintenance:
+        raise NebiError(
+            "MAINTENANCE_DISABLED",
+            "Firmware upload, storage format and media delete are off.",
+            hint="Start the cockpit with `nebi-cockpit serve --allow-maintenance` to enable them.",
+        )
 
 
 def get_simulator(conn: HTTPConnection) -> MockNebiRobot:

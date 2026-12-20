@@ -85,7 +85,7 @@ export async function refreshMediaGallery() {
               </div>
               <div class="media-actions">
                 <a class="btn btn-ghost" href="${url}" download="${esc(f.filename)}" title="Download original">${icon("download")}</a>
-                <button class="btn btn-ghost" data-del="${esc(f.file_id)}" data-name="${esc(f.filename)}" title="Delete">${icon("trash")}</button>
+                <button class="btn btn-ghost maintenance-on" data-del="${esc(f.file_id)}" data-name="${esc(f.filename)}" title="Delete">${icon("trash")}</button>
               </div>
             </div>
           </div>`;
@@ -128,7 +128,7 @@ on("media-grid", "click", async (e) => {
   if (thumb) return openMedia(Number(thumb.dataset.idx));
   const del = e.target.closest("[data-del]");
   if (del) {
-    const ok = await confirmDialog("Delete file?", `${del.dataset.name || del.dataset.del} will be removed from the robot.`, "Delete");
+    const ok = await confirmDialog("Delete file?", `${del.dataset.name || del.dataset.del} will be removed from the robot.`, "Delete", "DELETE");
     if (!ok) return;
     const res = await run(() => api(`/api/media/files/${encodeURIComponent(del.dataset.del)}`, "DELETE"), `Deleted ${del.dataset.name || del.dataset.del}`);
     if (res !== undefined) refreshMediaGallery();
@@ -146,7 +146,7 @@ on("media-filter", "click", (e) => {
 });
 on("btn-media-close", "click", () => closeModal($("media-modal")));
 on("btn-media-format", "click", async () => {
-  const ok = await confirmDialog("Format robot storage?", "Every photo and video on Nebi will be permanently erased.", "Format");
+  const ok = await confirmDialog("Format robot storage?", "Every photo and video on Nebi will be permanently erased.", "Format", "FORMAT");
   if (!ok) return;
   const res = await post("/api/media/format", {}, "Storage formatted");
   if (res) refreshMediaGallery();

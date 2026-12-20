@@ -45,7 +45,8 @@ _BAD_REQUEST_CODES = frozenset(
 
 def http_status_for_nebi_error(err: NebiError) -> int:
     """HTTP status for a `NebiError`: 503 no link, 504 RPC timeout, 409 needs user action, 400 bad voice/eye args or a
-    stunt that was not confirmed, 501 not supported by the robot, else 502."""
+    stunt that was not confirmed, 501 not supported by the robot, 403 and 413 for a maintenance operation that is off or
+    too large, else 502."""
     if isinstance(err, (NebiNotConnectedError, NebiLinkLostError)):
         return 503
     if isinstance(err, NebiRpcTimeoutError):
@@ -56,6 +57,10 @@ def http_status_for_nebi_error(err: NebiError) -> int:
         return 400
     if err.code in _UNSUPPORTED_CODES:
         return 501
+    if err.code == "MAINTENANCE_DISABLED":
+        return 403
+    if err.code == "OTA_TOO_LARGE":
+        return 413
     if isinstance(err, NebiBleError) and err.code == "BLE_AUTH_REQUIRED":
         return 409
     if isinstance(err, NebiHandshakeError) and err.code == "ZENOH_AUTH_REQUIRED":

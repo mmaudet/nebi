@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, MutableMapping
+from contextlib import asynccontextmanager
 from dataclasses import asdict
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
+from starlette.datastructures import UploadFile
+from starlette.requests import ClientDisconnect
 
 from nebi.catalog.registry import CATALOG
 from nebi.client import AsyncNebiClient
 from nebi.domains.audio import SOUND_EFFECT_CATALOG
-from nebi.exceptions import NebiRpcTimeoutError
+from nebi.exceptions import NebiError, NebiRpcTimeoutError
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST
-from nebi_cockpit.deps import ClientDep, ManagerDep, SimulatorDep
+from nebi_cockpit.deps import ClientDep, ManagerDep, SimulatorDep, require_maintenance
 from nebi_cockpit.schemas import (
     HmsCodeBody,
     IntValueBody,
@@ -233,8 +237,60 @@ async def api_wifi_switch_ap(client: ClientDep) -> dict[str, Any]:
     return await client.switch_wifi_to_ap()
 
 
-@router.post("/system/ota/upload")
-async def api_ota_upload(file: Annotated[UploadFile, File()], client: ClientDep) -> dict[str, Any]:
-    raw = await file.read()
-    return await client.system.start_ota_upgrade(file.filename or "firmware.tar", raw)
+MAX_FIRMWARE_BYTES = 2 * 1024**3  # of the request, whose file is all but a few hundred bytes
+
+
+@asynccontextmanager
+async def _firmware_file(request: Request) -> AsyncIterator[UploadFile]:
+    """The `file` field of an upload, kept on disk above 1 MiB. Over the limit, it is refused before the body is read, or at the
+    first piece too many when the request does not say its length."""
+    too_large = NebiError(
+        "OTA_TOO_LARGE",
+        f"The firmware is over the limit of {MAX_FIRMWARE_BYTES / 1024**3:g} GiB.",
+        hint="Check that the file is a firmware archive.",
+    )
+    if int(request.headers.get("content-length", 0)) > MAX_FIRMWARE_BYTES:
+        raise too_large
+    received = 0
+
+    async def receive() -> MutableMapping[str, Any]:
+        nonlocal received
+        message = await request.receive()
+        received += len(message.get("body", b""))
+        if received > MAX_FIRMWARE_BYTES:
+            raise too_large
+        return message
+
+    try:
+        async with Request(request.scope, receive).form(max_files=1, max_fields=1) as form:
+            file = form.get("file")
+            if not isinstance(file, UploadFile):
+                raise HTTPException(status_code=422, detail="Send the firmware as the `file` field of a multipart form.")
+            yield file
+    except ClientDisconnect as exc:
+        raise HTTPException(status_code=400, detail="The upload stopped before its end.") from exc
+
+
+@router.post(
+    "/system/ota/upload",
+    dependencies=[Depends(require_maintenance)],
+    # Read by hand: FastAPI reads the body of a route that declares an UploadFile before it runs the dependencies.
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def api_ota_upload(request: Request, client: ClientDep) -> dict[str, Any]:
+    async with _firmware_file(request) as file:
+        return await client.system.start_ota_upgrade(file.filename or "firmware.tar", file.file)
 

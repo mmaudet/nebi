@@ -25,6 +25,7 @@ cd nebi
 .venv/bin/nebi-cockpit serve --sim                                 # built-in simulator instead of a robot
 .venv/bin/nebi-cockpit serve --disable-extension nebi-cli          # without the `nebi` agent API
 .venv/bin/nebi-cockpit serve --no-extensions                       # without any extension
+.venv/bin/nebi-cockpit serve --allow-maintenance                   # with firmware upload, format and media delete
 ```
 
 `nebi-cockpit` with no command is `nebi-cockpit serve`; `python -m nebi_cockpit` works too, as does
@@ -33,7 +34,7 @@ cd nebi
 Open **`http://127.0.0.1:8000`**:
 - Drive with **dual virtual joysticks**, **WASD + Arrow keys**, or an **Xbox / PlayStation Gamepad**.
 - Watch the live **Annex-B H.265 -> WebSocket Canvas / MJPEG** FPV stream with real-time attitude HUD and **AI person/pet bounding boxes** (click any box or point on the video to lock & track).
-- Trigger **Stand, Fold, E-Stop, Jump, 4-way Flips, 180° Spin, Auto Dock/Undock, Pet mode** (only starts while standing still; the cockpit reports whether the robot entered it), **Video Recording**, **46 Camera Profiles**, **5 Interactive Games**, **Media Gallery**, **UWB remote vibration**, **HMS health faults** (live raise/clear from `/status/hms/event_broadcast`, recovery hints, event log), **Wi-Fi scan/connect**, and **OTA uploads**.
+- Trigger **Stand, Fold, E-Stop, Jump, 4-way Flips, 180° Spin, Auto Dock/Undock, Pet mode** (only starts while standing still; the cockpit reports whether the robot entered it), **Video Recording**, **46 Camera Profiles**, **5 Interactive Games**, **Media Gallery**, **UWB remote vibration**, **HMS health faults** (live raise/clear from `/status/hms/event_broadcast`, recovery hints, event log), **Wi-Fi scan/connect**, and **OTA uploads** (with `--allow-maintenance`).
 - **Jump and the four flips ask twice**: the first click (or the first press of the gamepad's **A**, which jumps) arms the control for 2 seconds, and the second one sends it. The HTTP API asks as well: `POST /api/motion/jump` and `POST /api/motion/flip` answer `400` with the code `CONFIRM_REQUIRED` unless the JSON body has `"confirm": true`, whether or not a robot is connected. The `nebi` command is not affected and keeps its own rules (`nebi flip` needs `--force`).
 - Click the **connection chip** (e.g. `DISCONNECTED`) in the top bar to open **Connect to Nebi**, a plain-language menu (default: the flow used last from this browser, else Home Wi-Fi):
   - **Home Wi-Fi** (default): Nebi is already on your Wi-Fi. Enter its IP address, or leave it blank to search your network.
@@ -65,6 +66,14 @@ generates it and prints it at start. `PYNEBI_TOKEN` chooses it, and gives one to
 --factory` or any other way of serving the app (with no token, only this machine is served). Loopback peers never need
 it, except behind a reverse proxy on this machine: a request carrying `X-Forwarded-For`, `X-Real-IP` or `Forwarded`
 counts as coming from another machine. The server's log masks the value of `?token=`. Host/Origin checks always apply.
+
+**Firmware upload, storage format and media delete** are off by default: a wrong firmware can brick the robot, and what is
+erased cannot be brought back. `nebi-cockpit serve --allow-maintenance` enables them, and the page then asks to type
+`UPGRADE`, `FORMAT` or `DELETE` before each. Without the option the page does not offer them, and `POST
+/api/system/ota/upload`, `POST /api/media/format` and `DELETE /api/media/files/{file_id}` answer 403
+(`MAINTENANCE_DISABLED`). An upload over 2 GiB gets 413 (`OTA_TOO_LARGE`). The `nebi` command does not look at this
+option: `nebi media rm` names the one file to delete, and `nebi req` asks for `--force` before a raw storage or upgrade
+request.
 
 ## Layout
 

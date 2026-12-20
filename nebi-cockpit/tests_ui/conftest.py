@@ -4,6 +4,7 @@ Every test gets its own `nebi-cockpit serve --sim --no-extensions` process on a 
 nothing under ~/.config/pynebi or ~/.cache/pynebi is read or written, and a fresh browser context on it:
 
   cockpit   the server: `url`, `home`, and `telemetry()` / `wait_for_telemetry()` to read the simulator's state through the API
+            (parametrize `serve_options` to start it with more options)
   page      the cockpit page, open and showing the simulator connected
   page_log  what that page logged and sent: `errors` (console errors, uncaught exceptions) and `requests` (its /api/ calls)
 
@@ -81,7 +82,7 @@ def _free_port() -> int:
 class CockpitServer:
     """`nebi-cockpit serve --sim --no-extensions` as a process of its own, started by `__init__`."""
 
-    def __init__(self, workdir: Path) -> None:
+    def __init__(self, workdir: Path, options: list[str]) -> None:
         self.port = _free_port()
         self.url = f"http://127.0.0.1:{self.port}"
         self.home = workdir / "home"
@@ -112,6 +113,7 @@ class CockpitServer:
                 str(self.port),
                 "--sim",
                 "--no-extensions",
+                *options,
             ],
             env=env,
             cwd=workdir,
@@ -173,8 +175,14 @@ class CockpitServer:
 
 
 @pytest.fixture()
-def cockpit(tmp_path: Path) -> Iterator[CockpitServer]:
-    server = CockpitServer(tmp_path)
+def serve_options() -> list[str]:
+    """The options that a test adds to `nebi-cockpit serve`."""
+    return []
+
+
+@pytest.fixture()
+def cockpit(tmp_path: Path, serve_options: list[str]) -> Iterator[CockpitServer]:
+    server = CockpitServer(tmp_path, serve_options)
     try:
         server.wait_until_up()
         yield server

@@ -145,6 +145,7 @@ class AsyncNebiClient:
 
         self._connected = False
         self._closing = False
+        self._link_wanted = False  # `connect()` has succeeded: a link that is lost since is to be found again
         self._start_joystick_cfg = True
         self._auto_video_cfg = True
         self._link_task: asyncio.Task[None] | None = None
@@ -171,6 +172,8 @@ class AsyncNebiClient:
             get_telemetry=lambda: self.telemetry,
             get_parameters=self.system.get_parameters,
         )
+        self.motion.session_ended()  # none has begun: a stop asked before the first one waits for it
+        self.motion.on_stop_waits = self._reconnect_for_stop
         self.system.on_parameters_set = self.motion.forget_kinematics
         self.camera = CameraController(self.bus)
         self.tracking = TrackingController(self.bus, get_telemetry=lambda: self.telemetry)
@@ -413,7 +416,8 @@ class AsyncNebiClient:
         start_joystick_stream: bool = True,
         auto_start_video: bool = True,
     ) -> None:
-        self._closing = False
+        await self._cancel_reconnect()  # it would race this connection
+        self._closing = self._link_wanted = False
         self._start_joystick_cfg = start_joystick_stream
         self._auto_video_cfg = auto_start_video
         if self._transports_closed:  # close() then connect(): HTTP clients etc. were closed, rebuild them
@@ -436,6 +440,7 @@ class AsyncNebiClient:
             )
             self._set_stage(ConnectionStage.ERROR, wrapped.message, wrapped)
             raise wrapped from exc
+        self._link_wanted = True
 
     async def _cancel_reconnect(self) -> None:
         t = self._reconnect_task
@@ -637,7 +642,7 @@ class AsyncNebiClient:
             return  # the link was lost meanwhile: no session to prepare, and a joystick stream would have no robot
         self.motion.latch_key = latch_key_for_host(self.host)
         self.motion.reset_session_state()
-        if self._start_joystick_cfg:
+        if self._start_joystick_cfg or self.motion.stop_asked:  # a stop that waits goes out with the frames of the stream
             await self.motion.start_joystick_stream(hz=JOYSTICK_STREAM_HZ)
 
     async def _read_device_info(self) -> None:
@@ -670,6 +675,7 @@ class AsyncNebiClient:
     def _on_ucp_link_lost(self, reason: str) -> None:
         # SAFETY CRITICAL: zero any latched joystick velocity on link loss (also mid-handshake), so nothing resumes.
         self.motion.neutral()
+        self.motion.session_ended()
         if self._closing or not self._connected:
             # Mid-handshake: connect() is still running and will fail/time out on its own; spawning a reconnect
             # here would race it and could orphan a joystick stream nobody can stop.
@@ -704,14 +710,25 @@ class AsyncNebiClient:
         self.telemetry.is_paused = None
         self.motion.session_ended()
 
-    async def _auto_reconnect_loop(self, initial_err: NebiLinkLostError) -> None:
-        for attempt in range(1, self.max_reconnect_attempts + 1):
+    def _reconnect_for_stop(self) -> None:
+        """An emergency stop waits for the robot: unless attempts to reconnect are under way, they begin (again). Being connected
+        is not enough: a session that was cancelled before its joystick stream began sends nothing."""
+        trying = self._reconnect_task is not None and not self._reconnect_task.done()
+        if self._link_wanted and self.auto_reconnect and not (self.motion.in_session or trying or self._closing):
+            self._reconnect_task = self._spawn(self._auto_reconnect_loop())
+
+    async def _auto_reconnect_loop(self, initial_err: NebiLinkLostError | None = None) -> None:
+        """`max_reconnect_attempts`, or more: an emergency stop that waits has to reach the robot, however long that takes."""
+        attempt = 0
+        while attempt < self.max_reconnect_attempts or self.motion.stop_asked:
+            attempt += 1
             if self._closing:
                 return
             self.telemetry.link.reconnect_attempt = attempt
+            count = f"{attempt}/{self.max_reconnect_attempts}" if attempt <= self.max_reconnect_attempts else str(attempt)
             self._set_stage(
                 ConnectionStage.RECONNECTING,
-                f"Link lost — auto-reconnecting ({attempt}/{self.max_reconnect_attempts}) to {self.host}:{self.ucp_port}...",
+                f"Link lost — auto-reconnecting ({count}) to {self.host}:{self.ucp_port}...",
                 initial_err if attempt == 1 else None,
             )
             await self._teardown_session_only()
@@ -733,7 +750,7 @@ class AsyncNebiClient:
 
         final_err = NebiLinkLostError(
             "RECONNECT_EXHAUSTED",
-            f"Lost link to {self.host}:{self.ucp_port} and failed {self.max_reconnect_attempts} reconnect attempts.",
+            f"Lost link to {self.host}:{self.ucp_port} and failed {attempt} reconnect attempts.",
             stage=ConnectionStage.ERROR.value,
             recoverable=True,
             hint=self._flow_troubleshooting_hint(),
@@ -817,6 +834,8 @@ class AsyncNebiClient:
             raise
         finally:
             self.auto_reconnect = prev_auto
+            if self.motion.stop_asked:
+                self._reconnect_for_stop()  # unless the robot was found on its new network
 
     async def _find_robot_on_lan(self, rounds: int = 8) -> str:
         """Poll the Home LAN for the robot after an STA cutover; never probes our own live UCP session."""

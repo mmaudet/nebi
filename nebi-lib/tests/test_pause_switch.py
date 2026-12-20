@@ -18,9 +18,10 @@ SHOWN_WITHIN_S = 0.2  # an LZ100 shows a change of the bit in its status within 
 class World:
     """A `PauseSwitch` and a robot that receives its bit at every tick, on a clock of their own.
 
-    `reading` is how the robot takes the bit: "level" (1 = paused), "change" (each change flips the pause) or "deaf" (it takes
-    no notice). Its status comes every 0.1 s and arrives 0.1 s late, so that a status sent before a change arrives after it.
-    `silent`: it never reports."""
+    `reading` is how the robot takes the bit: "level" (1 = paused), "change" (each change flips the pause), "change within a
+    session" (the same, but the first bit of a session is only a starting point) or "deaf" (it takes no notice). Its status
+    comes every 0.1 s and arrives 0.1 s late, so that a status sent before a change arrives after it. `silent`: it never
+    reports."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, reading: str = "change", *, silent: bool = False) -> None:
         self.now = 100.0
@@ -30,6 +31,8 @@ class World:
         self.silent = silent
         self.paused = False
         self.changes = 0
+        self.let_go = 0  # how many times a frame released the robot
+        self._linked = self._streaming = True
         self._last_bit = self.switch.bit
         self._on_the_way: deque[tuple[float, bool]] = deque()
         self._ticks = 0
@@ -39,20 +42,41 @@ class World:
             self._tick()
 
     def _tick(self) -> None:
-        bit = self.switch.bit
-        if bit != self._last_bit:
-            self.changes += 1
-            self.paused = {"level": bit, "change": not self.paused, "deaf": self.paused}[self.reading]
-        self._last_bit = bit
-        if self._ticks % 2 == 0 and not self.silent:
+        bit = self.switch.next_bit()
+        if self._linked and self._streaming:
+            self._take(bit)
+        if self._linked and self._ticks % 2 == 0 and not self.silent:
             self._on_the_way.append((self.now + 0.1, self.paused))
         self._ticks += 1
         self.now += TICK_S
         while self._on_the_way and self._on_the_way[0][0] <= self.now:
             self.switch.report(self._on_the_way.popleft()[1])
 
-    def new_session(self) -> None:
+    def _take(self, bit: bool) -> None:
+        if bit != self._last_bit:
+            self.changes += 1
+            was_paused = self.paused
+            if self.reading == "level":
+                self.paused = bit
+            elif self.reading != "deaf":
+                self.paused = not self.paused
+            self.let_go += was_paused and not self.paused
+        self._last_bit = bit
+
+    def lose_link(self) -> None:
+        """Nothing gets through any more. nebi does not know it yet."""
+        self._linked = self._streaming = False
         self._on_the_way.clear()
+
+    def restart(self) -> None:
+        self.paused = self._last_bit = False
+
+    def new_session(self) -> None:
+        self._linked = True
+        self.run(0.3)  # the robot speaks before it takes frames
+        self._streaming = True
+        if self.reading == "change within a session":
+            self._last_bit = self.switch.bit
         self.switch.new_session()
 
 
@@ -135,11 +159,24 @@ def test_a_stop_acts_again_once_something_else_has_ended_the_pause(monkeypatch) 
     world.run(3.0)
     world.paused = False  # with the robot's remote, or the phone app
     world.run(1.0)
-    assert world.switch.holds is False
+    assert world.switch.in_force is False
 
     world.switch.stop()
     world.run(SHOWN_WITHIN_S)
     assert (world.changes, world.paused) == (2, True)
+
+
+def test_a_stop_asked_while_something_else_ends_the_pause_acts(monkeypatch) -> None:
+    """Also when what the robot said before that arrives after the press."""
+    for paused_ticks, later_ticks in itertools.product((60, 61), range(7)):
+        world = World(monkeypatch)
+        world.switch.stop()
+        world.run(paused_ticks * TICK_S)
+        world.paused = False
+        world.run(later_ticks * TICK_S)
+        world.switch.stop()
+        world.run(0.5)
+        assert (world.changes, world.paused) == (2, True), (paused_ticks, later_ticks)
 
 
 def test_a_release_that_the_robot_did_not_follow_can_be_asked_again(monkeypatch) -> None:
@@ -157,45 +194,123 @@ def test_a_release_that_the_robot_did_not_follow_can_be_asked_again(monkeypatch)
     assert world.paused is False
 
 
-@pytest.mark.parametrize("reading", ["level", "change"])
-def test_a_new_session_leaves_the_bit_and_the_pause_as_they_are(monkeypatch, reading) -> None:
-    world = World(monkeypatch, reading)
-    world.switch.stop()
-    world.run(1.0)
-    world.new_session()
-    assert (world.switch.bit, world.switch.holds, world.switch.reported) == (True, True, None)
+@pytest.mark.parametrize("meanwhile", ["nothing", "a restart", "a pause with the remote"])
+@pytest.mark.parametrize("earlier", [False, True], ids=["", "after a pause that the remote ended"])
+@pytest.mark.parametrize("reading", ["level", "change", "change within a session"])
+def test_an_outage_never_loses_a_stop_nor_lets_go_of_one(monkeypatch, reading, earlier, meanwhile) -> None:
+    """Every run of presses before an outage, before nebi notices it, during it and after it, 50 ms to 3 s apart."""
+    if earlier and reading == "level":
+        pytest.skip("the remote cannot end a pause that every frame sets again")
+    for presses in itertools.product((None, "stop", "release"), repeat=4):
+        for gap in (0.05, 0.3, 3.0):
+            case = presses, gap
+            world = World(monkeypatch, reading)
+            if earlier:
+                world.switch.stop()
+                world.run(2.0)
+                world.paused = False
+            world.run(0.5)
+            for moment, press in enumerate(presses):
+                if moment == 1:
+                    world.lose_link()
+                elif moment == 2:
+                    world.switch.session_ended()
+                elif moment == 3:
+                    if meanwhile == "a restart":
+                        world.restart()
+                    elif meanwhile == "a pause with the remote":
+                        world.paused = True
+                    world.new_session()
+                if press is not None:
+                    getattr(world.switch, press)()
+                world.run(gap)
+            world.run(3.0)
 
-    for _ in range(3):
+            asked = [press for press in presses if press is not None]
+            if asked and asked[-1] == "stop":
+                assert (world.paused, world.switch.reported) == (True, True), case
+            assert world.switch.in_force == world.paused, case  # what the page shows
+            # Nor does a release go out later. The exception: nobody can tell whether a stop that left unseen has arrived, so the
+            # next session may flip a pause that the remote has set. The stop goes out again right after.
+            lost_stop = presses[1] == "stop" and meanwhile == "a pause with the remote"
+            if "release" not in (presses[0], presses[1], presses[3]) and not lost_stop:
+                assert world.let_go == 0, case
+
+
+def test_a_stop_that_the_robot_still_holds_after_the_outage_is_not_sent_again(monkeypatch) -> None:
+    for reading in ("level", "change", "change within a session"):
+        world = World(monkeypatch, reading)
         world.switch.stop()
         world.run(1.0)
-    assert (world.changes, world.paused, world.switch.reported) == (1, True, True)
+        world.lose_link()
+        world.switch.session_ended()
+        world.switch.stop()
+        assert world.switch.unconfirmed
+        world.new_session()
+        for _ in range(3):
+            world.run(1.0)
+            world.switch.stop()
+        assert (world.changes, world.paused, world.switch.reported) == (1, True, True), reading
 
 
-@pytest.mark.parametrize("confirmed_before", [True, False])
-def test_a_pause_that_ended_with_the_session_can_be_set_again(monkeypatch, confirmed_before) -> None:
-    world = World(monkeypatch)
+@pytest.mark.parametrize(("silent", "within_s"), [(False, 0.8), (True, 1.1)], ids=["reports", "silent"])
+def test_a_stop_asked_during_an_outage_goes_out_at_the_start_of_the_next_session(monkeypatch, silent, within_s) -> None:
+    world = World(monkeypatch, "change within a session", silent=silent)
+    world.lose_link()
+    world.switch.session_ended()
     world.switch.stop()
-    if confirmed_before:
-        world.run(1.0)
-    else:
-        world._last_bit = world.switch.bit  # the link was already dead: the robot never saw the change
-    world.paused = False
+    world.run(60.0)
+    assert (world.switch.bit, world.switch.unconfirmed, world.paused) == (False, True, False)
+
     world.new_session()
-    world.run(0.5)
-    assert world.switch.holds is True  # too early to tell: the first status may precede the first frame
+    world.run(within_s)
+    assert (world.changes, world.paused) == (1, True)
 
-    world.run(2.0)
-    assert (world.switch.holds, world.switch.reported) == (False, False)
+
+def test_a_robot_that_never_reports_is_not_sent_a_stop_again_after_an_outage(monkeypatch) -> None:
+    """It may have kept the pause: a change of the bit could release it."""
+    world = World(monkeypatch, silent=True)
     world.switch.stop()
-    world.run(SHOWN_WITHIN_S)
-    assert world.paused is True
+    world.run(2.0)
+    world.lose_link()
+    world.switch.session_ended()
+    world.new_session()
+    world.run(3.0)
+    assert (world.changes, world.paused, world.switch.unconfirmed) == (1, True, True)
 
 
-def test_a_new_session_believes_at_once_a_robot_that_is_already_paused(monkeypatch) -> None:
+def test_a_release_during_an_outage_takes_back_a_stop_that_has_not_left(monkeypatch) -> None:
+    world = World(monkeypatch)
+    world.lose_link()
+    world.switch.session_ended()
+    world.switch.stop()
+    world.switch.release()
+    assert world.switch.in_force is False
+
+    world.new_session()
+    world.run(3.0)
+    assert (world.changes, world.paused, world.switch.in_force) == (0, False, False)
+
+
+def test_a_pause_set_and_ended_with_the_remote_is_not_set_again_after_an_outage(monkeypatch) -> None:
     world = World(monkeypatch)
     world.paused = True
-    world.new_session()
-    world.run(0.3)
-    world.switch.stop()
     world.run(1.0)
+    assert world.switch.in_force
+    world.lose_link()
+    world.switch.session_ended()
+    world.paused = False
+    world.new_session()
+    world.run(3.0)
+    assert (world.changes, world.paused, world.switch.in_force) == (0, False, False)
+
+
+def test_a_stop_does_not_flip_a_pause_that_a_new_session_has_not_seen_yet(monkeypatch) -> None:
+    world = World(monkeypatch)
+    world.lose_link()
+    world.switch.session_ended()
+    world.paused = True
+    world.new_session()
+    world.switch.stop()
+    world.run(3.0)
     assert (world.changes, world.paused) == (0, True)

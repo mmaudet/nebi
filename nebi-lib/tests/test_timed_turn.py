@@ -219,6 +219,7 @@ async def _paused_before(robot: AsyncNebiClient, _sim: MockNebiRobot) -> asyncio
 
 
 async def _paused_meanwhile(robot: AsyncNebiClient, sim: MockNebiRobot) -> asyncio.Task[dict[str, object]]:
+    await asyncio.sleep(0.6)  # what the robot says in the first moments of a session does not count yet
     turn = asyncio.create_task(robot.motion.turn(720))
     for paused in (True, False):  # with the robot's remote, or the phone app
         sim.paused = paused

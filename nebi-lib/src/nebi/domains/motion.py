@@ -62,6 +62,20 @@ TURN_RAMP_S = 0.1  # added to its duration: the robot does not turn at full rate
 _SCHEDULER_STATUS_TOPIC = "/status/scheduler/status"
 _ROBOT_STATUS_TOPIC = "/status/robot/status"
 
+# What `emergency_stop()` and `resume()` answer while the robot is out of reach.
+STOP_WAITS: dict[str, Any] = {
+    "seq": 0,
+    "is_paused": None,
+    "hint": "The robot is out of reach: it may not have got the stop, and may still move, so keep clear of it. The stop goes out "
+    "as soon as it is connected again. Resume takes it back.",
+}
+STOP_TAKEN_BACK: dict[str, Any] = {
+    "seq": 0,
+    "is_paused": None,
+    "hint": "No stop waits any more for the robot that is out of reach. If an earlier one still pauses it once it is connected "
+    "again, Resume releases it.",
+}
+
 
 @dataclass
 class _Turn:
@@ -101,6 +115,7 @@ class MotionController(DomainController):
         # latched value, otherwise an unrelated frame with bit 59 = 0 stands the robot back up.
         self._baseline_sent: bool = False
         self._pause = PauseSwitch()  # bit 58 (`estop`)
+        self.on_stop_waits: Callable[[], None] | None = None  # set by the client: a stop was asked, the robot is out of reach
         self._speeds: deque[tuple[float, float]] = deque()  # (when, m/s): the robot's reports of the last EGO_SPEED_WINDOW_S
         self._subscribe(bus)
         # The robot remembers the last bit-59 value it received ACROSS client sessions, so a fresh
@@ -132,10 +147,11 @@ class MotionController(DomainController):
     def _on_scheduler_status(self, _topic: str, msg: Any, _seq: int) -> None:
         if msg.data.HasField("is_paused"):
             self._pause.report(bool(msg.data.is_paused))
-            if self._pause.holds:
+            if self.may_be_paused:
                 self._end_turn("emergency_stop")
 
     def session_ended(self) -> None:
+        """No robot takes the frames, until `reset_session_state()`."""
         self._pause.session_ended()
 
     def reset_session_state(self) -> None:
@@ -198,16 +214,17 @@ class MotionController(DomainController):
         # Latched/edge bits always come from the controller, never from a caller-built state: a custom state
         # with stand_up_fold=0 on a folded robot is a 1 -> 0 edge = stand up.
         st.stand_up_fold = self.joystick.stand_up_fold
-        st.estop = self._pause.bit
         st.turn_around = st.turn_around and st.jump_trigger  # the bit only makes a jump a long one
         ucp = self._get_ucp() if self._get_ucp is not None else None
+        if ucp is None and not self._bus.is_open:
+            return 0
+        # The robot never acts on the first frame of a session: a change of the bit waits for the second one.
+        st.estop = self._pause.next_bit() if self._baseline_sent else self._pause.bit
+        self._baseline_sent = True
         if ucp is not None:
             self._tx_seq = (self._tx_seq + 1) & 0xFFFFFFFF
             ucp.send_joystick_word(st.pack_wire())
-            self._baseline_sent = True
             return self._tx_seq
-        if not self._bus.is_open:
-            return 0
         return self._bus.publish("/cmd/rc/joystick", joystick=st.pack_wire())
 
     def set_axes(
@@ -398,12 +415,20 @@ class MotionController(DomainController):
 
         However often it is called, it never releases the pause: only `resume()` does. The stop is sent at once, then the
         robot gets up to `confirm_timeout` s to report the pause. In the result, `is_paused` is what it reports: True, False,
-        or None when it reports nothing. Anything but True comes with a `hint`, since the robot may then still move."""
+        or None when it reports nothing. Anything but True comes with a `hint`, since the robot may then still move.
+
+        While the robot is out of reach the stop waits, and goes out when this client has its link back, unless `resume()`
+        takes it back first. A robot that comes back without the pause it had is stopped again too."""
+        self._pause.stop()  # before any wait, so that nothing loses it: neither a lost link nor a caller that is cancelled
         self._end_turn("emergency_stop")
         self._zero_axes()
-        await self._ensure_baseline_sent()
-        self._pause.stop()
+        if self._pause.in_session:
+            await self._ensure_baseline_sent()
         result = await self._send_pause_bit(True, confirm_timeout)
+        if not self._pause.in_session:
+            if self.on_stop_waits is not None:
+                self.on_stop_waits()
+            return dict(STOP_WAITS)
         if result["is_paused"] is not True:
             result["hint"] = (
                 "The stop was sent, but the robot does not report the pause: it may still move, so keep clear of it. "
@@ -415,10 +440,15 @@ class MotionController(DomainController):
         """Release the pause, whoever set it, or take back an emergency stop that the robot never confirmed.
 
         Every axis is centred, so that a stick set before does not drive the robot. `is_paused` in the result is what the
-        robot reports within `confirm_timeout` s, as in `emergency_stop()`. Anything but False comes with a `hint`."""
+        robot reports within `confirm_timeout` s, as in `emergency_stop()`. Anything but False comes with a `hint`.
+
+        While the robot is out of reach, a stop that waits is taken back, but no release waits: a robot that set off when its
+        link is back would surprise people. If it comes back paused, resume it then."""
         self._zero_axes()
         self._pause.release()
         result = await self._send_pause_bit(False, confirm_timeout)
+        if not self._pause.in_session:
+            return dict(STOP_TAKEN_BACK)
         if result["is_paused"] is None:
             result["hint"] = "The release was sent, but the robot does not report whether it is paused."
         elif result["is_paused"]:
@@ -426,16 +456,17 @@ class MotionController(DomainController):
         return result
 
     async def _send_pause_bit(self, paused: bool, confirm_timeout: float) -> dict[str, Any]:
-        """Push bit 58 in a few frames at once, then wait for the robot to report `paused`."""
+        """Push bit 58 in a few frames at once, then go on until the robot reports `paused`. Out of reach, it gets no frame."""
+        if not self._pause.in_session:
+            return {"seq": 0, "is_paused": None}
         deadline = time.monotonic() + confirm_timeout
         seq = self._trigger_pulse(lx=0.0, ly=0.0, rx=0.0, ry=0.0, roll=0.0)
         for _ in range(3):
             await asyncio.sleep(0.015)
             seq = self.send_joystick_once(self._pulse_override or self.joystick)
-        while time.monotonic() < deadline:
-            if self._pause.reported is paused:
-                break
+        while self._pause.in_session and self._pause.reported is not paused and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
+            seq = self.send_joystick_once(self._pulse_override or self.joystick)
         return {"seq": seq, "is_paused": self._pause.reported}
 
     @property
@@ -444,13 +475,28 @@ class MotionController(DomainController):
         return self._pause.bit
 
     @property
+    def in_session(self) -> bool:
+        """The robot takes the frames: `reset_session_state()` has begun a session, and it has not ended."""
+        return self._pause.in_session
+
+    @property
     def may_be_paused(self) -> bool:
-        """The robot is paused, or may be: it was asked to, and its end was not seen."""
-        return self._pause.holds
+        """An emergency stop was asked for and has not ended, or the robot reports that something else has paused it."""
+        return self._pause.in_force
+
+    @property
+    def stop_asked(self) -> bool:
+        """An emergency stop was asked for here, and has not ended. If the robot is out of reach, only this client knows of it."""
+        return self._pause.asked
+
+    @property
+    def stop_waits(self) -> bool:
+        """An emergency stop was asked for here and has not been sent: the robot is out of reach, or its session has just begun."""
+        return self._pause.unsent
 
     @property
     def stop_unconfirmed(self) -> bool:
-        """An emergency stop was sent, not released, and the robot does not report the pause."""
+        """An emergency stop was asked for here, has not ended, and the robot does not report the pause."""
         return self._pause.unconfirmed
 
     async def jump(self, height: float | None = None, *, long_jump: bool = False) -> int:
@@ -495,7 +541,7 @@ class MotionController(DomainController):
         turn = self._turn = _Turn()  # before the first wait, so that a stop ends a turn that has not started to move yet
         j = self.joystick
         j.lx = j.ly = j.rx = j.ry = 0.0  # the turn must not keep alive a stick that somebody stopped holding
-        if self._pause.holds:
+        if self.may_be_paused:
             self._end_turn("emergency_stop")  # at once, so that it does not start by itself when the pause ends
         try:
             _, max_yaw_dps = await self.kinematics()

@@ -13,10 +13,10 @@ from collections.abc import AsyncIterator, Callable
 import pytest
 import pytest_asyncio
 
-from nebi import AsyncNebiClient, StuntDirection
+from nebi import AsyncNebiClient, NebiWifiProvisionError, StuntDirection
 from nebi.simulator import MockNebiRobot
 from nebi.telemetry import apply_topic_message
-from nebi.types import JoystickState, RobotPostureState, RobotTelemetrySnapshot
+from nebi.types import ConnectionStage, JoystickState, RobotPostureState, RobotTelemetrySnapshot
 
 
 async def wait_until(predicate: Callable[[], object], timeout: float = 5.0) -> None:
@@ -78,6 +78,7 @@ async def test_resume_does_nothing_to_a_robot_that_is_not_paused(sim, robot) -> 
 @pytest.mark.asyncio
 async def test_a_stop_that_the_robot_does_not_confirm_says_so(sim, robot, monkeypatch) -> None:
     monkeypatch.setattr(type(sim), "paused", property(lambda self: False, lambda self, value: None), raising=False)
+    await asyncio.sleep(0.6)  # what the robot says in the first moments of a session does not count yet
     result = await robot.motion.emergency_stop()
     assert result["is_paused"] is False
     assert "may still move" in result["hint"]
@@ -96,6 +97,12 @@ def silent(sim, monkeypatch) -> None:
     )
 
 
+async def drop_link(sim: MockNebiRobot, robot: AsyncNebiClient) -> None:
+    """For longer than the heartbeat timeout: the client notices it, then reconnects."""
+    sim.simulate_link_drop(duration_sec=1.05)
+    await wait_until(lambda: not robot.connected)
+
+
 def watch_joystick(sim: MockNebiRobot, see: Callable[[JoystickState], None]) -> None:
     """Call `see` after every joystick frame that the simulator receives."""
     take = sim.apply_joystick_state
@@ -112,10 +119,10 @@ async def test_a_robot_that_never_reports_the_pause_gets_one_change_of_the_bit(s
     bits = [robot.motion.pause_bit]
     watch_joystick(sim, lambda state: bits.append(state.estop))
     for _ in range(3):
-        result = await robot.motion.emergency_stop(confirm_timeout=0.3)
+        result = await robot.motion.emergency_stop(confirm_timeout=0.5)
         assert result["is_paused"] is None
         assert "may still move" in result["hint"]
-    assert sim.paused and robot.motion.stop_unconfirmed
+    assert sim.paused and robot.motion.stop_unconfirmed and not robot.motion.stop_waits
 
     result = await robot.motion.resume(confirm_timeout=0.3)
     assert result["is_paused"] is None and "does not report" in result["hint"]
@@ -128,8 +135,7 @@ async def test_a_dropped_and_restored_link_leaves_the_robot_paused(sim, robot) -
     await robot.motion.emergency_stop()
     was_paused = [sim.paused]
     watch_joystick(sim, lambda _state: was_paused.append(sim.paused))
-    sim.simulate_link_drop(duration_sec=1.05)  # longer than the heartbeat timeout: the client reconnects
-    await wait_until(lambda: not robot.connected and robot.telemetry.is_paused is None)
+    await drop_link(sim, robot)
     assert robot.motion.stop_unconfirmed, "nobody can see the robot now: what shows the pause has to go on showing it"
     await wait_until(lambda: robot.connected and robot.telemetry.is_paused is not None, timeout=15.0)
     await asyncio.sleep(0.5)
@@ -141,18 +147,221 @@ async def test_a_dropped_and_restored_link_leaves_the_robot_paused(sim, robot) -
 
 
 @pytest.mark.asyncio
-async def test_a_robot_that_comes_back_without_the_pause_can_be_stopped_again(sim, robot, monkeypatch) -> None:
-    with monkeypatch.context() as deaf:
-        deaf.setattr(sim, "apply_joystick_state", lambda state, **kwargs: None)
-        await robot.motion.emergency_stop(confirm_timeout=0.2)
-        sim.simulate_link_drop(duration_sec=1.05)
-        await wait_until(lambda: not robot.connected)
-    sim._joy_edge_initialized = False  # it has restarted: the first frame that it receives is only a starting point
-    await wait_until(lambda: robot.connected and robot.telemetry.is_paused is False, timeout=15.0)
-    await wait_until(lambda: not robot.motion.may_be_paused)
+async def test_a_robot_that_comes_back_without_the_pause_is_stopped_again(sim, robot) -> None:
+    await robot.motion.emergency_stop()
+    await drop_link(sim, robot)
+    sim.simulate_restart()
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+    assert sim.paused and not robot.motion.stop_unconfirmed
 
-    assert (await robot.motion.emergency_stop())["is_paused"] is True
+
+@pytest.mark.asyncio
+async def test_a_stop_asked_while_the_robot_is_out_of_reach_goes_out_when_its_link_is_back(sim, robot) -> None:
+    await drop_link(sim, robot)
+    asked = time.monotonic()
+    result = await robot.motion.emergency_stop()
+    assert time.monotonic() - asked < 0.5, "there is nothing to wait for"
+    assert result["is_paused"] is None and "as soon as it is connected again" in result["hint"]
+    assert robot.motion.may_be_paused and robot.motion.stop_unconfirmed and not sim.paused
+
+    sim.simulate_restart()
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+    assert sim.paused and not robot.motion.stop_unconfirmed
+    assert (await robot.motion.resume())["is_paused"] is False
+
+
+@pytest.fixture()
+def quick_attempts(monkeypatch) -> None:
+    monkeypatch.setattr("nebi.client.RECONNECT_DELAYS_S", (0.05,))
+    monkeypatch.setattr("nebi.client.RECONNECT_TIMEOUT_S", 0.5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pressed", ["during the attempts to reconnect", "after them"])
+async def test_a_client_goes_on_trying_to_reconnect_while_a_stop_waits(sim, quick_attempts, pressed) -> None:
+    """However long the outage lasts: nobody may be there to connect again."""
+    async with AsyncNebiClient(**sim.client_kwargs(), heartbeat_timeout=0.8, max_reconnect_attempts=1) as robot:
+        sim.simulate_link_drop(duration_sec=60.0)
+        await wait_until(lambda: not robot.connected)
+        if pressed == "after them":
+            await wait_until(lambda: robot.stage == ConnectionStage.ERROR)
+        await robot.motion.emergency_stop()
+        await wait_until(lambda: robot.telemetry.link.reconnect_attempt == 3, timeout=15.0)
+
+        sim.simulate_restart()
+        sim.simulate_link_drop(duration_sec=0.0)
+        await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+        assert sim.paused
+
+
+@pytest.mark.asyncio
+async def test_a_client_gives_up_as_usual_once_the_stop_is_taken_back(sim, quick_attempts) -> None:
+    async with AsyncNebiClient(**sim.client_kwargs(), heartbeat_timeout=0.8, max_reconnect_attempts=1) as robot:
+        sim.simulate_link_drop(duration_sec=60.0)
+        await wait_until(lambda: not robot.connected)
+        await robot.motion.emergency_stop()
+        await wait_until(lambda: robot.telemetry.link.reconnect_attempt == 2, timeout=15.0)
+        await robot.motion.resume()
+        await wait_until(lambda: robot.stage == ConnectionStage.ERROR)
+        assert robot.last_error.code == "RECONNECT_EXHAUSTED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pressed", ["meanwhile", "afterwards"])
+async def test_a_stop_finds_a_robot_that_was_lost_on_its_way_to_another_network(sim, robot, monkeypatch, pressed) -> None:
+    async def lose_the_robot(**kwargs: object) -> dict[str, object]:
+        await drop_link(sim, robot)
+        if pressed == "meanwhile":
+            await robot.motion.emergency_stop()
+        await asyncio.sleep(0.1)
+        assert robot.stage == ConnectionStage.ERROR, "only the change of network may connect now"
+        raise NebiWifiProvisionError("WIFI_JOIN_FAILED", "The robot has joined no network.")
+
+    monkeypatch.setattr(robot.system, "provision_home_wifi", lose_the_robot)
+    with pytest.raises(NebiWifiProvisionError):
+        await robot.provision_home_wifi_and_handoff("home")
+    if pressed == "afterwards":
+        await robot.motion.emergency_stop()
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
     assert sim.paused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pressed", ["meanwhile", "afterwards"])
+async def test_a_stop_goes_out_although_a_change_of_network_was_cancelled_half_way(sim, robot, monkeypatch, pressed) -> None:
+    """The robot is connected on its new network then, but no joystick stream has begun."""
+    view_asked_for = asyncio.Event()
+
+    async def join(**kwargs: object) -> dict[str, object]:
+        return {"ipv4": robot.host, "status": "succeeded"}
+
+    async def wait_for_the_view(timeout: float = 1.5) -> None:
+        view_asked_for.set()
+        await asyncio.sleep(60.0)
+
+    robot.bind_interface = "lo0"  # as through a second Wi-Fi adapter: the robot is then found anew on its own address too
+    monkeypatch.setattr(robot.system, "provision_home_wifi", join)
+    monkeypatch.setattr(robot.camera, "start_live_stream", wait_for_the_view)
+    moving = asyncio.create_task(robot.provision_home_wifi_and_handoff("home"))
+    await asyncio.wait_for(view_asked_for.wait(), timeout=10.0)
+    if pressed == "meanwhile":
+        await robot.motion.emergency_stop()
+    moving.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await moving
+    monkeypatch.undo()
+    if pressed == "afterwards":
+        await robot.motion.emergency_stop()
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+    assert sim.paused
+
+
+@pytest.mark.asyncio
+async def test_a_stop_asked_after_the_link_was_lost_as_the_session_began_waits_for_the_next_one(sim, monkeypatch) -> None:
+    robot = AsyncNebiClient(**sim.client_kwargs(), heartbeat_timeout=0.8)
+
+    async def lose_the_link(timeout: float = 1.5) -> None:
+        monkeypatch.undo()  # only once
+        await drop_link(sim, robot)
+
+    monkeypatch.setattr(robot.camera, "start_live_stream", lose_the_link)
+    try:
+        await robot.connect()
+        assert "as soon as it is connected again" in (await robot.motion.emergency_stop())["hint"]
+        await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+        assert sim.paused
+    finally:
+        await robot.close()
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_was_lost_with_the_link_goes_out_again(sim, robot) -> None:
+    """The link is dead, and nebi has not noticed yet: that is when somebody who sees the robot go on presses the button."""
+    sim.simulate_link_drop(duration_sec=1.05)
+    result = await robot.motion.emergency_stop()
+    assert not robot.connected and result["is_paused"] is None
+    assert "as soon as it is connected again" in result["hint"]
+
+    sim.simulate_restart()
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=15.0)
+    assert sim.paused
+
+
+@pytest.mark.asyncio
+async def test_resume_takes_back_a_stop_that_waits_for_the_link(sim, robot) -> None:
+    await drop_link(sim, robot)
+    await robot.motion.emergency_stop()
+    result = await robot.motion.resume()
+    assert result["is_paused"] is None and "out of reach" in result["hint"]
+    assert not robot.motion.may_be_paused and not robot.motion.stop_unconfirmed
+
+    seen = []
+    watch_joystick(sim, lambda _state: seen.append(sim.paused))
+    await wait_until(lambda: robot.connected and robot.telemetry.is_paused is not None, timeout=15.0)
+    await asyncio.sleep(1.5)
+    assert seen and not any(seen)
+
+
+@pytest.mark.asyncio
+async def test_resume_does_not_release_later_a_robot_that_is_out_of_reach(sim, robot) -> None:
+    """It would set off when the link is back, and nobody expects it then."""
+    await robot.motion.emergency_stop()
+    await drop_link(sim, robot)
+    await robot.motion.resume()
+    assert not robot.motion.may_be_paused
+
+    seen = []
+    watch_joystick(sim, lambda _state: seen.append(sim.paused))
+    await wait_until(lambda: robot.connected and robot.motion.may_be_paused, timeout=15.0)  # what shows the pause shows it again
+    assert all(seen) and robot.telemetry.is_paused
+    assert (await robot.motion.resume())["is_paused"] is False
+    assert not sim.paused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pressed", ["before connect()", "during connect()"])
+async def test_a_stop_asked_before_the_first_session_goes_out_with_it(sim, pressed) -> None:
+    robot = AsyncNebiClient(**sim.client_kwargs())
+    stages: list[ConnectionStage] = []
+    robot.add_stage_listener(lambda stage, _msg, _err: stages.append(stage))
+    connecting = None
+    if pressed == "during connect()":
+        connecting = asyncio.create_task(robot.connect())
+        await wait_until(lambda: stages)
+    try:
+        assert "as soon as it is connected again" in (await robot.motion.emergency_stop())["hint"]
+        await asyncio.sleep(0.05)
+        await (connecting or robot.connect())
+        await wait_until(lambda: robot.telemetry.is_paused)
+    finally:
+        await robot.close()
+    assert sim.paused and ConnectionStage.RECONNECTING not in stages, "the stop leaves the first connection to connect()"
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_waits_goes_out_although_the_client_was_asked_for_no_joystick_stream(sim) -> None:
+    robot = AsyncNebiClient(**sim.client_kwargs(), heartbeat_timeout=0.8)
+    await robot.connect(start_joystick_stream=False)
+    try:
+        await drop_link(sim, robot)
+        await robot.motion.emergency_stop()
+        await wait_until(lambda: robot.connected and robot.telemetry.is_paused, timeout=8.0)
+        assert sim.paused
+    finally:
+        await robot.close()
+
+
+@pytest.mark.asyncio
+async def test_a_stop_is_kept_before_anything_can_interrupt_it(sim) -> None:
+    robot = AsyncNebiClient(**sim.client_kwargs())
+    await robot.connect(start_joystick_stream=False)  # no frame has left yet: the stop has to send one before its own
+    try:
+        asked = asyncio.create_task(robot.motion.emergency_stop())
+        await asyncio.sleep(0)
+        asked.cancel()
+        assert robot.motion.stop_asked
+    finally:
+        await robot.close()
 
 
 @pytest.mark.asyncio

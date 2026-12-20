@@ -162,7 +162,10 @@ Bit 58 is the emergency stop, which pauses the robot: an LZ100 reported the paus
 balancing ([what was checked](https://github.com/mmaudet/nebi/issues/10)). `emergency_stop()` changes the bit once and never
 releases the pause, however often it is called: only `resume()` does. Both say in `is_paused` what the robot reports, and so
 does `telemetry.is_paused` (`None`: nothing yet). A client keeps the bit across its reconnections, so that the first frames of
-a session do not release a pause. A new client starts with the bit at 0.
+a session do not release a pause. A stop outlives the link: asked while the robot is out of reach, it goes out in the next
+session of the same client, and a robot that comes back without the pause is stopped again. As long as a stop waits, the client
+goes on trying to reconnect after its `max_reconnect_attempts`, unless `auto_reconnect` is off. A release never goes out later
+by itself. A new client starts with the bit at 0, and knows nothing of an earlier stop.
 
 ## Development
 

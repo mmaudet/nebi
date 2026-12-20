@@ -106,6 +106,9 @@ release.
   answer ok while the process went on. One that still runs after 8 s is an error, `DAEMON_STILL_RUNNING` (#65).
 - nebi-cockpit: `nebi-cockpit serve` ends about 2 s after Ctrl+C while somebody watches its MJPEG video, then releases
   the target and closes the link to the robot. It used to wait until they left (#81).
+- nebi-cockpit: `nebi-cockpit serve` says where to open its page, and with `--sim` its log keeps its lines. The
+  simulator's own server set uvicorn's loggers to WARNING for the whole process, which hid the address. The simulator
+  still hides its own lines below WARNING (#86).
 - nebi-cockpit: a number that nebi cannot send, an address or a fault code that is not one get a 422 that names the
   field, and no longer a 500. The page says which field is wrong and why, where it said `[object Object]` (#68).
 - nebi-cli: `nebi follow` right after a release no longer takes the released target for a current one, and keeps the

@@ -52,6 +52,7 @@ from nebi.network import discover_robots, resolve_interface_ip
 from nebi.onboarding import pair_ble_and_provision_home_wifi as _run_onboarding
 from nebi.telemetry import apply_topic_message
 from nebi.transport.ucp import BytesCallback, UcpClient, UcpEndpointSession, VideoFrameCallback
+from nebi.transport.zenoh_bus import PublishCallback
 from nebi.transport.zenoh_ucp import ZenohTopicBus, ZenohUcpClientTunnel
 from nebi.types import SOFTAP_HOST, ConnectionFlow, ConnectionStage, RobotTelemetrySnapshot
 
@@ -140,6 +141,7 @@ class AsyncNebiClient:
         self._audio_listeners: ListenerSet[BytesCallback] = ListenerSet(self._bg_tasks)
         self._telemetry_listeners: ListenerSet[TelemetryCallback] = ListenerSet(self._bg_tasks)
         self._stage_listeners: ListenerSet[StageCallback] = ListenerSet(self._bg_tasks)
+        self._publish_listeners: ListenerSet[PublishCallback] = ListenerSet(self._bg_tasks)
 
         self._connected = False
         self._closing = False
@@ -192,7 +194,7 @@ class AsyncNebiClient:
             on_degraded_change=self._on_ucp_degraded_change,
         )
         self.zenoh_tunnel = ZenohUcpClientTunnel(self._get_ucp_session)
-        self.bus = ZenohTopicBus(role="app")
+        self.bus = ZenohTopicBus(role="app", on_publish=self._publish_listeners.emit)
         self.bus.subscribe_all(self._handle_topic_message)
 
         self.config_http = ConfigHttpClient(host=self.host, port=self.config_port, local_address=local_addr)
@@ -274,6 +276,14 @@ class AsyncNebiClient:
 
     def add_stage_listener(self, callback: StageCallback) -> Callable[[], None]:
         return self._stage_listeners.add(callback)
+
+    def add_publish_listener(self, callback: PublishCallback) -> Callable[[], None]:
+        """`callback(topic, message)` for every message this client publishes on the Zenoh bus, right after it is sent.
+
+        Every way of sending a command ends here: the domain controllers, `bus.request()` and a raw `bus.publish()`.
+        The listener survives reconnects (which rebuild the bus) and runs inline: keep it short, and never block.
+        """
+        return self._publish_listeners.add(callback)
 
     def _set_stage(
         self,

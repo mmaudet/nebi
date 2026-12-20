@@ -64,6 +64,11 @@ supply it via one of (highest priority first):
 3. `$PYNEBI_MEDIA_TOKEN`
 4. `~/.config/pynebi/media_token`
 
+A token goes out inside TLS. `--scheme auto`, the default, tries HTTPS first; when the server only answers in plain HTTP, a
+command that has a token to send (this one, or the `Upload-Token` of a V2 upload) stops before it sends it. `--scheme http`
+sends it anyway, and anyone who listens on the network can then read it. The server's certificate is not verified, so TLS
+does not protect the token from a machine that poses as the robot.
+
 ## Patch Directory Layout
 
 ```text

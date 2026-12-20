@@ -24,6 +24,7 @@ from nebi_patch.uploader import (
 from nebi_patch.validator import SafetyValidationError, verify_package
 
 _BASE_FIRMWARE_ENV = "NEBI_BASE_FIRMWARE"
+_SCHEME_HELP = "auto (default): HTTPS first, plain HTTP only when there is no token to send; http: plain HTTP, tokens included"
 
 
 def _resolve_base_zip(arg_val: str | None) -> Path:
@@ -285,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
             default=DEFAULT_UCP_PORT,
             help=f"Robot UCP/Zenoh port for V2 token & pre-flight checks (default: {DEFAULT_UCP_PORT})",
         )
-        p.add_argument("--scheme", choices=["auto", "http", "https"], default="auto", help="Transport scheme")
+        p.add_argument("--scheme", choices=["auto", "http", "https"], default="auto", help=_SCHEME_HELP)
         p.add_argument(
             "--mode",
             choices=["auto", "v2", "v1"],
@@ -329,7 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_status = sub.add_parser("status", help="Check robot md_upgrade /health and /list endpoints")
     p_status.add_argument("--host", default="192.168.7.1", help="Robot IP")
     p_status.add_argument("--port", type=int, default=DEFAULT_OTA_PORT, help=f"md_upgrade port (default: {DEFAULT_OTA_PORT})")
-    p_status.add_argument("--scheme", choices=["auto", "http", "https"], default="auto")
+    p_status.add_argument("--scheme", choices=["auto", "http", "https"], default="auto", help=_SCHEME_HELP)
     p_status.add_argument("--bearer-token", default=None, help="HTTP Bearer token for :8085")
     p_status.set_defaults(func=_cmd_status)
 

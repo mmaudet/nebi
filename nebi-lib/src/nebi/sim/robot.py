@@ -279,11 +279,20 @@ class MockNebiRobot:
     async def start(self) -> None:
         if self._running:
             return
-        if self.http_port == 0:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.bind((self.host, 0))
-                self.http_port = int(s.getsockname()[1])
+        # Bound here and handed to uvicorn: a port that is picked, released and bound again later can be taken in between,
+        # and uvicorn then exits the whole process.
+        http_socket = socket.create_server((self.host, self.http_port))
+        self.http_port = int(http_socket.getsockname()[1])
+        try:
+            await self._start_services(http_socket)
+        except BaseException:
+            http_socket.close()
+            await self.stop()  # an open zenoh session keeps Python from exiting
+            raise
+        self._running = True
+        self._sim_task = asyncio.create_task(self._simulation_loop(), name="sim-loop")
 
+    async def _start_services(self, http_socket: socket.socket) -> None:
         self._init_encoder()
         self._seed_demo_media()
 
@@ -299,16 +308,13 @@ class MockNebiRobot:
         app = build_http_app(self)
         cfg = uvicorn.Config(app, host=self.host, port=self.http_port, log_level="warning", lifespan="off")
         self._http_server = uvicorn.Server(cfg)
-        self._http_task = asyncio.create_task(self._http_server.serve(), name="sim-http")
+        self._http_task = asyncio.create_task(self._http_server.serve(sockets=[http_socket]), name="sim-http")
 
         # Wait briefly for HTTP socket readiness
         for _ in range(40):
             if self._http_server.started:
                 break
             await asyncio.sleep(0.025)
-
-        self._running = True
-        self._sim_task = asyncio.create_task(self._simulation_loop(), name="sim-loop")
 
     async def stop(self) -> None:
         self._running = False

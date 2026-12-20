@@ -62,7 +62,8 @@ async def api_status(manager: ManagerDep) -> dict[str, Any]:
     - `video`: the frames decoded so far, and their size.
     - `control`: what keeps a lock or Spotlight alive, see `POST /api/control/heartbeat`.
     - `maintenance`: whether the server was started with `--allow-maintenance`.
-    - `estop_unconfirmed`: an emergency stop was sent, and the robot does not report the pause."""
+    - `estop_unconfirmed`: an emergency stop was asked for, and the robot does not report the pause.
+    - `estop_waiting`: an emergency stop waits for a robot that is out of reach, also when another one is connected."""
     return manager.status_dict()
 
 

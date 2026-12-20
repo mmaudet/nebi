@@ -208,6 +208,9 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "cockpit. Use it only if `stop` is not enough.",
         (),
         ("nebi estop",),
+        notes="While the robot is out of reach the stop waits, with a warning: it goes out as soon as the robot is connected "
+        "again, unless somebody clicks Resume first. It would end with the daemon of `nebi up`, so `nebi down` is refused until "
+        "that click.",
     ),
     Cmd(
         "drive",

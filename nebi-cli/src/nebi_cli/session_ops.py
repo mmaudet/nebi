@@ -40,7 +40,7 @@ class SessionCommands(CommandGroup):
 
     def _refuse_while_paused(self) -> None:
         """A new session starts with the stop's bit at 0, so ending this one may release the pause. A robot out of reach has
-        lost its session already."""
+        lost its session already, and the server sends the stop again in the next one."""
         c = self.manager.client
         if c is not None and c.connected and c.motion.may_be_paused:
             raise robot_paused("end the link")
@@ -91,6 +91,8 @@ class SessionCommands(CommandGroup):
                 neutral(self.manager.client)
             return {"shutting_down": False, "embedded": True,
                     "note": "The agent runs inside the `nebi-cockpit serve` cockpit; motion stopped, robot stays connected."}
+        if self.manager.stop_asked:  # also for a robot out of reach: the stop that waits for it would end with this process
+            raise robot_paused("end the daemon")
         await self.disconnect(a)
         self.rt.request_shutdown()
         return {"shutting_down": True}

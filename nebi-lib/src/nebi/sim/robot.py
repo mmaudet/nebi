@@ -494,6 +494,10 @@ class MockNebiRobot:
         """Drop UDP datagrams for `duration_sec` to exercise UCP heartbeat watchdog & auto-reconnect."""
         self.ucp_server.simulate_blackout(duration_sec)
 
+    def simulate_restart(self) -> None:
+        """What a restart changes for the joystick: no pause, and the next frame is the first one, which is never acted on."""
+        self.paused = self._joy_edge_initialized = False
+
     # --- Zenoh Command Handlers (`app/**` -> `device/**`, see `sim.topics`) ---
 
     def _on_app_topic(self, topic: str, msg: Message, seq: int) -> None:

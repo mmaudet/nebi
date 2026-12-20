@@ -232,16 +232,35 @@ def test_an_estop_that_the_robot_does_not_confirm_warns(env, monkeypatch) -> Non
     assert call("drive", direction="forward", distance=0.1)["error"]["code"] == "ROBOT_PAUSED"
 
 
-def test_a_paused_robot_out_of_reach_can_be_left(env) -> None:
-    """Its session is over already: refusing would only keep the daemon from stopping."""
-    call, runtime, _fake, http = env
-    assert call("estop")["result"]["is_paused"] is True
+def _cut_the_link(runtime, http) -> None:
     assert http.post("/api/sim/link_drop", json={"duration_sec": 20}).status_code == 200
     deadline = time.monotonic() + 10.0
     while runtime.manager.client.connected:
         assert time.monotonic() < deadline, "the link did not drop"
         time.sleep(0.05)
+
+
+def test_an_estop_out_of_reach_waits_for_the_robot(env) -> None:
+    call, runtime, _fake, http = env
+    _cut_the_link(runtime, http)
+    r = call("estop")
+    assert r["ok"] and r["result"]["is_paused"] is None, r
+    assert "goes out as soon as it is connected again" in r["result"]["summary"], r
+    assert any("out of reach" in w for w in r["warnings"]), r
+    assert runtime.manager.stop_asked
+
+
+def test_a_paused_robot_out_of_reach_can_be_left_but_not_by_the_process_that_keeps_its_stop(env) -> None:
+    """Its session is over already, and the stop waits in the daemon, which a new connection finds again."""
+    call, runtime, _fake, http = env
+    assert call("estop")["result"]["is_paused"] is True
+    _cut_the_link(runtime, http)
+    r = call("shutdown")
+    assert r["error"]["code"] == "ROBOT_PAUSED" and r["exit_code"] == S.EXIT_SAFETY, r
     assert call("disconnect")["ok"]
+    assert call("shutdown")["error"]["code"] == "ROBOT_PAUSED"
+    assert http.post("/api/motion/resume").status_code == 200  # somebody takes the stop back
+    assert call("shutdown")["ok"]
 
 
 def test_nebi_down_passes_on_a_refusal_and_does_not_wait_for_the_daemon_to_stop(monkeypatch) -> None:

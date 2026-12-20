@@ -21,3 +21,6 @@ No answer yet: none of the three issues has a comment.
 
 - 2027-01-09: a follow-up on lukaville/nebi#4.
 - 2027-01-30: if it is still unanswered, a follow-up by email to lukaville.
+- Planned on 2026-12-20, for the day when [lukaville/nebi#2](https://github.com/lukaville/nebi/issues/2) gets an answer:
+  offer as a pull request the fix that this fork has
+  ([mmaudet/nebi#65](https://github.com/mmaudet/nebi/issues/65)).

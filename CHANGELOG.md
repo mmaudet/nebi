@@ -31,6 +31,10 @@ release.
 - nebi-lib: `AsyncNebiClient.add_publish_listener()` calls a function for every message that the client publishes (#20).
 - nebi-cockpit: a red banner with a Resume button while the robot is paused by an emergency stop, `POST
   /api/motion/resume`, and `telemetry.is_paused` and `estop_unconfirmed` in `/api/status` (#19).
+- nebi-lib: `motion.stop_asked` and `motion.stop_waits` say whether an emergency stop has not ended, and whether it has
+  not been sent yet (#66).
+- nebi-lib: `tracking.is_tracking` says whether the robot tracks a target, and `tracking.has_target` whether it does or
+  may be about to (#73).
 - nebi-lib: `MotionController.turn()`, the timed turn that the cockpit and `nebi turn` share (#34).
 - nebi-lib and nebi-cockpit: `refresh_hz`, from 5 to 50, in `set_color()` and `POST /api/eyes/color`: how often a held
   eye colour is sent (#50).
@@ -61,6 +65,18 @@ release.
   does. No command of `nebi` releases it, and those that move the robot answer `ROBOT_PAUSED` meanwhile. A client that
   reconnects by itself keeps the pause bit, which nobody tried on a robot. A new client starts with the bit at 0, and an
   LZ100 was no longer paused then, in one try (#10, #19).
+- An emergency stop asked while the robot is out of reach waits for it, and goes out when the same robot is connected
+  again, unless Resume takes it back first. It used to be refused and forgotten. The page shows it, and `/api/status`
+  says it in `estop_waiting`. As long as it waits, the client goes on trying to reconnect, unless somebody has
+  disconnected or turned the automatic reconnection off. A robot that comes back without its pause is stopped again.
+  `nebi estop` does the same while a cockpit or a `nebi up` runs; otherwise it has to connect first, and fails if it
+  cannot. `nebi down` is refused as long as a stop waits, since it would end with the process. Tried on the simulator
+  only (#66).
+- nebi-cli: `nebi stop` also releases the target, and ends Spotlight and a `nebi follow`, whoever started them. Its
+  answer says so in `releasing_target`. A robot that docks, or that is in companion or ego mode, goes on, and only loses
+  a target that nebi selected (#73).
+- nebi-lib: the warning that the robot moves, before pet mode, looks at its mean speed over the last second, and comes
+  above 0.10 m/s. The balancing of a standing LZ100 was enough for a warning (observed, #10, #69).
 - nebi-lib: `emergency_stop()` and `turn_around()` return a dict that says what happened, where they returned a sequence
   number. `POST /api/motion/estop` answers `"ok": false` when the robot does not report the pause (#19, #34).
 - The 180° button and `nebi turn around` hold the yaw stick for as long as a half-turn should take, and the page has to
@@ -77,6 +93,7 @@ release.
 ### Removed
 
 - nebi-cockpit: `POST /api/motion/turn_around`. The page asks for its half-turn on `/ws/control` (#34).
+- nebi-cockpit: the heading and the position in the System tab. Nothing in nebi sets them, so they always read 0 (#69).
 
 ### Fixed
 
@@ -85,9 +102,22 @@ release.
   (#12).
 - The robot reports the id 255 when it has no target. The cockpit showed it as `Tracking #255`, and it kept the gestures
   of `nebi idle` off. `locked_target_id` starts at 255 too, and no longer at 0, which is a target (#12, #20).
+- nebi-cli: `nebi down` ends the process that `nebi up` started, also while a page of the cockpit is open. It used to
+  answer ok while the process went on. One that still runs after 8 s is an error, `DAEMON_STILL_RUNNING` (#65).
+- nebi-cockpit: a number that nebi cannot send, an address or a fault code that is not one get a 422 that names the
+  field, and no longer a 500. The page says which field is wrong and why, where it said `[object Object]` (#68).
+- nebi-cli: `nebi follow` right after a release no longer takes the released target for a current one, and keeps the
+  target that `nebi track` has just selected (#73).
+- nebi-cockpit: the follow watchdog asks again when the robot did not get a release that somebody asked for (#73).
+- nebi-lib and nebi-cockpit: several texts said something wrong. Refresh counted "undefined" faults when the robot did
+  not answer, the hint of a fault named a button that does not exist, and the hint after a power-on left out the
+  robot's own hotspot. The README said that `nebi setup-wifi` remembers the network, and it does not (#69).
+- nebi-lib: a client whose link was lost again in the last steps of a reconnection goes on trying. It used to stay
+  disconnected for good, while its stage said "connected" (#66).
 - nebi-lib: a program that ends without closing its client exits at once, instead of never (#43).
 - nebi-lib: the simulator keeps its HTTP port from the moment it picks it, so that no other program can take it while
   the simulator starts (#41).
+- nebi-lib: a simulator that is stopped frees its video encoder, whose threads stayed (#70).
 - nebi-lib: the simulator reads every position of the sticks as a joystick word. At 70 % and at a few others, it took
   the word for a message of the Zenoh tunnel and stopped sending its statuses (#60).
 - nebi-lib: `speech_beats` in `tts_system.py` calls `np.max()`, so that mypy passes with numpy 2.5 (#2).

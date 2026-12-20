@@ -95,8 +95,11 @@ called STANDING_UP), 2 JOINT_POS_CTRL and 3 BALANCING (standing). Other values o
 What the emergency stop does: the sticks are centred, and the robot stays paused until somebody resumes it. Bit 58 of
 the joystick word asks for it, and `is_paused` in `/status/scheduler/status` reports it. `resume()`, which is the
 cockpit's Resume button, releases it, and a second press does not. Meanwhile, the commands of `nebi` that move the robot
-are refused with `ROBOT_PAUSED`. A new client starts with the bit at 0, which may release the pause too
-(`domains/_pause.py`, `domains/motion.py`, `nebi-cli/src/nebi_cli/safety_ops.py`, `docs/protocol/joystick-word.md`).
+are refused with `ROBOT_PAUSED`. A new client starts with the bit at 0, which may release the pause too. So a stop
+outlives the link: asked while the robot is out of reach, or gone when the robot is back, it goes out in the next
+session. The client keeps it, and `NebiServerManager` does between two clients (`domains/_pause.py`,
+`domains/motion.py`, `nebi-cockpit/src/nebi_cockpit/connection_manager.py`, `nebi-cli/src/nebi_cli/safety_ops.py`,
+`docs/protocol/joystick-word.md`).
 
 **Target**:
 A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id and a box in image
@@ -123,8 +126,8 @@ it to hand the robot the home Wi-Fi credentials (`types.py` `SOFTAP_HOST`, `ble.
 **Provisioning**:
 Giving the robot the credentials of the home Wi-Fi so that it joins the local network: nebi pairs over BLE, joins the
 SoftAP, commits the home Wi-Fi over an encrypted Zenoh session, rejoins the host's own Wi-Fi and connects on the LAN
-(`onboarding.py`, `domains/wifi.py`). nebi's own hint says to repeat it after every power-on, because the robot does not
-rejoin the Wi-Fi by itself and only listens on Bluetooth (`flows.py` `AFTER_BOOT_HINT`).
+(`onboarding.py`, `domains/wifi.py`). It has to be repeated after every power-on: the robot does not rejoin the Wi-Fi by
+itself, it is back on its SoftAP (observed after a restart, #10; `flows.py` `AFTER_BOOT_HINT`).
 
 ### Voice and eyes
 
@@ -167,8 +170,9 @@ that runs, or a script that calls `POST /api/control/heartbeat`, each of them wi
 
 **Follow watchdog**:
 What releases a target and Spotlight 2 s after the last control client is gone, if they were asked for through this
-cockpit: it centres the sticks, asks for Manual and cancels the selection until the robot reports both. A robot that was
-put in another mode in the meantime, such as companion or ego, stays in it and only loses the target
+cockpit: it centres the sticks, asks for Manual and cancels the selection until the robot reports both. It also asks
+again when the robot did not get a release that somebody asked for. A robot that was put in another mode in the
+meantime, such as companion or ego, stays in it and only loses the target
 (`nebi-cockpit/src/nebi_cockpit/follow_watchdog.py`).
 
 **Maintenance**:

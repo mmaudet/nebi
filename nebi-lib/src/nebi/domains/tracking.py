@@ -3,18 +3,32 @@
 from __future__ import annotations
 
 import struct
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
-from nebi.types import CameraSubMode, MissionId, RetiredCameraSubMode
+from nebi.exceptions import NebiError
+from nebi.types import CameraSubMode, MissionId, RetiredCameraSubMode, RobotTelemetrySnapshot
+
+if TYPE_CHECKING:
+    from nebi.transport.zenoh_ucp import ZenohTopicBus
 
 _CTRL_CMD = ("/cmd/tracking/ctrl_cmd", "/cmd/tracking/ctrl_cmd_ack")
 _CTRL_ACK_FIELDS = ("result", "selected_id", "start_tracking")
 
+# `request_mode` of `/cmd/tracking/ctrl_cmd`: the reference documents 0 (by position) and 1 (assisted Spotlight, by tracking id).
+_SELECT_BY_POSITION = 0
+# A real LZ100 also starts tracking on 2, which the reference does not define.
+_SELECT_POINT = 2
+
 
 class TrackingController(DomainController):
     """High-level async controller for Nebi's AI target tracking & follow autonomy."""
+
+    def __init__(self, bus: ZenohTopicBus, get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None) -> None:
+        super().__init__(bus)
+        self._get_telemetry = get_telemetry
 
     async def _ctrl_cmd(
         self, *, selected_id: int, start_tracking: int, x: float, y: float, request_mode: int, timeout: float
@@ -31,20 +45,45 @@ class TrackingController(DomainController):
         )
 
     async def lock_target(self, target_id: int, timeout: float = 2.0) -> dict[str, Any]:
-        """Lock onto a detected `DetectedTarget.target_id` from `/data/tracking/target_data`."""
+        """Select a target of `telemetry.targets` (`DetectedTarget.target_id`) by the position of its box.
+
+        Sends the id and the centre of the box with `request_mode` 0, as the reference documents it for a reported box.
+        Selecting by id alone (`request_mode` 1) is acknowledged by a real LZ100 without tracking anything, target 0
+        included. A target that the telemetry does not hold raises `TARGET_NOT_IN_VIEW`: nothing is sent.
+        """
+        tid = int(target_id)
+        in_view = self._get_telemetry().targets if self._get_telemetry is not None else []
+        target = next((t for t in in_view if t.target_id == tid), None)
+        if target is None:
+            ids = [t.target_id for t in in_view]
+            raise NebiError(
+                "TARGET_NOT_IN_VIEW",
+                f"Target {tid} is not in view ({'in view: ' + str(ids) if ids else 'no target in view'}).",
+                stage="connected",
+                recoverable=True,
+                hint="Select one of the targets in view, or a point of the image.",
+                details={"target_id": tid, "in_view": ids},
+            )
+        x = float(max(0.0, min(1.0, target.cx)))
+        y = float(max(0.0, min(1.0, target.cy)))
         return await self._ctrl_cmd(
-            selected_id=int(target_id), start_tracking=1, x=0.0, y=0.0, request_mode=1, timeout=timeout
+            selected_id=tid, start_tracking=1, x=x, y=y, request_mode=_SELECT_BY_POSITION, timeout=timeout
         )
 
     async def lock_point(self, norm_x: float, norm_y: float, timeout: float = 2.0) -> dict[str, Any]:
         """Click-to-track normalized `[0.0 .. 1.0]` point in FPV video viewport."""
         x = float(max(0.0, min(1.0, norm_x)))
         y = float(max(0.0, min(1.0, norm_y)))
-        return await self._ctrl_cmd(selected_id=0, start_tracking=1, x=x, y=y, request_mode=2, timeout=timeout)
+        return await self._ctrl_cmd(selected_id=0, start_tracking=1, x=x, y=y, request_mode=_SELECT_POINT, timeout=timeout)
 
     async def unlock_target(self, timeout: float = 2.0) -> dict[str, Any]:
-        """Stop active target tracking."""
-        return await self._ctrl_cmd(selected_id=0, start_tracking=0, x=0.0, y=0.0, request_mode=0, timeout=timeout)
+        """Cancel the selection, as the reference documents it: `start_tracking` 0 with the id of the target being
+        tracked (0 when none is) and both coordinates 0."""
+        tel = self._get_telemetry() if self._get_telemetry is not None else None
+        tracked = tel.locked_target_id if tel is not None and tel.tracking_active else 0
+        return await self._ctrl_cmd(
+            selected_id=tracked, start_tracking=0, x=0.0, y=0.0, request_mode=_SELECT_BY_POSITION, timeout=timeout
+        )
 
     async def set_follow_mode(
         self,

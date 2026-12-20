@@ -313,7 +313,7 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "track",
         "follow",
-        "Lock AI tracking onto a target id (from `nebi targets`) or an image point (x,y in 0..1).",
+        "Lock AI tracking onto a target id in view (from `nebi targets`; selected by the position of its box) or an image point (x,y in 0..1).",
         (
             Arg("target", "str", "Target id, or `x,y` normalized image point (0,0 = top-left).", positional=True, required=True),
         ),

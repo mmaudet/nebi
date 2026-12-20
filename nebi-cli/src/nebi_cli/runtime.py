@@ -69,6 +69,8 @@ def agent_error_from_nebi(err: NebiError) -> AgentError:
     if err.code == "POSTURE_UNKNOWN" and not hint:
         hint = ("No fresh posture report from the robot yet. Wait a second and retry (`nebi state` shows posture); "
                 "if you can see it is folded and safe, `nebi stand --force`.")
+    if err.code == "TARGET_NOT_IN_VIEW":
+        hint = "`nebi targets` lists what is in view; `nebi track x,y` selects a point of the image."
     if isinstance(err, NebiRpcTimeoutError) and not hint:
         hint = "The robot did not answer in time. Check `nebi status`; retry once, then `nebi up --reconnect`."
     if isinstance(err, NebiNotConnectedError):

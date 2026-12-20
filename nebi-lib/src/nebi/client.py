@@ -167,7 +167,7 @@ class AsyncNebiClient:
             get_telemetry=lambda: self.telemetry,
         )
         self.camera = CameraController(self.bus)
-        self.tracking = TrackingController(self.bus)
+        self.tracking = TrackingController(self.bus, get_telemetry=lambda: self.telemetry)
         self.audio = AudioController(self.bus, self._get_ucp_session, intercom=self.intercom)
         self.games = GamesController(self.bus)
         self.media = MediaController(self.bus, self.media_http)

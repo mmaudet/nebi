@@ -435,6 +435,9 @@ JOYSTICK_NEUTRAL_WORD: int = JoystickState().pack()
 # Neutral word as sent on the wire (Standard wire gear, bit 63 clear) = 0x0102_0FBE_FA1F_43E8.
 JOYSTICK_WIRE_NEUTRAL_WORD: int = JoystickState().pack_wire()
 
+# `tracking_id` of `/status/tracking/status` while no target is selected (0 is a valid target id).
+NO_TARGET_ID = 255
+
 
 @dataclass
 class DetectedTarget:

@@ -407,10 +407,7 @@ class LocomotionCommands(CommandGroup):
             tid = int(raw)
         except ValueError:
             raise bad_arg(f"Target must be an id or x,y (got {raw!r}).", hint="`nebi targets` lists ids.") from None
-        ids = [tg.target_id for tg in c.telemetry.targets]
-        if ids and tid not in ids:
-            a["_warnings"].append(f"Target {tid} is not currently visible (visible: {ids}).")
-        r = await c.tracking.lock_target(tid)
+        r = await c.tracking.lock_target(tid)  # TARGET_NOT_IN_VIEW when the telemetry does not hold it
         return {"locked_target": tid, **r, "summary": f"tracking target #{tid}"}
 
     @command("follow")

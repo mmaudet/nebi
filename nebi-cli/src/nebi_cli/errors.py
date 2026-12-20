@@ -79,6 +79,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "NO_AUDIO": (EXIT_FAILED, "no microphone audio"),
     "NO_FACE": (EXIT_FAILED, "no face visible"),
     "TARGET_NOT_FOUND": (EXIT_FAILED, "look-at target not found"),
+    "TARGET_NOT_IN_VIEW": (EXIT_FAILED, "the target to select (`track`) is not in view; nothing was sent"),
     # CLI side (cli.py)
     "USAGE": (EXIT_USAGE, "argv could not be parsed"),
     "NOT_STARTED": (EXIT_UNAVAILABLE, "daemon not running and no saved target"),

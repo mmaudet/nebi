@@ -47,6 +47,7 @@ from nebi.transport.zenoh_bus import ZenohTopicBus
 from nebi.types import (
     JOY_GEAR_MASK,
     JOY_GEAR_SHIFT,
+    NO_TARGET_ID,
     SOFTAP_HOST,
     CameraSubMode,
     JoystickState,
@@ -142,7 +143,7 @@ class MockNebiRobot:
 
         # Tracking & world actors
         self.tracking_enabled: bool = False
-        self.locked_target_id: int = 0
+        self.locked_target_id: int = NO_TARGET_ID
         self.target_type_filter: int = 0  # 0=all, 1=person, 2=pet
         self.follow_distance_m: float = 2.2
         self.orbit_speed: float = 0.55

@@ -20,7 +20,15 @@ from nebi.exceptions import (
 )
 
 _CONFLICT_CODES = frozenset(
-    {"ROBOT_CHARGING_LOCKED", "LINK_OP_CANCELLED", "SPEAKER_BUSY", "EGO_MODE_NEEDS_STANDING", "HMS_NO_PENDING_ACTION", "CAMERA_NOT_RECORDING"}
+    {
+        "ROBOT_CHARGING_LOCKED",
+        "LINK_OP_CANCELLED",
+        "SPEAKER_BUSY",
+        "EGO_MODE_NEEDS_STANDING",
+        "HMS_NO_PENDING_ACTION",
+        "CAMERA_NOT_RECORDING",
+        "TARGET_NOT_IN_VIEW",
+    }
 )
 # The robot/firmware cannot do this at all (not a link problem): 501 Not Implemented.
 _UNSUPPORTED_CODES = frozenset(

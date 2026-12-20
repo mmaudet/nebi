@@ -19,6 +19,7 @@ from nebi.catalog.registry import CATALOG
 from nebi.intercom import AudioOperation
 from nebi.transport.zenoh_bus import HEADERLESS_TOPICS
 from nebi.types import (
+    NO_TARGET_ID,
     SOFTAP_HOST,
     CameraCmdType,
     CameraSubMode,
@@ -249,31 +250,35 @@ def _cmd_camera_relative_trajectory_replay_catalog_query_req(robot: MockNebiRobo
         robot.bus.publish_proto("/cmd/camera/relative_trajectory_replay_catalog_query_rsp", rsp, seq_num=seq)
 
 
+# `request_mode`s that select by position: 0 as the reference documents it, and 2, which it does not define but a real LZ100
+# (firmware V26.11.19.01) also starts tracking on. The robot starts tracking within 0.5 s, target 0 included.
+_SELECT_BY_POSITION_MODES = (0, 2)
+
+
 @_handler("/cmd/tracking/ctrl_cmd", needs_data=True)
 def _cmd_tracking_ctrl_cmd(robot: MockNebiRobot, d: Any, seq: int) -> None:
+    sel = int(d.selected_id)
     if int(d.start_tracking) == 0:
+        # The documented cancel (the target's id, both coordinates 0): no target is left, `tracking_id` reads 255.
         robot.tracking_enabled = False
-        robot.locked_target_id = 0
-    else:
-        sel = int(d.selected_id)
-        if sel == 0 and int(d.request_mode) == 2 and robot.latest_boxes:
-            # Pick closest projected target to (selected_pos_x, selected_pos_y)
-            px, py = float(d.selected_pos_x), float(d.selected_pos_y)
-            best = min(
-                robot.latest_boxes,
-                key=lambda b: (b["cx"] - px) ** 2 + (b["cy"] - py) ** 2,
-            )
-            sel = int(best["id"])
-        elif sel == 0:
-            sel = 101
+        robot.locked_target_id = NO_TARGET_ID
+    elif int(d.request_mode) in _SELECT_BY_POSITION_MODES:
+        # The robot matches the position to a box, whatever the id: pick the box closest to (selected_pos_x, selected_pos_y)
+        px, py = float(d.selected_pos_x), float(d.selected_pos_y)
+        if robot.latest_boxes:
+            sel = int(min(robot.latest_boxes, key=lambda b: (b["cx"] - px) ** 2 + (b["cy"] - py) ** 2)["id"])
+        else:
+            sel = 101  # nothing in view: the simulator tracks the person anyway
         robot.tracking_enabled = True
         robot.locked_target_id = sel
+    # Any other request_mode (1 = by tracking id): a real LZ100 acknowledges target 0 with result 0 and never starts
+    # tracking. Not checked with another id; the simulator does the same for all of them.
     robot.bus.publish(
         "/cmd/tracking/ctrl_cmd_ack",
         seq_num=seq,
         result=0,
-        selected_id=robot.locked_target_id,
-        start_tracking=1 if robot.tracking_enabled else 0,
+        selected_id=sel,
+        start_tracking=int(d.start_tracking),
     )
 
 

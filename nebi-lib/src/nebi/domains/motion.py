@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from nebi.domains._base import DomainController
-from nebi.domains._mission import request_mission
+from nebi.domains._mission import request_mission, require_applied
 from nebi.exceptions import NebiError
 from nebi.latch import load_latch, save_latch
 from nebi.types import (
@@ -359,8 +359,15 @@ class MotionController(DomainController):
         mode_params: bytes = b"",
         timeout: float = 2.0,
     ) -> dict[str, Any]:
-        """Switch top-level `Scheduler` mission (`1=Camera, 2=Game, 3=Pet, 4=SelfCalibration, 10=Qa, 11=RealRl`)."""
-        return await request_mission(self._bus, int(mission_id), int(sub_mode), mode_params=mode_params, timeout=timeout)
+        """Switch top-level `Scheduler` mission (`1=Camera, 2=Game, 3=Pet, 4=SelfCalibration, 10=Qa, 11=RealRl`).
+
+        A camera sub-mode change (other than ego, whose result `start_ego_mode` reports) must show in the acknowledgement:
+        `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one."""
+        mission, sub = int(mission_id), int(sub_mode)
+        ack = await request_mission(self._bus, mission, sub, mode_params=mode_params, timeout=timeout)
+        if mission == int(MissionId.CAMERA) and sub != int(CameraSubMode.EGO_INTERACTION):
+            require_applied(ack, mission, sub)
+        return ack
 
     async def start_manual_camera_mode(
         self,

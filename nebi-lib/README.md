@@ -85,7 +85,13 @@ async def main() -> None:
         await robot.camera.start_recording()  # no still photos on LZ110 firmware: record clips instead
         await robot.camera.stop_recording()  # action=2, confirmed via camera status
         await robot.tracking.lock_point(0.5, 0.5)
-        await robot.tracking.set_follow_mode(CameraSubMode.FOLLOW_ORBIT, distance_m=2.0)
+        # The robot starts tracking within 0.5 s of a selection by position (https://github.com/mmaudet/nebi/issues/10):
+        # wait for robot.telemetry.tracking_active before asking for Spotlight.
+        # Spotlight: the gimbal keeps the target framed, the joystick still drives. Raises if the robot does not enter it.
+        # Follow, which drives the robot, is not offered yet; so are the old CameraSubMode.FOLLOW_* names.
+        # Any camera sub-mode other than Manual (0), Spotlight (1) and ego (6) raises UNKNOWN_SUB_MODE before it is sent.
+        await robot.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)
+        await robot.motion.start_manual_camera_mode()  # leave Spotlight
 
         # Browse captured media via HTTP :8084
         album = await robot.media.list_files(limit=10)
@@ -149,6 +155,10 @@ Part of the nebi monorepo: one venv at `nebi/.venv`, see the monorepo's root REA
 ```bash
 cd nebi/nebi && "$PWD/../.venv/bin/python" -m pytest -q   # unit + simulator integration tests
 ```
+
+`tests/robot` holds probes that run against a real robot (marked `robot`). They are skipped unless `NEBI_ROBOT_HOST` is set
+to the robot's LAN address, so CI and `scripts/check.sh` never reach a robot. Run them by hand, with the robot's owner in the
+room: `NEBI_ROBOT_HOST=<address> python -m pytest tests/robot -m robot -rs`.
 
 `import nebi` is lazy: names are resolved on first use, so the `nebi` CLI starts without loading BLE, Zenoh or PyAV.
 

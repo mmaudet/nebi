@@ -23,7 +23,7 @@ nebi up --sim                      # or: nebi up --host 192.0.2.10 | --flow auto
 nebi guide                         # the manual an agent should read first
 nebi stand && nebi look --annotate # look -> JPEG path + detected targets
 nebi drive forward 1m              # odometry-closed, obstacle-aware, always ends stopped
-nebi turn left 90 ; nebi follow orbit --distance 2m ; nebi unfollow
+nebi turn left 90 ; nebi follow spotlight ; nebi unfollow
 nebi wait 'docked=true' --timeout 3m ; nebi events --since 0 --wait 30s
 nebi run 'stand' 'drive forward 50cm' 'emote greet' 'look'
 nebi schema                        # machine-readable command/arg/exit-code spec

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class _Body(BaseModel):
@@ -119,6 +119,15 @@ class TrajectoryPlayBody(_Body):
 
 class LockTargetBody(_Body):
     target_id: int
+    # the point that was clicked: with two targets of the same id, the nearest one is taken
+    x: float | None = None
+    y: float | None = None
+
+    @model_validator(mode="after")
+    def _x_and_y_go_together(self) -> LockTargetBody:
+        if (self.x is None) != (self.y is None):
+            raise ValueError("give both x and y, or neither")
+        return self
 
 
 class LockPointBody(_Body):

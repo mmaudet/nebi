@@ -88,7 +88,7 @@ async def api_ego(client: ClientDep) -> dict[str, Any]:
 
 @tracking.post("/lock_target")
 async def api_lock_target(body: LockTargetBody, client: ClientDep) -> dict[str, Any]:
-    return await client.tracking.lock_target(body.target_id)
+    return await client.tracking.lock_target(body.target_id, body.x, body.y)
 
 
 @tracking.post("/lock_point")

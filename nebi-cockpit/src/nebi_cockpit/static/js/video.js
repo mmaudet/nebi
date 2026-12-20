@@ -140,9 +140,9 @@ on("video-stage", "click", async (ev) => {
   );
   try {
     const res = hit
-      ? await api("/api/tracking/lock_target", "POST", { target_id: hit.target_id })
+      ? await api("/api/tracking/lock_target", "POST", { target_id: hit.target_id, x: hit.cx, y: hit.cy }) // two targets can share an id
       : await api("/api/tracking/lock_point", "POST", { x, y });
-    toast(`Locked target #${res.selected_id || hit?.target_id || "?"}`);
+    toast(`Locked target #${hit ? hit.target_id : res.selected_id || "?"}`); // target 0 is a target: no `||` on the hit's id
   } catch (e) {
     toast(`Track failed: ${e.message}`, "error");
   }

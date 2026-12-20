@@ -68,6 +68,34 @@ class NebiNotConnectedError(NebiError, RuntimeError):
         )
 
 
+class NebiFollowUnavailableError(NebiError):
+    """Raised when something asks for Follow (camera sub-mode 2) or for a retired `CameraSubMode.FOLLOW_*` name.
+
+    Code `FOLLOW_NOT_AVAILABLE`. Follow drives the robot, and nothing stops it yet when the app disappears, so nebi does not
+    offer it yet. `retired_name` is the old name that was asked for, if any: nebi numbered the camera sub-modes differently
+    from the robot's reference (https://github.com/Mondo-Robotics/Beni-SDK) before, and the message then says so.
+    """
+
+    def __init__(self, retired_name: str | None = None, *, hint: str | None = None) -> None:
+        message = "Follow is not available yet: it drives the robot, and nothing stops it yet when the app disappears."
+        if retired_name:
+            message = (
+                f"CameraSubMode.{retired_name} is retired: nebi's old numbering of the camera sub-modes was not the robot's "
+                f"(on the robot, 1 is Spotlight and 2 is Follow). {message}"
+            )
+        default_hint = (
+            "Use CameraSubMode.SPOTLIGHT to keep a target in frame (the camera follows it, the robot does not), "
+            "or CameraSubMode.MANUAL."
+        )
+        super().__init__(
+            "FOLLOW_NOT_AVAILABLE",
+            message,
+            recoverable=False,
+            hint=default_hint if hint is None else hint,
+            details={"retired_name": retired_name} if retired_name else None,
+        )
+
+
 class NebiDiscoveryError(NebiError):
     """Raised when robot discovery or network interface binding fails."""
 

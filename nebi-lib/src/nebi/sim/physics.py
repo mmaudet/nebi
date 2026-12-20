@@ -37,18 +37,12 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
             robot.yaw_rate_rps = 0.0
             robot.posture_state = RobotPostureState.CHARGING
 
-    # Autonomous target follow / orbit / spotlight
+    # Spotlight turns toward the target without driving. Follow, which drives after it, is not offered by nebi yet; the
+    # simulator keeps it for the ticket that brings it back.
     elif (
         robot.tracking_enabled
         and robot.mission_id == int(MissionId.CAMERA)
-        and robot.sub_mode
-        in (
-            int(CameraSubMode.FOLLOW_TRAIL),
-            int(CameraSubMode.FOLLOW_PARALLEL),
-            int(CameraSubMode.FOLLOW_LEAD),
-            int(CameraSubMode.FOLLOW_ORBIT),
-            int(CameraSubMode.SPOTLIGHT),
-        )
+        and robot.sub_mode in (int(CameraSubMode.FOLLOW), int(CameraSubMode.SPOTLIGHT))
     ):
         tgt = next((a for a in actors if a["id"] == robot.locked_target_id), actors[0])
         dx = tgt["x"] - robot.pos_x
@@ -60,9 +54,6 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
         if robot.sub_mode == int(CameraSubMode.SPOTLIGHT):
             robot.vx_mps = 0.0
             robot.vy_mps = 0.0
-        elif robot.sub_mode == int(CameraSubMode.FOLLOW_ORBIT):
-            robot.vx_mps = max(-0.8, min(0.8, (dist - robot.follow_distance_m) * 0.8))
-            robot.vy_mps = robot.orbit_speed
         else:
             robot.vx_mps = max(-1.2, min(1.6, (dist - robot.follow_distance_m) * 1.1))
             robot.vy_mps = 0.0

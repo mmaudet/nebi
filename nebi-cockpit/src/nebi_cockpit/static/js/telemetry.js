@@ -30,7 +30,7 @@ export function updateTelemetryDom(t) {
   // Video overlay chips
   $("hud-posture").textContent = t.charging && t.is_locked ? `${t.posture_name} · LOCKED (CHARGING)` : t.posture_name;
   $("hud-mission").textContent = `${titleCase(String(t.mission_name).toLowerCase())} · ${titleCase(String(t.sub_mode_name).toLowerCase())}`;
-  const tracking = t.tracking_active || t.locked_target_id;
+  const tracking = t.tracking_active; // the robot reports tracking_id 255 while it has no target, so that id says nothing
   $("track-badge").classList.toggle("hidden", !tracking);
   if (tracking) $("track-badge-txt").textContent = `Tracking #${t.locked_target_id}`;
   $("video-empty").classList.toggle("hidden", state.useMjpegFallback || Date.now() - state.lastFrameAt < 3000);
@@ -66,7 +66,7 @@ export function updateTelemetryDom(t) {
     $("btn-stream-stop").classList.toggle("active", !t.vt_streaming);
   }
   if (canSync($("gear-selector")) && t.sport_mode) setSegment($("gear-selector"), (b) => Number(b.dataset.gear) === t.sport_mode);
-  if (canSync($("follow-modes")) && t.mission_id === 1 && t.sub_mode <= 5) setFollowActive(t.sub_mode);
+  if (canSync($("follow-modes")) && t.mission_id === 1) setFollowActive(t.sub_mode); // no button matches Follow or ego
 
   // Games
   $("game-state-lbl").textContent = t.game_state || "idle";

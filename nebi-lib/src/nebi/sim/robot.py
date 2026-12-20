@@ -47,6 +47,7 @@ from nebi.transport.zenoh_bus import ZenohTopicBus
 from nebi.types import (
     JOY_GEAR_MASK,
     JOY_GEAR_SHIFT,
+    NO_TARGET_ID,
     SOFTAP_HOST,
     CameraSubMode,
     JoystickState,
@@ -142,7 +143,8 @@ class MockNebiRobot:
 
         # Tracking & world actors
         self.tracking_enabled: bool = False
-        self.locked_target_id: int = 0
+        self.locked_target_id: int = NO_TARGET_ID
+        self.tracking_start: asyncio.TimerHandle | None = None  # the start of the last selection, while it is pending
         self.target_type_filter: int = 0  # 0=all, 1=person, 2=pet
         self.follow_distance_m: float = 2.2
         self.orbit_speed: float = 0.55
@@ -318,6 +320,8 @@ class MockNebiRobot:
 
     async def stop(self) -> None:
         self._running = False
+        if self.tracking_start is not None:
+            self.tracking_start.cancel()
         self.set_intercom_active(False)
         if self._sim_task is not None:
             self._sim_task.cancel()

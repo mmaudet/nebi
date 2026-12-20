@@ -1,20 +1,54 @@
-"""AI vision target selection, click-to-track, follow sub-modes, model switching, and PNL localization."""
+"""AI vision target selection, click-to-track, follow sub-modes, model switching, and PNL localization.
+
+"The reference" is Mondo Robotics' protocol reference, https://github.com/Mondo-Robotics/Beni-SDK
+(`protocol-reference.en.md`). What a real LZ100 (firmware V26.11.19.01) does is what https://github.com/mmaudet/nebi/issues/10
+records.
+"""
 
 from __future__ import annotations
 
 import struct
-from typing import Any
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from nebi.domains._base import DomainController
-from nebi.domains._mission import request_mission
-from nebi.types import CameraSubMode, MissionId
+from nebi.domains._mission import request_mission, require_applied
+from nebi.exceptions import NebiError
+from nebi.types import (
+    NO_TARGET_ID,
+    CameraSubMode,
+    DetectedTarget,
+    MissionId,
+    RetiredCameraSubMode,
+    RobotTelemetrySnapshot,
+)
+
+if TYPE_CHECKING:
+    from nebi.transport.zenoh_ucp import ZenohTopicBus
 
 _CTRL_CMD = ("/cmd/tracking/ctrl_cmd", "/cmd/tracking/ctrl_cmd_ack")
 _CTRL_ACK_FIELDS = ("result", "selected_id", "start_tracking")
+_TARGET_DATA = "/data/tracking/target_data"
+
+# `request_mode` of `/cmd/tracking/ctrl_cmd`: the reference documents 0 (by position) and 1 (assisted Spotlight, by tracking id).
+_SELECT_BY_POSITION = 0
+# A real LZ100 also starts tracking on 2, which the reference does not define.
+_SELECT_POINT = 2
+
+# How old the list of detections may be for `lock_target` to still call a target "in view". The robot sends
+# `/data/tracking/target_data` at least 17 times per second (https://github.com/mmaudet/nebi/issues/10), so a list older than 2 s
+# is not what it sees now. What it sends while nobody is in view (an empty list, or nothing) is not recorded: either way the
+# answer is TARGET_NOT_IN_VIEW, and the message of a list that went quiet says how old the last detections are.
+TARGET_LIST_MAX_AGE_S = 2.0
 
 
 class TrackingController(DomainController):
     """High-level async controller for Nebi's AI target tracking & follow autonomy."""
+
+    def __init__(self, bus: ZenohTopicBus, get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None) -> None:
+        super().__init__(bus)
+        self._get_telemetry = get_telemetry
 
     async def _ctrl_cmd(
         self, *, selected_id: int, start_tracking: int, x: float, y: float, request_mode: int, timeout: float
@@ -30,25 +64,103 @@ class TrackingController(DomainController):
             request_mode=request_mode,
         )
 
-    async def lock_target(self, target_id: int, timeout: float = 2.0) -> dict[str, Any]:
-        """Lock onto a detected `DetectedTarget.target_id` from `/data/tracking/target_data`."""
-        return await self._ctrl_cmd(
-            selected_id=int(target_id), start_tracking=1, x=0.0, y=0.0, request_mode=1, timeout=timeout
+    def _detections(self) -> tuple[list[DetectedTarget], float | None]:
+        """The last list of detected targets and its age in seconds (None: no list was ever received)."""
+        tel = self._get_telemetry() if self._get_telemetry is not None else None
+        if tel is None or _TARGET_DATA not in tel.topic_ts:
+            return [], None
+        return list(tel.targets), time.monotonic() - tel.topic_ts[_TARGET_DATA]
+
+    @staticmethod
+    def _selection_accepted(ack: dict[str, Any], what: str) -> dict[str, Any]:
+        """Raise `SELECTION_REFUSED` unless the acknowledgement of a selection has `result` 0."""
+        if ack.get("result", 0) != 0:
+            raise NebiError(
+                "SELECTION_REFUSED",
+                f"The robot refused to select {what} (result {ack['result']}; the reference gives 1 as an invalid id and "
+                "2 as a target that is not available).",
+                stage="connected",
+                recoverable=True,
+                hint="Look at what is in view again, then select a target or a point of the image.",
+                details=ack,
+            )
+        return ack
+
+    async def lock_target(
+        self, target_id: int, x: float | None = None, y: float | None = None, timeout: float = 2.0
+    ) -> dict[str, Any]:
+        """Select a target of `telemetry.targets` (`DetectedTarget.target_id`) by the position of its box.
+
+        Sends the id and the centre of the box with `request_mode` 0, as the reference documents it for a reported box. A
+        selection by position starts tracking within 0.5 s on a real LZ100. Selecting target 0 by its id (`request_mode` 1)
+        was acknowledged without tracking anything, and no other id was tried by id: nebi never selects by id alone.
+
+        Two targets can share an id: with a point (`x` and `y`), the one with that id nearest to it is taken. The list of
+        detections must be recent (`TARGET_LIST_MAX_AGE_S`). A target that is not in it raises `TARGET_NOT_IN_VIEW` and
+        nothing is sent; a non-zero `result` in the robot's acknowledgement raises `SELECTION_REFUSED`.
+        """
+        if (x is None) != (y is None):
+            raise ValueError("lock_target: give both x and y, or neither")
+        tid = int(target_id)
+        detections, age = self._detections()
+        if age is None or age > TARGET_LIST_MAX_AGE_S:
+            raise NebiError(
+                "TARGET_NOT_IN_VIEW",
+                f"Target {tid} is not in view: "
+                + ("no detection has been received yet." if age is None else f"the last detections are {age:.1f} s old."),
+                stage="connected",
+                recoverable=True,
+                hint="Wait for the camera to report what it sees, then select a target or a point of the image.",
+                details={"target_id": tid, "in_view": [], "detections_age_s": None if age is None else round(age, 1)},
+            )
+        same_id = [t for t in detections if t.target_id == tid]
+        if not same_id:
+            ids = [t.target_id for t in detections]
+            raise NebiError(
+                "TARGET_NOT_IN_VIEW",
+                f"Target {tid} is not in view ({'in view: ' + str(ids) if ids else 'no target in view'}).",
+                stage="connected",
+                recoverable=True,
+                hint="Select one of the targets in view, or a point of the image.",
+                details={"target_id": tid, "in_view": ids},
+            )
+        target = same_id[0] if x is None or y is None else min(same_id, key=lambda t: (t.cx - x) ** 2 + (t.cy - y) ** 2)
+        ack = await self._ctrl_cmd(
+            selected_id=tid,
+            start_tracking=1,
+            x=float(max(0.0, min(1.0, target.cx))),
+            y=float(max(0.0, min(1.0, target.cy))),
+            request_mode=_SELECT_BY_POSITION,
+            timeout=timeout,
         )
+        return self._selection_accepted(ack, f"target {tid}")
 
     async def lock_point(self, norm_x: float, norm_y: float, timeout: float = 2.0) -> dict[str, Any]:
-        """Click-to-track normalized `[0.0 .. 1.0]` point in FPV video viewport."""
+        """Click-to-track normalized `[0.0 .. 1.0]` point in FPV video viewport.
+
+        Sends `request_mode` 2, which the reference does not define but a real LZ100 starts tracking on within 0.5 s. A
+        non-zero `result` in the acknowledgement raises `SELECTION_REFUSED`.
+        """
         x = float(max(0.0, min(1.0, norm_x)))
         y = float(max(0.0, min(1.0, norm_y)))
-        return await self._ctrl_cmd(selected_id=0, start_tracking=1, x=x, y=y, request_mode=2, timeout=timeout)
+        ack = await self._ctrl_cmd(selected_id=0, start_tracking=1, x=x, y=y, request_mode=_SELECT_POINT, timeout=timeout)
+        return self._selection_accepted(ack, f"the point ({x:.2f}, {y:.2f})")
 
     async def unlock_target(self, timeout: float = 2.0) -> dict[str, Any]:
-        """Stop active target tracking."""
-        return await self._ctrl_cmd(selected_id=0, start_tracking=0, x=0.0, y=0.0, request_mode=0, timeout=timeout)
+        """Cancel the selection, as the reference documents it: `start_tracking` 0 with the id of the target the telemetry
+        holds (also one that was lost; 0 when there is none) and both coordinates 0.
+
+        The acknowledgement is not checked: nobody tried what the robot answers when it has nothing to cancel.
+        """
+        tel = self._get_telemetry() if self._get_telemetry is not None else None
+        tracked = tel.locked_target_id if tel is not None and tel.locked_target_id != NO_TARGET_ID else 0
+        return await self._ctrl_cmd(
+            selected_id=tracked, start_tracking=0, x=0.0, y=0.0, request_mode=_SELECT_BY_POSITION, timeout=timeout
+        )
 
     async def set_follow_mode(
         self,
-        sub_mode: CameraSubMode | int = CameraSubMode.FOLLOW_TRAIL,
+        sub_mode: CameraSubMode | RetiredCameraSubMode | int = CameraSubMode.SPOTLIGHT,
         distance_m: float | None = None,
         orbit_speed: float | None = None,
         *,
@@ -58,31 +170,36 @@ class TrackingController(DomainController):
         routing: int = 0,
         timeout: float = 2.0,
     ) -> dict[str, Any]:
-        """Switch follow/spotlight sub-mode and optional 9-byte Follow `mode_params`.
+        """Switch the camera sub-mode: `SPOTLIGHT` (the default) or `MANUAL` to leave it.
 
-        Per official SDK spec for Follow (`mission_id=1, sub_mode=2`):
-        `mode_params[0]=0 (trailing) | 1 (parallel)`, `[1..4]=f32 distance_m`, `[5..6]=i16 angle_deg`,
-        `[7]=orbit_direction`, `[8]=routing`.
+        Spotlight keeps the selected target framed while the joystick still drives the robot: sub-mode 1 with nine zero
+        bytes of `mode_params`. Follow (sub-mode 2), or one of the retired `CameraSubMode.FOLLOW_*` names, is not offered yet and
+        raises `NebiFollowUnavailableError` before anything is sent. If the robot's acknowledgement shows another
+        sub-mode than the requested one, `SUB_MODE_NOT_APPLIED` is raised.
+
+        Follow's 9-byte `mode_params` (kept for its return; Spotlight and Manual ignore the arguments below):
+        `[0]=0 (trailing) | 1 (parallel)`, `[1..4]=f32 distance_m`, `[5..6]=i16 angle_deg`, `[7]=orbit_direction`,
+        `[8]=routing`. `orbit_speed` is accepted for backward compatibility and ignored.
         Note: `/cmd/tracking/param_update_req` `param_id=1` is reference human height (0.1–3.0 m) and `param_id=2`
         is the UWB follow switch (0.0/1.0) — use `set_reference_height()` / `set_uwb_follow()` for those.
-        `orbit_speed` is accepted for backward compatibility and ignored (not a tracking parameter).
         """
         del orbit_speed
+        sub = int(sub_mode)  # a retired CameraSubMode.FOLLOW_* name raises here
         mode_params = b""
-        if distance_m is not None or parallel or angle_deg or orbit_direction or routing:
-            style = 1 if (parallel or int(sub_mode) == int(CameraSubMode.FOLLOW_PARALLEL)) else 0
+        if sub == int(CameraSubMode.SPOTLIGHT):
+            mode_params = bytes(9)
+        elif sub == int(CameraSubMode.FOLLOW) and (distance_m is not None or parallel or angle_deg or orbit_direction or routing):
             dist = float(distance_m) if distance_m is not None else 2.0
             mode_params = struct.pack(
                 "<BfhBB",
-                style,
+                1 if parallel else 0,
                 dist,
                 int(angle_deg),
                 int(orbit_direction) & 0xFF,
                 int(routing) & 0xFF,
             )
-        return await request_mission(
-            self._bus, int(MissionId.CAMERA), int(sub_mode), mode_params=mode_params, timeout=timeout
-        )
+        ack = await request_mission(self._bus, int(MissionId.CAMERA), sub, mode_params=mode_params, timeout=timeout)
+        return require_applied(ack, int(MissionId.CAMERA), sub)
 
     async def set_reference_height(self, height_m: float, timeout: float = 2.0) -> dict[str, Any]:
         """Set reference human height for visual tracking (`param_id=1`, clamped to 0.1–3.0 m)."""

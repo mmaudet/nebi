@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum, IntEnum, IntFlag
 from typing import Any, ClassVar
 
+from nebi.exceptions import NebiFollowUnavailableError
+
 # Fixed robot addresses of the direct-link flows.
 SOFTAP_HOST = "192.168.7.1"  # robot SoftAP (`IoTWifi`), also the BLE-bootstrap target
 SOFTAP_SUBNET = "192.168.7."
@@ -73,16 +75,52 @@ class MissionId(IntEnum):
     REAL_RL = 11
 
 
+class RetiredCameraSubMode:
+    """A `CameraSubMode` name from before nebi had the robot's numbering: `FOLLOW_TRAIL`, `FOLLOW_PARALLEL`,
+    `FOLLOW_LEAD` and `FOLLOW_ORBIT`.
+
+    The name stays importable but is not a member of the enum, and it never becomes a number: `int()` raises
+    `NebiFollowUnavailableError`, so nothing can send it to the robot. (As an alias of Spotlight or Follow, it would
+    have sent that instead.)
+    """
+
+    __slots__ = ("name",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __repr__(self) -> str:
+        return f"<CameraSubMode.{self.name}: retired>"
+
+    def error(self, *, hint: str | None = None) -> NebiFollowUnavailableError:
+        return NebiFollowUnavailableError(self.name, hint=hint)
+
+    def __int__(self) -> int:
+        raise self.error()
+
+    def __index__(self) -> int:
+        raise self.error()
+
+
 class CameraSubMode(IntEnum):
-    """Sub-modes for MissionId.CAMERA."""
+    """Sub-modes for MissionId.CAMERA, numbered like the robot's own: https://github.com/Mondo-Robotics/Beni-SDK
+    (`protocol-reference.en.md`)."""
 
     MANUAL = 0
-    FOLLOW_TRAIL = 1
-    FOLLOW_PARALLEL = 2
-    FOLLOW_LEAD = 3
-    FOLLOW_ORBIT = 4
-    SPOTLIGHT = 5
+    SPOTLIGHT = 1  # `mode_params`: nine zero bytes. The gimbal keeps the target framed; the joystick still drives the robot
+    FOLLOW = 2  # `mode_params[0]`: 0 trailing, 1 parallel. Drives the robot: not offered yet (see `request_mission`)
     EGO_INTERACTION = 6
+
+    # nebi's earlier names, kept so that code written against them still imports (set below, not enum members)
+    FOLLOW_TRAIL: ClassVar[RetiredCameraSubMode]
+    FOLLOW_PARALLEL: ClassVar[RetiredCameraSubMode]
+    FOLLOW_LEAD: ClassVar[RetiredCameraSubMode]
+    FOLLOW_ORBIT: ClassVar[RetiredCameraSubMode]
+
+
+for _retired in ("FOLLOW_TRAIL", "FOLLOW_PARALLEL", "FOLLOW_LEAD", "FOLLOW_ORBIT"):
+    setattr(CameraSubMode, _retired, RetiredCameraSubMode(_retired))
+del _retired
 
 
 class PetSubMode(IntEnum):
@@ -396,6 +434,11 @@ class JoystickState:
 JOYSTICK_NEUTRAL_WORD: int = JoystickState().pack()
 # Neutral word as sent on the wire (Standard wire gear, bit 63 clear) = 0x0102_0FBE_FA1F_43E8.
 JOYSTICK_WIRE_NEUTRAL_WORD: int = JoystickState().pack_wire()
+
+# `tracking_id` of `/status/tracking/status` while no target is selected: 255 in Mondo Robotics' reference
+# (https://github.com/Mondo-Robotics/Beni-SDK) and on a real LZ100 (https://github.com/mmaudet/nebi/issues/10). 0 is a valid
+# target id.
+NO_TARGET_ID = 255
 
 
 @dataclass

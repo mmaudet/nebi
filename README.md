@@ -28,7 +28,8 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 
 - **Drive** with on-screen joysticks, WASD or a gamepad, watching the live camera with person and pet detection.
 - **Do tricks:** stand up, sit, jump, flips, 180° spin, auto-dock.
-- **Follow and track:** click a person in the video and the robot keeps them in frame or follows them.
+- **Track:** click a person in the video to select them, then turn on Spotlight in the Follow tab and the camera keeps
+  them in frame while you drive. The robot following them around by itself is not available yet.
 - **Camera:** record 4K video, zoom, exposure, 46 recording profiles, and browse and download the robot's album.
 - **Talk and listen:** two-way intercom from the browser, or type text and the robot says it in its own voice.
 - **Eyes:** set any colour or play expressions on the LED eyes.
@@ -70,7 +71,7 @@ nebi-cockpit serve              # http://127.0.0.1:8000, then connect your robot
 nebi-cockpit serve --sim        # try it with the built-in simulator instead
 ```
 
-Drive with WASD (Space jumps), click a person in the video to track them, and use the tabs for camera, follow
+Drive with WASD (Space jumps), click a person in the video to select them, and use the tabs for camera, follow
 modes, games, the media album, sound (intercom, speech, eyes) and system health.
 
 ## Command line (for scripts and AI agents)
@@ -86,7 +87,7 @@ nebi drive forward 50cm           # stops early for obstacles, always ends stopp
 nebi turn left 90
 nebi say "Ball? 👀"               # emoji pick the emotion
 nebi eyes heart
-nebi track 101 && nebi follow orbit --distance 2m   # a target id from `nebi look`
+nebi track 101 && nebi follow spotlight   # a target id from `nebi look`; the camera keeps them in frame
 nebi wait 'targets>0' --timeout 30s
 nebi stop                         # cancels any motion, from any terminal
 nebi sit                          # fold the robot's legs: it sits down on the floor (safe resting pose)

@@ -4,6 +4,9 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]   # the architecture test; each package runs its own suite from its directory
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "robot: talks to a real robot; skipped unless NEBI_ROBOT_HOST is set (probes in nebi-lib/tests/robot, run by hand)",
+]
 
 [tool.ruff]
 line-length = 130

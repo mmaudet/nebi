@@ -313,7 +313,7 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "track",
         "follow",
-        "Lock AI tracking onto a target id (from `nebi targets`) or an image point (x,y in 0..1).",
+        "Lock AI tracking onto a target id in view (from `nebi targets`; selected by the position of its box) or an image point (x,y in 0..1).",
         (
             Arg("target", "str", "Target id, or `x,y` normalized image point (0,0 = top-left).", positional=True, required=True),
         ),
@@ -322,13 +322,15 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "follow",
         "follow",
-        "Autonomously follow the locked target (lock one first with `nebi track`, or it locks the nearest person).",
+        "Keep the locked target in frame (Spotlight; lock one first with `nebi track`, or it locks the nearest person). "
+        "`nebi unfollow` puts the camera back to Manual. trail, parallel, lead and orbit, where the robot would drive after "
+        "the target, are not available yet.",
         (
-            Arg("style", "str", "Follow style.", positional=True, default="trail", choices=("trail", "parallel", "lead", "orbit", "spotlight")),
-            Arg("distance", "distance", "Desired following distance.", default=None),
+            Arg("style", "str", "Follow style: spotlight. The four that drive the robot are refused.", positional=True, required=True, choices=("trail", "parallel", "lead", "orbit", "spotlight")),
+            Arg("distance", "distance", "Desired following distance (not used by Spotlight).", default=None),
             IGNORE_CARRIED,
         ),
-        ("nebi follow", "nebi follow orbit --distance 2m"),
+        ("nebi follow spotlight",),
         moves_robot=True, motion_kind="body",
     ),
     Cmd("unfollow", "follow", "Stop following/tracking and return to manual mode.", (), ("nebi unfollow",)),

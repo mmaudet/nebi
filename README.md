@@ -71,7 +71,7 @@ nebi-cockpit serve              # http://127.0.0.1:8000, then connect your robot
 nebi-cockpit serve --sim        # try it with the built-in simulator instead
 ```
 
-Drive with WASD (Space jumps), click a person in the video to select them, and use the tabs for camera, follow
+Drive with WASD, click a person in the video to select them, and use the tabs for camera, follow
 modes, games, the media album, sound (intercom, speech, eyes) and system health.
 
 ## Command line (for scripts and AI agents)

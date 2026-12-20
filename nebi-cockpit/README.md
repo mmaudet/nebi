@@ -31,7 +31,7 @@ cd nebi
 `uvicorn nebi_cockpit.app:create_app --factory`. Defaults come from `PYNEBI_HOST` / `PYNEBI_PORT`.
 
 Open **`http://127.0.0.1:8000`**:
-- Drive with **dual virtual joysticks**, **WASD + Arrow keys** (`Space` to Jump), or an **Xbox / PlayStation Gamepad**.
+- Drive with **dual virtual joysticks**, **WASD + Arrow keys**, or an **Xbox / PlayStation Gamepad**.
 - Watch the live **Annex-B H.265 -> WebSocket Canvas / MJPEG** FPV stream with real-time attitude HUD and **AI person/pet bounding boxes** (click any box or point on the video to lock & track).
 - Trigger **Stand, Fold, E-Stop, Jump, 4-way Flips, 180° Spin, Auto Dock/Undock, Pet mode** (only starts while standing still; the cockpit reports whether the robot entered it), **Video Recording**, **46 Camera Profiles**, **5 Interactive Games**, **Media Gallery**, **UWB remote vibration**, **HMS health faults** (live raise/clear from `/status/hms/event_broadcast`, recovery hints, event log), **Wi-Fi scan/connect**, and **OTA uploads**.
 - Click the **connection chip** (e.g. `DISCONNECTED`) in the top bar to open **Connect to Nebi**, a plain-language menu (default: the flow used last from this browser, else Home Wi-Fi):

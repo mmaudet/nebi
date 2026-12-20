@@ -7,6 +7,9 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`GLOSSARY.md`** at the repo root, or
 - **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
 - **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
+- **`docs/protocol/README.md`**: the index of the protocol notes: what is known about how the robot behaves, one note
+  per topic, each fact with its status (documented, observed or inferred) and its source. Read the note of the area
+  you're about to work in, and add to it what you learn.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
 
@@ -19,6 +22,8 @@ This repo is a single context, one for all six packages (`nebi-lib`, `nebi-cockp
 ├── GLOSSARY.md
 ├── docs/adr/
 │   └── 0001-maintained-fork.md
+├── docs/protocol/
+│   └── README.md
 ├── nebi-lib/
 ├── nebi-cockpit/
 └── ...

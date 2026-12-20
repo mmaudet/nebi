@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import contextvars
+import importlib
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -34,6 +35,8 @@ from nebi_cockpit.security import announce_token, token_for_host
 __all__ = ["AGENT_EXTENSION_NAME", "DEFAULT_PORT", "attach_agent", "create_agent_app", "main"]
 
 AGENT_EXTENSION_NAME = "nebi-cli"
+
+SHUTDOWN_GRACE_S = 2  # how long the requests still in progress may take to end once `nebi down` stops the process
 
 # Set while `create_agent_app` builds its cockpit app: the entry-point extension then leaves the agent to it.
 _standalone_build: contextvars.ContextVar[bool] = contextvars.ContextVar("nebi_agent_standalone_build", default=False)
@@ -115,7 +118,11 @@ def main() -> None:
     configure_security(app, bind_host=args.host, token=token)
     if token:
         announce_token(args.host, args.port, token, prog="nebi-daemon")
-    server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning"))
+    # A page that plays the video holds a response without an end, and uvicorn would wait for it for ever.
+    config = uvicorn.Config(
+        app, host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=SHUTDOWN_GRACE_S
+    )
+    server = uvicorn.Server(config)
 
     def _exit() -> None:
         server.should_exit = True
@@ -136,4 +143,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # `python -m` runs this file as the module `__main__`, and the extension imports it again as `nebi_cli.daemon`, with a
+    # `_standalone_build` of its own. The app has to be built by the copy that the extension asks.
+    importlib.import_module("nebi_cli.daemon").main()

@@ -32,6 +32,7 @@ from nebi_cli.settings import DAEMON_LOG as LOG_PATH
 CONFIG_PATH = Path(os.environ.get("NEBI_CONFIG", CONFIG_DIR / "agent.json"))
 COCKPIT_PORT = int(os.environ.get("PYNEBI_PORT", "8000"))
 DAEMON_START_TIMEOUT_S = 25.0
+DAEMON_STOP_TIMEOUT_S = 8.0
 HEARTBEAT_S = 0.5  # of `nebi follow`: the server's follow watchdog releases the target after 2 s without one
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never proxy localhost
@@ -91,11 +92,17 @@ def _http(port: int, method: str, path: str, body: dict[str, Any] | None = None,
         return json.loads(resp.read().decode() or "{}")
 
 
-def daemon_alive(port: int) -> bool:
+def ping(port: int) -> dict[str, Any]:
+    """What the agent API on this port says of itself (`pid`, `embedded`); empty when none answers."""
     try:
-        return bool(_http(port, "GET", "/agent/ping", timeout=0.8).get("agent"))
+        reply = _http(port, "GET", "/agent/ping", timeout=0.8)
     except (OSError, ValueError, urllib.error.URLError):
-        return False
+        return {}
+    return reply if reply.get("agent") else {}
+
+
+def daemon_alive(port: int) -> bool:
+    return bool(ping(port))
 
 
 def spawn_daemon(port: int) -> None:
@@ -340,18 +347,43 @@ def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, 
 
 
 def cmd_down(port: int) -> dict[str, Any]:
-    if not daemon_alive(port):
+    agent = ping(port)
+    if not agent:
         return {"ok": True, "command": "down", "result": {"was_running": False}}
+    embedded = agent.get("embedded")  # in the cockpit that the user started, which stays
     try:
         env = call(port, "shutdown", {}, timeout=15.0)
-        if not env.get("ok"):  # the robot's emergency stop is on
-            return {**env, "command": "down"}
     except CliError:
-        pass
-    deadline = time.monotonic() + 8.0
-    while time.monotonic() < deadline and daemon_alive(port):
+        if embedded:
+            raise
+        env = {"ok": True}  # the daemon may have ended before its reply got through: what follows tells
+    if not env.get("ok"):  # the robot's emergency stop is on
+        return {**env, "command": "down"}
+    if embedded:
+        result = {"was_running": True, "stopped": False, "embedded": True, "note": env["result"]["note"]}
+        return {"ok": True, "command": "down", "result": result}
+    pid = agent["pid"]
+    deadline = time.monotonic() + DAEMON_STOP_TIMEOUT_S
+    while daemon_alive(port) or _runs(pid):  # it closes the port first, and what it still has to end may hang
+        if time.monotonic() >= deadline:
+            raise CliError(
+                "DAEMON_STILL_RUNNING",
+                f"The background process (pid {pid}) still runs {DAEMON_STOP_TIMEOUT_S:g} s after it was asked to end.",
+                hint=f"See the log: {LOG_PATH}. `kill -9 {pid}` ends it whatever it is doing.",
+                exit_code=S.EXIT_TIMEOUT,
+            )
         time.sleep(0.15)
-    return {"ok": True, "command": "down", "result": {"was_running": True, "stopped": not daemon_alive(port)}}
+    return {"ok": True, "command": "down", "result": {"was_running": True, "stopped": True}}
+
+
+def _runs(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)  # sends nothing, only asks
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # it does, as another user
+    return True
 
 
 def cmd_status(port: int) -> dict[str, Any]:

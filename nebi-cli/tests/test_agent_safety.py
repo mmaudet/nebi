@@ -246,7 +246,7 @@ def test_a_paused_robot_out_of_reach_can_be_left(env) -> None:
 
 def test_nebi_down_passes_on_a_refusal_and_does_not_wait_for_the_daemon_to_stop(monkeypatch) -> None:
     refusal = {"ok": False, "command": "shutdown", "error": {"code": "ROBOT_PAUSED"}, "exit_code": S.EXIT_SAFETY}
-    monkeypatch.setattr(cli, "daemon_alive", lambda port: True)
+    monkeypatch.setattr(cli, "ping", lambda port: {"agent": True, "pid": 1})
     monkeypatch.setattr(cli, "call", lambda port, command, args, timeout: dict(refusal))
     started = time.monotonic()
     assert cli.cmd_down(1) == {**refusal, "command": "down"}

@@ -72,8 +72,13 @@ class _HideSimulatorHttp(logging.Filter):
 
 
 _HIDE_SIMULATOR_HTTP = _HideSimulatorHttp()
-for _name in ("uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
-    logging.getLogger(_name).addFilter(_HIDE_SIMULATOR_HTTP)
+
+
+def _hide_simulator_http_lines() -> None:
+    """Put `_HideSimulatorHttp` on uvicorn's loggers. Idempotent, as `addFilter` is."""
+    for name in ("uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
+        logging.getLogger(name).addFilter(_HIDE_SIMULATOR_HTTP)
+
 
 __all__ = ["MockNebiRobot", "SimMediaAsset"]
 
@@ -324,6 +329,7 @@ class MockNebiRobot:
         app = build_http_app(self)
         # No logging setup: a log level or a logging config here would apply to the whole process, and a cockpit that serves
         # this simulator would lose its own lines. `_HideSimulatorHttp` hides the simulator's.
+        _hide_simulator_http_lines()
         cfg = uvicorn.Config(app, host=self.host, port=self.http_port, log_config=None, log_level=None, lifespan="off")
         self._http_server = uvicorn.Server(cfg)
         in_sim_http = _IN_SIM_HTTP.set(True)

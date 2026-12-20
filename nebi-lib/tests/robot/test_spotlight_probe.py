@@ -1,7 +1,7 @@
 """Probe: select a target by position, hold Spotlight for a few seconds, and come back to Manual with no target.
 
-It checks on a real robot what issue #10 recorded on an LZ100 (firmware V26.11.19.01) and what Mondo Robotics' protocol
-reference documents (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`):
+It checks on a real robot what https://github.com/mmaudet/nebi/issues/10 recorded on an LZ100 (firmware V26.11.19.01), and
+what Mondo Robotics' protocol reference documents (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`):
 
 - a selection by position starts tracking within 0.5 s;
 - Spotlight (camera sub-mode 1, nine zero bytes of `mode_params`), sent after a selection, is acknowledged with sub-mode 1
@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_S = 0.25
 SPOTLIGHT_HOLD_S = 4.0
-TRACKING_WITHIN_S = 2.0  # the robot takes 0.5 s (issue #10); the rest is room for the link
+TRACKING_WITHIN_S = 2.0  # the robot takes 0.5 s (see the docstring); the rest is room for the link
 TELEMETRY_WITHIN_S = 2.0  # the telemetry follows the acknowledgement, it does not come with it
-STILL_MEAN_MPS = 0.25  # standing still, velocity_mps swings between -0.14 and 0.14 m/s, once 0.27 (issue #10)
+STILL_MEAN_MPS = 0.25  # standing still, velocity_mps swings between -0.14 and 0.14 m/s, once 0.27 (see the docstring)
 
 
 async def _until(predicate: Callable[[], object], timeout_s: float) -> bool:

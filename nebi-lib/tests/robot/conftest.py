@@ -6,7 +6,7 @@ neither CI nor `scripts/check.sh` ever reaches a robot. Run them by hand, with t
     NEBI_ROBOT_HOST=<address> .venv/bin/python -m pytest nebi-lib/tests/robot -m robot -rs
 
 A probe leaves the robot as it found it, also when it fails. One that moves the robot waits for the follow watchdog (see
-issue #10).
+https://github.com/mmaudet/nebi/issues/10).
 """
 
 from __future__ import annotations

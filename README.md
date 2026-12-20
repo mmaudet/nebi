@@ -28,8 +28,8 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 
 - **Drive** with on-screen joysticks, WASD or a gamepad, watching the live camera with person and pet detection.
 - **Do tricks:** stand up, sit, jump, flips, 180° spin, auto-dock.
-- **Track:** click a person in the video and the camera keeps them in frame while you drive (Spotlight). The robot
-  following them around by itself is not available yet.
+- **Track:** click a person in the video to select them, then turn on Spotlight in the Follow tab and the camera keeps
+  them in frame while you drive. The robot following them around by itself is not available yet.
 - **Camera:** record 4K video, zoom, exposure, 46 recording profiles, and browse and download the robot's album.
 - **Talk and listen:** two-way intercom from the browser, or type text and the robot says it in its own voice.
 - **Eyes:** set any colour or play expressions on the LED eyes.
@@ -71,7 +71,7 @@ nebi-cockpit serve              # http://127.0.0.1:8000, then connect your robot
 nebi-cockpit serve --sim        # try it with the built-in simulator instead
 ```
 
-Drive with WASD (Space jumps), click a person in the video to track them, and use the tabs for camera, follow
+Drive with WASD (Space jumps), click a person in the video to select them, and use the tabs for camera, follow
 modes, games, the media album, sound (intercom, speech, eyes) and system health.
 
 ## Command line (for scripts and AI agents)

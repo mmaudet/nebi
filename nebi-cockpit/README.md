@@ -29,7 +29,8 @@ cd nebi
 ```
 
 `nebi-cockpit` with no command is `nebi-cockpit serve`; `python -m nebi_cockpit` works too, as does
-`uvicorn nebi_cockpit.app:create_app --factory`. Defaults come from `PYNEBI_HOST` / `PYNEBI_PORT`.
+`uvicorn nebi_cockpit.app:create_app --factory --timeout-graceful-shutdown 2` (without that limit, Ctrl+C waits for
+whoever watches the MJPEG video). Defaults come from `PYNEBI_HOST` / `PYNEBI_PORT`.
 
 Open **`http://127.0.0.1:8000`**:
 - Drive with **dual virtual joysticks**, **WASD + Arrow keys**, or an **Xbox / PlayStation Gamepad**.

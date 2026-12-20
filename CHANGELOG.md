@@ -104,10 +104,16 @@ release.
   of `nebi idle` off. `locked_target_id` starts at 255 too, and no longer at 0, which is a target (#12, #20).
 - nebi-cli: `nebi down` ends the process that `nebi up` started, also while a page of the cockpit is open. It used to
   answer ok while the process went on. One that still runs after 8 s is an error, `DAEMON_STILL_RUNNING` (#65).
+- nebi-cockpit: `nebi-cockpit serve` ends about 2 s after Ctrl+C while somebody watches its MJPEG video, then releases
+  the target and closes the link to the robot. It used to wait until they left (#81).
 - nebi-cockpit: a number that nebi cannot send, an address or a fault code that is not one get a 422 that names the
   field, and no longer a 500. The page says which field is wrong and why, where it said `[object Object]` (#68).
 - nebi-cli: `nebi follow` right after a release no longer takes the released target for a current one, and keeps the
   target that `nebi track` has just selected (#73).
+- nebi-cli: a `nebi follow` that learns late that it is over, because the robot answers late, no longer ends the follow
+  or the target that somebody asked for since. A new follow takes the place of the one that runs, whose end used to end
+  it too. `nebi unfollow` and the end of a follow ask for Manual and release the target at once, as `nebi stop` does
+  (#83).
 - nebi-cockpit: the follow watchdog asks again when the robot did not get a release that somebody asked for (#73).
 - nebi-lib and nebi-cockpit: several texts said something wrong. Refresh counted "undefined" faults when the robot did
   not answer, the hint of a fault named a button that does not exist, and the hint after a power-on left out the

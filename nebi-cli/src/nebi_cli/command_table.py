@@ -343,9 +343,9 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         ),
         ("nebi follow spotlight --for 30s", "nebi follow spotlight"),
         notes="Runs until it ends, and says why: stopped_reason is duration, interrupted (Ctrl+C, SIGTERM) or released (the "
-        "target was lost, or somebody released it or put the robot in another mode). The target is also released within 2 s "
-        "when this process is killed or frozen (frozen while it starts: 2 s after the start). Through the agent API, it ends "
-        "when the caller hangs up, and after 10 minutes at most.",
+        "target was lost, somebody released it or put the robot in another mode, or another follow took its place). The "
+        "target is also released within 2 s when this process is killed or frozen (frozen while it starts: 2 s after the "
+        "start). Through the agent API, it ends when the caller hangs up, and after 10 minutes at most.",
         moves_robot=True, motion_kind="body",
     ),
     Cmd("unfollow", "follow", "Stop following/tracking and return to manual mode.", (), ("nebi unfollow",)),

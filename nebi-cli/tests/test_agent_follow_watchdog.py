@@ -5,6 +5,7 @@ nor a heartbeat is there. `nebi follow` sends the heartbeats itself until it end
 from __future__ import annotations
 
 import asyncio
+import functools
 import http.client
 import json
 import os
@@ -191,7 +192,7 @@ def test_the_watchdog_waits_for_a_follow_whose_robot_is_slow_to_start_tracking(d
     assert result["stopped_reason"] == "duration" and in_manual_without_target(sim)
 
 
-@pytest.mark.parametrize("end", ["unfollow", "follow_end", "stop"])
+@pytest.mark.parametrize("end", ["unfollow", "follow_end", "stop", "estop"])
 def test_a_follow_that_is_ended_while_the_robot_enters_spotlight_puts_it_back_in_manual(
     daemon, spotlight_answers_late, end
 ) -> None:
@@ -207,6 +208,36 @@ def test_a_follow_that_is_ended_while_the_robot_enters_spotlight_puts_it_back_in
             page.send_text('{"type": "heartbeat"}')
         assert reply.result()["error"]["code"] == "FOLLOW_CANCELLED"
         assert in_manual_without_target(sim)
+
+
+def test_a_follow_that_an_estop_ends_as_it_starts_leaves_the_target_that_somebody_selected_since(
+    daemon, spotlight_answers_late
+) -> None:
+    """It learns about the E-STOP when the robot answers, and the robot holds the new selection by then."""
+    call, http, sim = daemon
+    spotlight_answers_late(4 * TIMEOUT_S)
+    with http.websocket_connect("/ws/control") as page, ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(call, "follow", style="spotlight", detach=True)
+        assert wait_for(lambda: in_spotlight(sim))
+        assert call("estop")["ok"]
+        assert call("track", target="202")["ok"]  # the pet, while the follow locked the nearest person
+        while not reply.done():
+            page.receive_text()
+            page.send_text('{"type": "heartbeat"}')
+        assert reply.result()["error"]["code"] == "FOLLOW_CANCELLED"
+        assert wait_for(lambda: sim.locked_target_id == 202, timeout=1.0) and in_spotlight(sim)
+
+
+def test_a_follow_that_starts_while_another_runs_takes_its_place(daemon) -> None:
+    """The first one used to go on, and its end ended the second one."""
+    call, _http, sim = daemon
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(call, "follow", style="spotlight", **{"for": 2})
+        assert wait_for(lambda: in_spotlight(sim))
+        time.sleep(0.5)  # past its start: one that is still starting is cancelled
+        second = call("follow", style="spotlight", **{"for": 4})
+        assert first.result(timeout=1.0)["result"]["stopped_reason"] == "released"
+    assert second["result"]["stopped_reason"] == "duration" and second["result"]["held_s"] >= 4.0
 
 
 def test_a_stop_that_does_not_reach_the_robot_is_asked_again_whoever_is_watching(daemon, monkeypatch) -> None:
@@ -237,6 +268,27 @@ def test_a_follow_that_is_ended_while_it_starts_leaves_the_robot_in_the_mode_tha
         assert call("mode", mode="ego")["ok"] and call("stop")["ok"]
         assert reply.result(timeout=5.0)["error"]["code"] == "FOLLOW_CANCELLED"
     assert not sim.tracking_enabled and sim.sub_mode == int(CameraSubMode.EGO_INTERACTION)
+
+
+@pytest.mark.parametrize("end", ["unfollow", "follow_end"])
+def test_a_release_that_the_robot_answers_late_does_not_end_the_next_follow(daemon, monkeypatch, end) -> None:
+    call, _http, sim = daemon
+    assert call("follow", style="spotlight", detach=True)["ok"]
+    publish = sim.bus.publish
+
+    def answer_the_release_late(topic: str, **fields: Any) -> None:
+        if topic == "/cmd/tracking/ctrl_cmd_ack" and not fields["start_tracking"]:
+            asyncio.get_running_loop().call_later(1.0, functools.partial(publish, topic, **fields))
+        else:
+            publish(topic, **fields)
+
+    monkeypatch.setattr(sim.bus, "publish", answer_the_release_late)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        release = pool.submit(call, end)
+        assert wait_for(lambda: not sim.tracking_enabled)
+        follow = pool.submit(call, "follow", style="spotlight", **{"for": 2})
+        assert release.result(timeout=5.0)["ok"]
+        assert follow.result(timeout=10.0)["result"]["stopped_reason"] == "duration"
 
 
 def test_the_end_of_a_follow_does_not_stop_whoever_drives(daemon) -> None:
@@ -295,16 +347,55 @@ def served(tmp_path, monkeypatch) -> Iterator[tuple[Callable[..., subprocess.Pop
         thread.join(timeout=15.0)
 
 
+def start_call(command: str, **args: Any) -> http.client.HTTPConnection:
+    """Send a call to the agent API of the `served` server. Its caller can read the reply on the connection, or hang up."""
+    caller = http.client.HTTPConnection("127.0.0.1", int(os.environ["NEBI_PORT"]), timeout=10.0)
+    body = json.dumps({"command": command, "args": args})
+    caller.request("POST", "/agent/call", body, {"Content-Type": "application/json"})
+    return caller
+
+
 def test_a_follow_of_the_agent_api_ends_when_its_caller_hangs_up(served) -> None:
     """The daemon keeps it alive for the caller, so the watchdog would not end it."""
     _nebi, sim = served
-    body = json.dumps({"command": "follow", "args": {"style": "spotlight", "for": 60}})
-    caller = http.client.HTTPConnection("127.0.0.1", int(os.environ["NEBI_PORT"]), timeout=10.0)
-    caller.request("POST", "/agent/call", body, {"Content-Type": "application/json"})
+    caller = start_call("follow", style="spotlight", **{"for": 60})
     assert wait_for(lambda: in_spotlight(sim), timeout=10.0)
     assert not wait_for(lambda: not in_spotlight(sim), timeout=2.6)
     caller.close()
     assert wait_for(lambda: in_manual_without_target(sim), timeout=1.5)
+
+
+@pytest.mark.parametrize("hangs_up", [True, False], ids=["whose caller hung up", "whose caller waits"])
+def test_a_follow_that_was_stopped_as_it_started_does_not_end_the_next_one(served, spotlight_answers_late, hangs_up) -> None:
+    """It learns that it is over when the robot answers, and the next one is there by then."""
+    _nebi, sim = served
+    spotlight_answers_late(1.5)
+    first = start_call("follow", style="spotlight", **{"for": 60})
+    assert wait_for(lambda: in_spotlight(sim), timeout=10.0)
+    if hangs_up:
+        first.close()
+    assert json.loads(start_call("stop").getresponse().read())["ok"]
+    assert wait_for(lambda: in_manual_without_target(sim))
+    second = start_call("follow", style="spotlight", **{"for": 60})
+    assert wait_for(lambda: in_spotlight(sim))
+    if not hangs_up:
+        assert json.loads(first.getresponse().read())["error"]["code"] == "FOLLOW_CANCELLED"
+    assert not wait_for(lambda: not in_spotlight(sim), timeout=2.5)
+    second.close()
+
+
+def test_a_follow_whose_caller_hung_up_as_it_started_leaves_the_one_that_the_caller_asked_for_again(
+    served, spotlight_answers_late
+) -> None:
+    """Nothing ended in between, so both used to have the same number."""
+    _nebi, sim = served
+    spotlight_answers_late(1.5)
+    first = start_call("follow", style="spotlight", **{"for": 60})
+    assert wait_for(lambda: in_spotlight(sim), timeout=10.0)
+    first.close()
+    second = start_call("follow", style="spotlight", **{"for": 60})
+    assert not wait_for(lambda: not in_spotlight(sim), timeout=3.0)  # past the moment when the first one gives up
+    second.close()
 
 
 def test_nebi_follow_holds_spotlight_for_its_duration(served) -> None:

@@ -126,7 +126,8 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
   reconnecting as long as it waits. Between two clients, `NebiServerManager` keeps the stop, and whoever connects next sends it.
   The page shows the banner with Resume from `telemetry.is_paused`, `estop_unconfirmed` and `estop_waiting` in the status push.
 - `/ws/audio`, `/ws/h265` and `/api/audio/record_toggle` were removed (no consumers).
-- Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory`.
+- Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory --timeout-graceful-shutdown 2`. Without
+  that limit, Ctrl+C waits for whoever watches the MJPEG video (`SHUTDOWN_GRACE_S` in `app.py`).
 
 ## Extensions in the cockpit
 

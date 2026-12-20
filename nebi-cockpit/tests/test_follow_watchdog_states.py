@@ -149,6 +149,20 @@ def test_which_published_messages_arm_the_watchdog(topic: str, msg: Any, expecte
     assert classify(topic, msg) == expected
 
 
+def test_arm_requests_counts_the_requests_that_arm_the_watchdog_and_no_other(rig: Rig) -> None:
+    """What `nebi follow` compares, to know whether somebody selected a target or asked for Spotlight since it began."""
+    before = rig.watchdog.arm_requests
+    for topic, msg in [
+        (CTRL_CMD, lock_msg()),
+        (MISSION_REQUEST, mission_msg(SPOTLIGHT)),
+        (CTRL_CMD, lock_msg(0)),
+        (MISSION_REQUEST, mission_msg(MANUAL)),
+        ("/cmd/rc/joystick", lock_msg()),
+    ]:
+        rig.watchdog.on_publish(topic, msg)
+    assert rig.watchdog.arm_requests == before + 2
+
+
 def test_t1_t3_t4_armed_kept_alive_then_stopping(rig: Rig) -> None:
     rig.robot.report(tracking=False)
     assert rig.state == DISARMED

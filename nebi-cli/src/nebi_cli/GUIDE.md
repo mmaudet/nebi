@@ -88,9 +88,10 @@ Find a person and keep them in frame:
     nebi targets                                # pick an id (it must be in view)
     nebi track 3 && nebi follow spotlight --for 30s   # the gimbal keeps them framed; the robot does not follow them
     # It runs for that long, then releases the target and puts the camera back to Manual. result.stopped_reason: duration |
-    # released (the target was lost, or somebody released it or put the robot in another mode) | interrupted. Without
-    # --for it runs until Ctrl+C or SIGTERM, which `nebi run` and the agent API refuse. Drive, look or read the events from
-    # another process meanwhile: the end of the follow does not stop them. `nebi unfollow` ends it from there.
+    # released (the target was lost, somebody released it or put the robot in another mode, or another follow took its
+    # place) | interrupted. Without --for it runs until Ctrl+C or SIGTERM, which `nebi run` and the agent API refuse.
+    # Drive, look or read the events from another process meanwhile: the end of the follow does not stop them.
+    # `nebi unfollow` ends it from there.
     # `nebi follow trail|parallel|lead|orbit` (the robot driving after them) is not available yet: it fails with
     # FOLLOW_NOT_AVAILABLE. The style is required: a bare `nebi follow` is a usage error. If `follow spotlight` fails with
     # TRACKING_NOT_STARTED, the robot did not start tracking the person it selected: `nebi track <id>` one yourself. With

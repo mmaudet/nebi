@@ -64,7 +64,7 @@ def _in_spotlight(t: RobotTelemetrySnapshot) -> bool:
 
 
 def _follow_cancelled() -> AgentError:
-    return AgentError("FOLLOW_CANCELLED", "A release or a stop came as the follow was starting: its target is released.")
+    return AgentError("FOLLOW_CANCELLED", "A release, a stop, an E-STOP or another follow came as this follow was starting.")
 
 
 @dataclass
@@ -78,7 +78,7 @@ class _Odometer:
 
 
 class LocomotionCommands(CommandGroup):
-    _follow_ends = 0  # +1 for every release and stop: the follows that were started before are over
+    _follow_ends = 0  # +1 for every release, stop and new follow: the follows that were started before are over
     _estops = 0  # +1 for every E-STOP: a follow that is still starting gives up then, one that has started goes on
 
     # ------------------------------------------------------------------ posture / stop
@@ -485,10 +485,18 @@ class LocomotionCommands(CommandGroup):
         elif not 0 < for_s <= MAX_FOLLOW_S:
             raise bad_arg(f"A follow of more than 0 and at most {MAX_FOLLOW_S:.0f} s is possible here.")
         caller_gone = a.get("_caller_gone")
+        self._follow_ends += 1  # it takes the place of the follow that runs or starts, whose end must not end this one
         follow_id, estops = self._follow_ends, self._estops
+        asked_before, asked_here = self.manager.watchdog.arm_requests, 0
 
-        def cancelled() -> bool:
-            return (self._follow_ends, self._estops) != (follow_id, estops)
+        async def cancelled() -> bool:
+            """By a release, a stop, an E-STOP or another follow, or by a caller that hung up."""
+            gone = caller_gone is not None and await caller_gone()
+            return gone or (self._follow_ends, self._estops) != (follow_id, estops)
+
+        def taken_over() -> bool:
+            """Somebody selected a target or asked for Spotlight since this follow began: what the robot holds is theirs."""
+            return self.manager.watchdog.arm_requests > asked_before + asked_here
 
         if not c.tracking.has_target:
             people = sorted(
@@ -502,17 +510,16 @@ class LocomotionCommands(CommandGroup):
                     hint="`nebi look --annotate` to see the scene, turn toward someone, then `nebi track <id>`.",
                 )
             await c.tracking.lock_target(people[0].target_id)
+            asked_here += 1
             a["_warnings"].append(f"Auto-locked nearest target #{people[0].target_id} ({people[0].label}).")
         if not c.tracking.is_tracking:
             # Spotlight needs a target that is being tracked, and the robot starts tracking a moment after the selection
-            tracked = await self._wait_for_start(
-                lambda: c.tracking.is_tracking or cancelled(), TRACKING_START_WAIT_S, caller_gone
-            )
-            if cancelled():
-                await self._release(c, to_manual=False)
-                raise _follow_cancelled()
+            tracked = await self._wait_for_start(lambda: c.tracking.is_tracking, TRACKING_START_WAIT_S, cancelled)
             if not tracked:
-                await self._release(c, to_manual=False)
+                was_cancelled = await cancelled()
+                await self._give_up(c, follow_id, to_manual=False, taken_over=taken_over())
+                if was_cancelled:
+                    raise _follow_cancelled()
                 raise AgentError(
                     "TRACKING_NOT_STARTED",
                     f"The robot did not start tracking the selected target within {TRACKING_START_WAIT_S:g} s.",
@@ -522,10 +529,12 @@ class LocomotionCommands(CommandGroup):
         if a.get("distance"):
             a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
         result = {"following": locked, "style": style, **await c.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)}
+        asked_here += 1
         # `_follow_goes_on` looks at it too
-        await self._wait_for_start(lambda: _in_spotlight(t) or cancelled(), SHOWN_WITHIN_S, caller_gone)
-        if cancelled():
-            await self._release(c, to_manual=not self.manager.watchdog.left_for_another_mode(c))
+        await self._wait_for_start(lambda: _in_spotlight(t), SHOWN_WITHIN_S, cancelled)
+        if await cancelled():
+            to_manual = not self.manager.watchdog.left_for_another_mode(c)
+            await self._give_up(c, follow_id, to_manual=to_manual, taken_over=taken_over())
             raise _follow_cancelled()
         if for_s is None:
             return {**result, "follow_id": follow_id, "lasts": self.manager.watchdog.lifetime_note(), "stop_with": "nebi unfollow",
@@ -535,19 +544,25 @@ class LocomotionCommands(CommandGroup):
                 "summary": f"kept target #{locked} in frame ({style}) for {held_s:.0f} s, until: {reason}"}
 
     async def _wait_for_start(
-        self, shown: Callable[[], bool], timeout: float, caller_gone: Callable[[], Awaitable[bool]] | None
+        self, shown: Callable[[], bool], timeout: float, cancelled: Callable[[], Awaitable[bool]]
     ) -> bool:
-        """`wait_until` that keeps the watchdog quiet, which would take a slow start for a follow that nobody controls. A
-        caller that hangs up cancels the follow, as a release does."""
+        """`wait_until` that keeps the watchdog quiet, which would take a slow start for a follow that nobody controls. False at
+        once when the follow is cancelled."""
         deadline = time.monotonic() + timeout
-        while True:
-            if caller_gone is not None and await caller_gone():
-                self._end_follows()
-            else:
-                self.manager.watchdog.alive()
+        while not await cancelled():
+            self.manager.watchdog.alive()
             if (done := shown()) or time.monotonic() >= deadline:
                 return done
             await asyncio.sleep(START_TICK_S)
+        return False
+
+    async def _give_up(self, c: AsyncNebiClient, follow_id: int, *, to_manual: bool, taken_over: bool) -> None:
+        """Release what a follow that is still starting has asked for. Nothing when somebody else ended it, who released it, nor
+        when somebody asked for a target or Spotlight since it began: what the robot holds is theirs, and the watchdog releases
+        it when nobody keeps it alive."""
+        if self._follow_ends == follow_id and not taken_over:
+            self._end_follows()
+            await self._release(c, to_manual=to_manual)
 
     async def _hold_follow(
         self, follow_id: int, for_s: float, caller_gone: Callable[[], Awaitable[bool]] | None
@@ -609,11 +624,19 @@ class LocomotionCommands(CommandGroup):
         return {"following": None, **await self._release(c, to_manual=True), "summary": "stopped following; manual mode"}
 
     async def _release(self, c: AsyncNebiClient, *, to_manual: bool) -> dict[str, Any]:
-        try:
-            await c.tracking.unlock_target()
-        except NebiError:  # nothing locked: switching to manual below is what matters
-            logger.debug("unlock_target failed", exc_info=True)
-        result = await c.motion.start_manual_camera_mode() if to_manual else {}  # raises when the robot does not enter Manual
+        """Both requests leave before the robot answers either, so they never undo what is started in the meantime. Manual comes
+        first: the order that was checked on a real LZ100 (https://github.com/mmaudet/nebi/issues/10)."""
+
+        async def manual() -> dict[str, Any]:
+            return await c.motion.start_manual_camera_mode() if to_manual else {}  # raises when the robot does not enter Manual
+
+        async def unlock() -> None:
+            try:
+                await c.tracking.unlock_target()
+            except NebiError:  # nothing locked: Manual is what matters
+                logger.debug("unlock_target failed", exc_info=True)
+
+        result, _ = await asyncio.gather(manual(), unlock())
         t = c.telemetry  # the reply's `state` comes from it: let it show the release
         await wait_until(
             lambda: not t.tracking_active and (not to_manual or t.sub_mode == int(CameraSubMode.MANUAL)), SHOWN_WITHIN_S

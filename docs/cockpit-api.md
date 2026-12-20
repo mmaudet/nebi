@@ -43,7 +43,8 @@ Everything the cockpit page shows. `/ws/control` pushes the same object about 15
 - `video`: the frames decoded so far, and their size.
 - `control`: what keeps a lock or Spotlight alive, see `POST /api/control/heartbeat`.
 - `maintenance`: whether the server was started with `--allow-maintenance`.
-- `estop_unconfirmed`: an emergency stop was sent, and the robot does not report the pause.
+- `estop_unconfirmed`: an emergency stop was asked for, and the robot does not report the pause.
+- `estop_waiting`: an emergency stop waits for a robot that is out of reach, also when another one is connected.
 
 ### `GET /api/extensions`
 
@@ -200,9 +201,15 @@ Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`.
 Pause the robot. Sent again, it changes nothing: only `/resume` releases the pause. `is_paused` is what the robot
 reports (None: nothing), `ok` says whether it reports the pause, and if it does not, `hint` says what that means.
 
+While the robot is out of reach, the stop waits: it goes out as soon as the same robot is connected again, unless
+`/resume` takes it back first or the cockpit ends. One that is asked before the first connection, or while a connection
+is being made, goes to the robot that is then connected.
+
 ### `POST /api/motion/resume`
 
-Release the pause, or take back a stop that the robot never confirmed. Same answer as `/estop`, the other way round.
+Release the pause, or take back a stop that the robot never confirmed or that waits for it. Same answer as `/estop`, the
+other way round. No release waits for a robot that is out of reach: if it is paused once it is connected again, resume
+it then.
 
 ### `POST /api/motion/jump`
 

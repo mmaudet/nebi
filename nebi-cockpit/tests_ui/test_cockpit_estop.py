@@ -75,9 +75,31 @@ def test_the_pause_stays_on_the_page_while_the_link_is_down(cockpit, page) -> No
         }"""
     )
     page.request.post(f"{cockpit.url}/api/sim/link_drop", data={"duration_sec": 4.2})  # longer than the heartbeat timeout
-    expect(banner).to_contain_text("does not report the pause")
+    expect(banner).to_contain_text("out of reach")
     expect(banner).to_contain_text("Robot paused")  # the link is back, and the robot still paused
     assert page.evaluate("() => window.timesHidden") == 0
+
+
+def test_a_stop_pressed_while_the_link_is_down_waits_on_the_page_then_pauses_the_robot(cockpit, page) -> None:
+    banner = page.locator("#estop-banner")
+    page.request.post(f"{cockpit.url}/api/sim/link_drop", data={"duration_sec": 4.2})
+    expect(page.locator("#conn-stage-badge")).to_contain_text("RECONNECTING")  # the server has noticed
+    answer = press_estop(page)
+    assert (answer["ok"], answer["is_paused"]) == (False, None)
+    expect(page.locator("#toast-container .toast.error")).to_contain_text("out of reach")
+    expect(banner).to_contain_text("The stop goes out as soon as that robot is connected again")
+    expect(banner).to_contain_text("Robot paused", timeout=15_000)
+    assert is_paused(cockpit.telemetry())
+
+
+def test_resume_takes_back_a_stop_that_waits_for_a_robot(cockpit, page) -> None:
+    banner = page.locator("#estop-banner")
+    page.request.post(f"{cockpit.url}/api/connection/disconnect")
+    press_estop(page)
+    expect(banner).to_contain_text("out of reach")
+    page.click("#btn-resume")
+    expect(banner).to_be_hidden()
+    expect(page.locator("#toast-container")).to_contain_text("No stop waits any more")
 
 
 def test_the_resume_button_is_far_from_estop(page) -> None:
@@ -89,24 +111,40 @@ def test_the_resume_button_is_far_from_estop(page) -> None:
     assert resume["x"] + resume["width"] < page.viewport_size["width"] / 2 < stop["x"]
 
 
-def test_a_stop_that_the_robot_does_not_confirm_is_shown_as_such(page) -> None:
-    """The simulator always confirms: the page gets the answer and the status of a robot that does not."""
-    hint = "The stop was sent, but the robot does not report the pause: it may still move"
-    page.route(f"**{ESTOP}", lambda route: route.fulfill(json={"ok": False, "seq": 1, "is_paused": False, "hint": hint}))
+def change_status(page, fields: dict) -> None:
+    """The page gets the status messages of the server with these fields, as they are when each message comes."""
 
-    def unconfirmed(socket) -> None:
+    def connect(socket) -> None:
         server = socket.connect_to_server()
 
         def relay(message) -> None:
             status = json.loads(message)
             if status.get("type") == "status":
-                status["estop_unconfirmed"] = True
+                status |= fields
             socket.send(json.dumps(status))
 
         server.on_message(relay)
 
-    page.route_web_socket("**/ws/control", unconfirmed)
+    page.route_web_socket("**/ws/control", connect)
     page.reload()
+
+
+def test_a_stop_that_waits_for_another_robot_than_the_connected_one_is_shown(page) -> None:
+    fields = {"estop_waiting": True}
+    change_status(page, fields)
+    expect(page.locator("#estop-banner")).to_contain_text("Emergency stop waiting")
+    expect(page.locator("#btn-resume")).to_be_visible()
+
+    fields["estop_waiting"] = False  # somebody took it back
+    expect(page.locator("#estop-banner")).to_be_hidden()
+    assert "no longer paused" not in page.locator("#toast-container").inner_text()  # the connected robot never was
+
+
+def test_a_stop_that_the_robot_does_not_confirm_is_shown_as_such(page) -> None:
+    """The simulator always confirms: the page gets the answer and the status of a robot that does not."""
+    hint = "The stop was sent, but the robot does not report the pause: it may still move"
+    page.route(f"**{ESTOP}", lambda route: route.fulfill(json={"ok": False, "seq": 1, "is_paused": False, "hint": hint}))
+    change_status(page, {"estop_unconfirmed": True})
     expect(page.locator("#estop-banner")).to_contain_text("it may still move")
     expect(page.locator("#estop-banner")).not_to_contain_text("Robot paused")
     expect(page.locator("#btn-resume")).to_be_visible()

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from nebi.ble import NebiBleClient
 from nebi.client import AsyncNebiClient
+from nebi.domains.motion import STOP_TAKEN_BACK, STOP_WAITS
 from nebi.exceptions import NebiError, NebiNotConnectedError
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST, ConnectionFlow, ConnectionStage
@@ -104,6 +105,11 @@ class NebiServerManager:
         self.last_conn_request: ConnectionSwitchBody = ConnectionSwitchBody(mode="simulator")
         self.last_ble_credentials: dict[str, Any] | None = None
 
+        # Emergency stops that wait for a robot while no client can keep them: the serial numbers of the robots that they are
+        # meant for, "" for whichever comes first.
+        self._kept_stops: set[str] = set()
+        self._last_robot = ""  # the serial number of the robot that was connected last
+
     # ------------------------------------------------------------------ link state (manager-level)
 
     @property
@@ -153,19 +159,57 @@ class NebiServerManager:
         if c is not None and c.connected:
             c.camera.request_keyframe()
 
-    def _attach(self, client: AsyncNebiClient) -> None:
+    async def _attach(self, client: AsyncNebiClient) -> None:
         client.add_video_listener(self.video_hub.on_h265_access_unit)
         client.add_publish_listener(self.watchdog.on_publish)  # every command, whatever way it came in
         client.camera.request_keyframe()
         self.client = client
         self.active_flow = client.flow
+        if kept := self._stops_kept_for(client):
+            await client.motion.emergency_stop()
+            self._kept_stops -= kept  # not before: a newer connection request may cancel this one
 
     async def _drop_client(self) -> None:
         if self.client is not None:
             await self.watchdog.release_before_close("the cockpit dropped its robot link")
             client, self.client = self.client, None
+            self._last_robot = client.telemetry.serial_number
+            if client.motion.stop_asked:
+                self._kept_stops.add(self._last_robot)
             await client.close()
         self.video_hub.reset_decoder()
+
+    # ------------------------------------------------------------------ emergency stop
+
+    @property
+    def stop_asked(self) -> bool:
+        """An emergency stop was asked for and has not ended. If its robot is out of reach, only this process knows of it."""
+        return bool(self._kept_stops) or (self.client is not None and self.client.motion.stop_asked)
+
+    def _stops_kept_for(self, client: AsyncNebiClient) -> set[str]:
+        """All of them for a robot that does not say which one it is."""
+        robot = client.telemetry.serial_number
+        return self._kept_stops & {robot, ""} if robot else set(self._kept_stops)
+
+    async def emergency_stop(self) -> dict[str, Any]:
+        """`MotionController.emergency_stop()`, which also works without a client. The stop then waits for the robot that was
+        connected last, or, while a connection is being made, for whichever robot that is."""
+        if self.client is not None:
+            return await self.client.motion.emergency_stop()
+        self._kept_stops.add("" if self.link_busy else self._last_robot)
+        return dict(STOP_WAITS)
+
+    async def resume(self) -> dict[str, Any]:
+        """`MotionController.resume()`, if the robot of this link is paused or was asked to stop. If not, it takes back the stops
+        that wait for another one. With no stop at all, it is an error to have no link."""
+        client = self.client
+        if client is None or not client.motion.may_be_paused:
+            if self._kept_stops:
+                self._kept_stops.clear()
+                return dict(STOP_TAKEN_BACK)
+            client = self.require_client()
+        self._kept_stops -= self._stops_kept_for(client)
+        return await client.motion.resume()
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -235,7 +279,7 @@ class NebiServerManager:
         if client.bootstrapped_ap_credentials is not None:
             fresh_creds = client.bootstrapped_ap_credentials.to_dict()
             self.last_ble_credentials = fresh_creds
-        self._attach(client)
+        await self._attach(client)
         status = self.status_dict()
         if fresh_creds is not None:  # the full hotspot password only goes to the request that fetched it
             status["ble_credentials"] = fresh_creds
@@ -330,7 +374,7 @@ class NebiServerManager:
         if "softap_credentials" in summary:
             self.last_ble_credentials = summary["softap_credentials"]
         if lan_client is not None:
-            self._attach(lan_client)
+            await self._attach(lan_client)
         return {"ok": True, **summary, "connection": self.connection_summary()}
 
     async def ble_bootstrap(self, body: BleBootstrapBody) -> dict[str, Any]:
@@ -481,7 +525,8 @@ class NebiServerManager:
                 "telemetry": None,
                 "video": {"frames_decoded": self.video_hub.frames_decoded},
                 "control": self.watchdog.status(),
-                "estop_unconfirmed": False,
+                "estop_unconfirmed": bool(self._kept_stops),
+                "estop_waiting": bool(self._kept_stops),
             }
         return {
             "connected": self.client.connected,
@@ -495,4 +540,5 @@ class NebiServerManager:
             },
             "control": self.watchdog.status(),
             "estop_unconfirmed": self.client.motion.stop_unconfirmed,
+            "estop_waiting": bool(self._kept_stops) or self.client.motion.stop_waits,
         }

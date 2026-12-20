@@ -121,8 +121,10 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
 - **180° turn:** the page asks for it on `/ws/control` and holds it like a stick (`HeldTurn`), because a frozen page would keep
   an HTTP request open. `MotionController.turn()` ends it on a stick, a stop, an E-STOP or a lost link.
 - **Emergency stop:** `PauseSwitch` (`nebi/domains/_pause.py`) decides when joystick bit 58 may change: once for a stop,
-  whatever the number of presses, and once for `resume()`. The bit keeps its value across the reconnections of a client. The
-  page shows the banner with Resume from `telemetry.is_paused` and `estop_unconfirmed` in the status push.
+  whatever the number of presses, and once for `resume()`. The bit keeps its value across the reconnections of a client, and a
+  stop asked while the robot is out of reach, or lost with the link, goes out in the next session. The client goes on
+  reconnecting as long as it waits. Between two clients, `NebiServerManager` keeps the stop, and whoever connects next sends it.
+  The page shows the banner with Resume from `telemetry.is_paused`, `estop_unconfirmed` and `estop_waiting` in the status push.
 - `/ws/audio`, `/ws/h265` and `/api/audio/record_toggle` were removed (no consumers).
 - Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory`.
 

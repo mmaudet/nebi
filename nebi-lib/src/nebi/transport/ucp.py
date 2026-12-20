@@ -669,7 +669,7 @@ class UcpClient:
             try:
                 await asyncio.wait_for(self._ack_event.wait(), timeout=per_try)
                 break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 continue
 
         if not self._connected:

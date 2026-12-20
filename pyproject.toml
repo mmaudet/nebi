@@ -7,7 +7,7 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 130
-target-version = "py310"
+target-version = "py311"
 src = [
     "nebi-lib/src",
     "nebi-lib/tests",
@@ -31,6 +31,7 @@ ignore = [
     "RUF001", "RUF002", "RUF003",                          # unicode in strings/comments (Chinese firmware names, symbols)
     "E501",                                                # long lines handled by review, not enforced
     "SIM105", "PLW0603", "PLC0415",                        # contextlib.suppress, globals, lazy imports of heavy optional deps
+    "ASYNC109",                                            # asyncio.timeout() would take `timeout` out of the SDK's public signatures
 ]
 
 [tool.ruff.lint.isort]
@@ -41,9 +42,15 @@ known-first-party = ["nebi", "nebi_cockpit", "nebi_cli", "nebi_voice", "nebi_pat
 "tests/*" = ["PLR", "B", "S"]
 # nebi-voice DSP: signal-chain functions take many positional knobs; int(round(numpy float)) is deliberate
 "nebi-voice/src/nebi_voice/*" = ["PLR0917", "RUF046"]
+# ConnectionFlow and ConnectionStage stay (str, Enum): StrEnum would turn str(member) and f-strings from
+# "ConnectionFlow.AUTO" into "auto" in the public SDK
+"nebi-lib/src/nebi/types.py" = ["UP042"]
+# Frozen packages: their code is not rewritten for the newer target version
+"nebi-ai/*" = ["UP041"]
+"nebi-patch/*" = ["UP017", "UP036", "UP041"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 files = [
     "nebi-lib/src/nebi",
     "nebi-cockpit/src/nebi_cockpit",

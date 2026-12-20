@@ -132,7 +132,7 @@ async def join_os_wifi(ssid: str, password: str = "", interface: str | None = No
     )
     try:
         out_b, err_b = await asyncio.wait_for(proc.communicate(stdin_data), timeout=18.0)
-    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+    except (TimeoutError, asyncio.CancelledError) as exc:
         try:
             proc.kill()
         except ProcessLookupError:

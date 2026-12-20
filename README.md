@@ -38,7 +38,7 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 
 ## Install
 
-Python 3.10 or newer.
+Python 3.11 or newer.
 
 ```bash
 pip install nebi-cli nebi-voice       # the `nebi` CLI + cockpit + SDK, and the robot voice

@@ -5,7 +5,7 @@ contributing you agree that your contribution is licensed under the [Apache Lice
 
 ## Development setup
 
-One venv for the whole monorepo, at `nebi/.venv` (Python >= 3.10):
+One venv for the whole monorepo, at `nebi/.venv` (Python >= 3.11):
 
 ```bash
 cd nebi
@@ -57,8 +57,8 @@ files. Edit the root files, then copy them: `for p in nebi-lib nebi-cockpit nebi
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every push to `main` and every pull request,
-on Linux with Python 3.10–3.14 and on macOS, and builds and smoke-tests the four wheels. To reproduce another
-Python version locally: `PYTHON=python3.10 NEBI_VENV=/tmp/venv310 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv310 scripts/check.sh`.
+on Linux with Python 3.11–3.14 and on macOS, and builds and smoke-tests the four wheels. To reproduce another
+Python version locally: `PYTHON=python3.11 NEBI_VENV=/tmp/venv311 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv311 scripts/check.sh`.
 
 ## Releasing
 

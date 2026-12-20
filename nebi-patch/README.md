@@ -50,7 +50,7 @@ Because `S99ota_update_check.sh` runs `ota_tool -b` immediately at Linux boot (c
 
 ## Requirements
 
-- Python 3.10+ (standard library only on 3.11+, `tomli` on 3.10; install `nebi-patch[nebi]` for Zenoh V2
+- Python 3.11+ (standard library only; install `nebi-patch[nebi]` for Zenoh V2
   `Upload-Token` minting, pre-flight checks, and `--trigger`)
 - `e2fsprogs` (`brew install e2fsprogs` on macOS, `apt install e2fsprogs` on Debian/Ubuntu)
 

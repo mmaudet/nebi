@@ -198,7 +198,7 @@ class ZenohUcpClientTunnel:
         if not self._ready:
             try:
                 await asyncio.wait_for(self._ack_event.wait(), timeout=timeout)
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise TimeoutError("Zenoh-over-UCP tunnel 0xA4->0xA5 link ready barrier timed out") from exc
 
     async def _handle_local_zenoh_tcp(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

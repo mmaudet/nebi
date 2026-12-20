@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from nebi_ai.agent import PetAgentSession
 from nebi_ai.config import LIVE_MODEL_PRESETS, LIVE_VOICE_PRESETS, MODEL_PRESETS
+from nebi_cockpit.security import SecurityConfig, SecurityMiddleware
 
 _QUICK_ACTIONS: dict[str, tuple[str, dict[str, Any]]] = {
     "stand": ("stand", {}),
@@ -63,8 +64,13 @@ def create_web_app(
     *,
     manage_lifecycle: bool = True,
     start_autonomy: bool = True,
+    bind_host: str = "127.0.0.1",
+    token: str | None = None,
 ) -> FastAPI:
-    """Create the FastAPI application backing the `nebi-ai` Web UI."""
+    """Create the FastAPI application backing the `nebi-ai` Web UI, behind the cockpit's Host, Origin and token checks.
+
+    `bind_host` is the address it is served on. `token` is what other machines must present: `PYNEBI_TOKEN` when not given,
+    and without one they are refused."""
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -80,11 +86,19 @@ def create_web_app(
                 await session.bridge.stop()
 
     app = FastAPI(title="nebi-ai", lifespan=lifespan)
+    security = SecurityConfig.from_env(bind_host=bind_host, token=token)
+    app.add_middleware(SecurityMiddleware, get_config=lambda: security)
     cached_html = resources.files("nebi_ai").joinpath("web.html").read_text(encoding="utf-8")
+    auth_script = resources.files("nebi_cockpit").joinpath("static", "auth.js").read_text(encoding="utf-8")
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
         return HTMLResponse(content=cached_html, headers={"Cache-Control": "no-cache"})
+
+    @app.get("/static/auth.js")
+    async def auth_js() -> Response:
+        """The cockpit's script that takes the token from the page's URL and adds it to the page's requests."""
+        return Response(content=auth_script, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/info")
     async def api_info() -> dict[str, Any]:

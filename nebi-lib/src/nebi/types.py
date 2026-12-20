@@ -527,7 +527,7 @@ class RobotTelemetrySnapshot:
     topic_ts: dict[str, float] = field(default_factory=dict)
     posture_name: str = "UNKNOWN"
     velocity_mps: float = 0.0
-    yaw_deg: float = 0.0
+    yaw_deg: float = 0.0  # always 0: nothing sets it yet, nor the position below (https://github.com/mmaudet/nebi/issues/69)
     pitch_deg: float = 0.0
     roll_deg: float = 0.0
     gimbal_pitch_deg: float = 0.0

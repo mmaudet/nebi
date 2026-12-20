@@ -107,7 +107,7 @@ class PerceiveCommands(CommandGroup):
             "count": len(tg),
             "targets": tg,
             "note": "x,y = box center in image (0..1, 0,0 top-left). Lock with `nebi track <id>`, "
-            "keep it in frame with `nebi follow spotlight`.",
+            "keep it in frame with `nebi follow spotlight --for 30s`.",
         }
 
     # ------------------------------------------------------------------ look

@@ -111,15 +111,16 @@ or a script that called `POST /api/control/heartbeat` within 2 s. A page answers
 with `{"type": "heartbeat"}`, about twice a second, from its message handler (not from a timer: browsers slow the
 timers of a hidden tab). After 2 s without a live client the server centres the sticks, asks for Manual and releases the
 target, again every second until the telemetry shows no target, no Spotlight and no Follow (a robot that sends no tracking
-status for 5 s is judged on its mode alone). It does nothing else (no sit,
+status for 5 s is judged on its mode alone). A robot that is in another mode by then (companion, ego, on its way to the
+dock) stays there: only its target is released. The server does nothing else (no sit,
 no emergency stop), keeps its intent while the robot link is down and acts when the link is back, and logs why. Stopping
 the cockpit or disconnecting does the same first, in 2 s at most; a failure to release never prevents either, and after a
 disconnect the next connection to the same robot gets the release that the robot did not acknowledge. A follow that this
 server did not request (the robot's remote, the phone app) is left alone. `/api/status` and the pushed status carry
 `control`: `armed` (something is watched or being released), `clients` (the pages that answered within 2 s) and `last_stop`
 (`reason` and `at` of the last release that went through, which a returning page shows once). It lives in
-`NebiServerManager`, so the `nebi up` daemon has it too: `nebi track` and `nebi follow` return at once, and their reply
-says that the lock lasts only while a page is open or heartbeats arrive.
+`NebiServerManager`, so the `nebi up` daemon has it too: `nebi track` returns at once, and its reply says that the lock lasts
+only while a page is open or heartbeats arrive. `nebi follow` sends them until it ends.
 
 ## Extensions (server side)
 

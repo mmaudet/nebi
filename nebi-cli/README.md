@@ -13,8 +13,8 @@
 `nebi` is a JSON-speaking command line built for AI agents and scripts (part of the nebi monorepo), compatible
 with the Beni robot (LZ110/LZ100). The robot accepts one controller, so commands are executed by an **agent runtime
 that lives inside a nebi-cockpit app** — the user's running cockpit, or a standalone daemon — and the CLI itself is
-a thin, fast HTTP client. Every command is a bounded, structured call. The manual an agent reads is
-`src/nebi_cli/GUIDE.md` (`nebi guide`).
+a thin, fast HTTP client. Every command is a bounded, structured call, except `nebi follow spotlight` without `--for`,
+which runs until Ctrl+C. The manual an agent reads is `src/nebi_cli/GUIDE.md` (`nebi guide`).
 
 Depends on: `nebi`, `nebi-cockpit`.
 
@@ -23,7 +23,7 @@ nebi up --sim                      # or: nebi up --host 192.0.2.10 | --flow auto
 nebi guide                         # the manual an agent should read first
 nebi stand && nebi look --annotate # look -> JPEG path + detected targets
 nebi drive forward 1m              # odometry-closed, obstacle-aware, always ends stopped
-nebi turn left 90 ; nebi follow spotlight ; nebi unfollow
+nebi turn left 90 ; nebi follow spotlight --for 30s
 nebi wait 'docked=true' --timeout 3m ; nebi events --since 0 --wait 30s
 nebi run 'stand' 'drive forward 50cm' 'emote greet' 'look'
 nebi schema                        # machine-readable command/arg/exit-code spec

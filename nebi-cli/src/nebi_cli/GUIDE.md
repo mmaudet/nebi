@@ -21,7 +21,7 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
 - `error.hint` usually names the exact next command to run.
 - `warnings` are worth reading (open-loop estimates, mode conflicts, auto-actions).
 - Exit codes: 0 ok · 1 failed · 2 usage · 3 not connected/daemon down · 4 safety refusal · 5 timeout ·
-  130 interrupted (Ctrl-C / SIGTERM while moving: the robot was sent `stop`).
+  130 interrupted (Ctrl-C / SIGTERM while moving: the robot was sent `stop`, or the target of a follow was released).
 - `BAD_ARGUMENT` (exit 2) always means your arguments; `INTERNAL_ERROR` (exit 1) is a daemon-side problem,
   not your arguments — retry once, then try another approach.
 - Most results carry a one-line `result.summary`.
@@ -82,9 +82,11 @@ Go to something you see on the left:
 Find a person and keep them in frame:
     nebi wait 'targets>0' --timeout 20s || nebi turn left 90   # scan by turning
     nebi targets                                # pick an id (it must be in view)
-    nebi track 3 && nebi follow spotlight       # the gimbal keeps them framed; the robot does not follow them
-    nebi events --since 0 --wait 30s            # target_lost / mode changes while tracking
-    nebi unfollow
+    nebi track 3 && nebi follow spotlight --for 30s   # the gimbal keeps them framed; the robot does not follow them
+    # It runs for that long, then releases the target and puts the camera back to Manual. result.stopped_reason: duration |
+    # released (the target was lost, or somebody released it or put the robot in another mode) | interrupted. Without
+    # --for it runs until Ctrl+C or SIGTERM, which `nebi run` and the agent API refuse. Drive, look or read the events from
+    # another process meanwhile: the end of the follow does not stop them. `nebi unfollow` ends it from there.
     # `nebi follow trail|parallel|lead|orbit` (the robot driving after them) is not available yet: it fails with
     # FOLLOW_NOT_AVAILABLE. The style is required: a bare `nebi follow` is a usage error. If `follow spotlight` fails with
     # TRACKING_NOT_STARTED, the robot did not start tracking the person it selected: `nebi track <id>` one yourself. With
@@ -201,8 +203,10 @@ Examples: `posture=BALANCING`, `battery<20`, `targets>=1`, `docked=true,charging
   estimates by time (`feedback: "dead_reckoning"` + warning).
 - `turn` is timed open-loop (about ±15%). For precise alignment, turn in small steps and re-look.
 - `look` is the live stream (≈640–960 px wide); `photo` is full resolution but slower.
-- `track` and `follow` return at once and keep nothing alive: the lock is released after 2 s unless a cockpit page is
-  open on the daemon's server or `POST /api/control/heartbeat` arrives at least every 2 s (their reply warns of it).
+- `track` returns at once and keeps nothing alive: the lock is released after 2 s unless a cockpit page is open on the
+  daemon's server, a `nebi follow` runs, or `POST /api/control/heartbeat` arrives at least every 2 s (its reply warns of it).
+  `follow` sends those heartbeats itself, so it ends within 2 s when it is killed or frozen (frozen while it starts: 2 s
+  after the start). `follow --detach` returns at once, as `track` does.
 
 ## Discovery and connection
     nebi discover [--deep]          # USB-C, LAN, SoftAP, BLE

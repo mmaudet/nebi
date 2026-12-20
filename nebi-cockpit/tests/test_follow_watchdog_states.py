@@ -30,6 +30,7 @@ from nebi_cockpit.follow_watchdog import (
 
 SPOTLIGHT = int(CameraSubMode.SPOTLIGHT)
 MANUAL = int(CameraSubMode.MANUAL)
+OTHER_MODES = [{"mission_id": int(MissionId.PET)}, {"sub_mode": int(CameraSubMode.EGO_INTERACTION)}]
 
 
 def lock_msg(start_tracking: int = 1) -> Any:
@@ -50,8 +51,9 @@ class FakeRobot:
         self.connected = True
         self.telemetry = RobotTelemetrySnapshot()
         self.calls: list[str] = []
-        self.manual_failures = 0
+        self.manual_failures = self.unlock_failures = 0
         self.during_manual: Callable[[], None] | None = None
+        self.during_unlock: Callable[[], None] | None = None
         self.motion = SimpleNamespace(
             neutral=lambda: self.calls.append("neutral"),
             start_manual_camera_mode=self._manual,
@@ -70,6 +72,11 @@ class FakeRobot:
     async def _unlock(self, timeout: float = 2.0) -> None:
         self.calls.append("unlock")
         self.on_publish(CTRL_CMD, lock_msg(0))
+        if self.during_unlock is not None:
+            self.during_unlock()
+        if self.unlock_failures:
+            self.unlock_failures -= 1
+            raise NebiError("RPC_TIMEOUT", "the robot did not answer")
 
     def report(
         self,
@@ -214,6 +221,65 @@ def test_t6_a_robot_that_somebody_took_to_another_mission_is_left_alone(rig: Rig
     rig.robot.report(tracking=False, mission_id=int(MissionId.PET), sub_mode=2)  # sent to its dock from the remote, say
     rig.tick(1.0)
     assert rig.state == DISARMED and rig.robot.calls == ["neutral", "manual", "unlock"]  # no second Manual
+
+
+@pytest.mark.parametrize("other_mode", OTHER_MODES, ids=["companion", "ego"])
+def test_t6_a_robot_that_was_put_in_another_mode_only_loses_the_target_once(rig: Rig, other_mode: dict[str, int]) -> None:
+    """Manual would end that mode. The simulator keeps the target when the mission changes. What a real robot does is not known,
+    nor whether it selects targets of its own there."""
+    rig.robot.report(tracking=True, sub_mode=SPOTLIGHT)
+    rig.lock()
+    rig.tick(1.5)
+    rig.robot.report(tracking=True, **other_mode)
+    rig.robot.unlock_failures = 1
+    rig.tick(0.5)  # two seconds without anybody in control
+    assert rig.state == STOPPING and rig.robot.calls == ["neutral", "unlock"]
+    rig.tick(1.0)  # asked again, and acknowledged
+    assert rig.state == DISARMED and rig.robot.calls == ["neutral", "unlock"] * 2
+    rig.robot.report(tracking=True, **other_mode)
+    rig.tick(1.0)
+    assert rig.state == DISARMED and len(rig.robot.calls) == 4
+
+
+@pytest.mark.parametrize("other_mode", OTHER_MODES, ids=["companion", "ego"])
+def test_t7_a_lock_that_comes_before_the_robot_acknowledges_the_release_is_watched(rig: Rig, other_mode: dict[str, int]) -> None:
+    rig.robot.report(tracking=True, sub_mode=SPOTLIGHT)
+    rig.lock()
+    rig.tick(1.5)
+    rig.robot.report(tracking=True, **other_mode)
+
+    def somebody_locks_again() -> None:
+        rig.lock()
+        rig.now += 1.0  # the robot takes its time to acknowledge the release
+        rig.robot.report(tracking=True, **other_mode)
+
+    rig.robot.during_unlock = somebody_locks_again
+    rig.tick(0.5)  # two seconds without anybody in control
+    assert rig.state == ARMED
+    rig.robot.during_unlock = None
+    rig.tick(1.0)  # and two seconds after the new lock
+    assert rig.state == DISARMED and rig.robot.calls == ["neutral", "unlock"] * 2
+
+
+def test_a_request_for_another_mode_is_a_sign_of_life_so_that_the_status_can_show_that_mode(rig: Rig) -> None:
+    rig.robot.report(tracking=True)
+    rig.lock()
+    rig.tick(1.75)
+    rig.watchdog.on_publish(MISSION_REQUEST, mission_msg(int(CameraSubMode.EGO_INTERACTION)))
+    rig.tick(0.5)  # the two seconds of the lock are over, and the status still says Manual
+    assert rig.state == ARMED and rig.robot.calls == []
+    rig.robot.report(tracking=True, sub_mode=int(CameraSubMode.EGO_INTERACTION))
+    rig.tick(1.5)
+    assert rig.state == DISARMED and rig.robot.calls == ["neutral", "unlock"]
+
+
+@pytest.mark.parametrize("other_mode", OTHER_MODES, ids=["companion", "ego"])
+def test_a_robot_that_was_in_another_mode_before_the_request_may_have_left_it(rig: Rig, other_mode: dict[str, int]) -> None:
+    rig.robot.report(tracking=False, **other_mode)
+    rig.watchdog.on_publish(MISSION_REQUEST, mission_msg(SPOTLIGHT))
+    rig.robot.report(tracking=False, **other_mode)  # too early to show Spotlight
+    asyncio.run(rig.watchdog.release_before_close("the cockpit shut down", final=True))
+    assert rig.robot.calls == ["neutral", "manual", "unlock"]
 
 
 def test_t6_a_robot_that_no_longer_sends_its_tracking_status_is_not_put_in_manual_for_ever(rig: Rig) -> None:

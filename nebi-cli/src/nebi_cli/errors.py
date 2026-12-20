@@ -85,6 +85,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "SUB_MODE_NOT_APPLIED": (EXIT_FAILED, "the robot accepted the camera sub-mode but reports another one (`follow`, `mode`)"),
     "UNKNOWN_SUB_MODE": (EXIT_USAGE, "a script or tool asked for a camera sub-mode nebi does not know; nothing was sent"),
     "SELECTION_REFUSED": (EXIT_FAILED, "the robot refused a target selection (`track`, `follow`): bad id or target unavailable"),
+    "FOLLOW_CANCELLED": (EXIT_FAILED, "a release, a stop or an E-STOP came while `follow` was starting; target released"),
     "TRACKING_NOT_STARTED": (EXIT_FAILED, "`follow` selected a target; the robot did not track it in time, so it cancelled"),
     # CLI side (cli.py)
     "USAGE": (EXIT_USAGE, "argv could not be parsed"),
@@ -94,7 +95,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "DAEMON_HTTP_ERROR": (EXIT_FAILED, "daemon answered with an HTTP error"),
     "CONNECT_FAILED": (EXIT_UNAVAILABLE, "auto-start could not connect"),
     "CLI_TIMEOUT": (EXIT_TIMEOUT, "no reply from the daemon in time"),
-    "INTERRUPTED": (EXIT_INTERRUPTED, "CLI interrupted; robot was sent `stop`"),
+    "INTERRUPTED": (EXIT_INTERRUPTED, "CLI interrupted; robot was sent `stop`, or a follow was released"),
     "NOT_ALLOWED_IN_RUN": (EXIT_USAGE, "command cannot be used inside `nebi run`"),
     "STEP_FAILED": (EXIT_FAILED, "a `nebi run` step failed"),
 }

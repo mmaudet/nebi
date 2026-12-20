@@ -101,6 +101,10 @@ def _robot_refusing_every_command(monkeypatch: pytest.MonkeyPatch, result: int) 
     monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/tracking/ctrl_cmd", (handler, True))
 
 
+def test_no_target_is_selected_before_the_robot_has_said_anything() -> None:
+    assert RobotTelemetrySnapshot().locked_target_id == NO_TARGET  # not 0, which is a target id
+
+
 @pytest.mark.asyncio
 async def test_a_target_is_selected_by_the_position_of_its_box(
     monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]

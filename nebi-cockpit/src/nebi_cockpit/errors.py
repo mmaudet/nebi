@@ -28,6 +28,7 @@ _CONFLICT_CODES = frozenset(
         "HMS_NO_PENDING_ACTION",
         "CAMERA_NOT_RECORDING",
         "TARGET_NOT_IN_VIEW",
+        "SELECTION_REFUSED",
     }
 )
 # The robot/firmware cannot do this at all, or nebi does not offer it yet (not a link problem): 501 Not Implemented.
@@ -36,6 +37,7 @@ _BAD_REQUEST_CODES = frozenset(
     {
         "UNKNOWN_ENGINE", "UNKNOWN_PRESET", "BAD_TEXT",  # /api/voice
         "LED_BAD_COLOR", "LED_BAD_HOLD", "LED_BAD_LOOPS", "LED_BAD_BRIGHTNESS", "LED_UNKNOWN_EXPRESSION",  # /api/eyes
+        "UNKNOWN_SUB_MODE",  # /api/motion/mission, /api/tracking/follow_mode
     }
 )
 

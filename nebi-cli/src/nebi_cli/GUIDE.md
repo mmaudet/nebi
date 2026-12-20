@@ -48,8 +48,10 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
    capped to 0.3 (a warning says so only when something was actually capped).
 8. `nebi estop` is a last resort: it pauses the robot until a person clicks Resume in the cockpit. No command releases it:
    the commands of rule 7 answer `ROBOT_PAUSED` meanwhile, and so do `nebi down` and `nebi up --reconnect`, since a new session
-   could release the pause. What the robot was doing by itself, such as docking, may go on after Resume: `nebi mode manual`
-   ends it. Prefer `nebi stop`, then `nebi sit`.
+   could release the pause. While the robot is out of reach, the stop waits: it goes out as soon as the robot is connected
+   again, unless somebody clicks Resume first. `nebi down` is refused then too, since the stop would end with the daemon. What
+   the robot was doing by itself, such as docking, may go on after Resume: `nebi mode manual` ends it. Prefer `nebi stop`, then
+   `nebi sit`.
 9. Before ending a session: `nebi stop` and `nebi sit` (or `nebi dock`).
 10. Only pass `--force` after you understand why a command was refused. It overrides a command's own checks
     (flip or self-calibration confirmation, obstacle/clearance stop, not-standing, a destructive `pub`/`req` topic), never

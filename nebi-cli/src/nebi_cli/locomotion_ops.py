@@ -154,18 +154,23 @@ class LocomotionCommands(CommandGroup):
 
     @command("estop")
     async def estop(self, a: Args) -> dict[str, Any]:
-        c = self.client()
         self.motion.new_epoch()
         self._estops += 1
-        neutral(c)
-        result = await c.motion.emergency_stop()
+        if (c := self.connected_client()) is not None:
+            neutral(c)
+        result = await self.manager.emergency_stop()
         self.events.emit("estop")
         if result["is_paused"] is not True:
             a["_warnings"].append(result["hint"])
+        if result["is_paused"]:
+            done = "robot paused"
+        elif self.connected_client() is not None:
+            done = "stop sent, not confirmed by the robot"
+        else:
+            done = "the robot is out of reach: the stop goes out as soon as it is connected again"
         return {
             "is_paused": result["is_paused"],
-            "summary": ("robot paused" if result["is_paused"] else "stop sent, not confirmed by the robot")
-            + "; only a person can release it, with Resume in the cockpit",
+            "summary": f"{done}; only a person can release it, with Resume in the cockpit",
         }
 
     # ------------------------------------------------------------------ bounded stick moves

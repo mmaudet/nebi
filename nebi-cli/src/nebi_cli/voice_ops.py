@@ -42,6 +42,7 @@ STT_FIRST_LOAD_WAIT_S = 90.0  # how long a `listen` waits for the speech model o
 ROBOT_RATE = 48000  # robot speaker / mic: 48 kHz s16le mono
 STREAM_LEAD_S = 0.08  # keep ~4 frames queued on the robot
 LED_ENVELOPE_HZ = 25.0
+LOCAL_PLAYER = ["afplay"] if sys.platform == "darwin" else ["aplay", "-q"]  # plays a WAV file on this computer
 SILENCE_RMS = 600  # int16 RMS (~0.018) above the robot's ~0.006 idle mic floor for speech onset/end
 SILENCE_END_S = 0.9
 PREROLL_CHUNKS = 30  # ~0.6 s of 20 ms chunks kept before speech onset so first syllables are never clipped
@@ -228,7 +229,7 @@ class VoiceCommands(CommandGroup):
 
         async def local_play() -> None:
             wav = await asyncio.to_thread(_write_temp_wav, utt)
-            player = ["afplay", wav] if sys.platform == "darwin" else ["aplay", "-q", wav]
+            player = [*LOCAL_PLAYER, wav]
             try:
                 try:
                     proc = await asyncio.create_subprocess_exec(*player, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

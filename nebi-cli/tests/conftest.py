@@ -16,7 +16,11 @@ from typing import Any
 
 import pytest
 
+from nebi_cli import voice_ops
 from nebi_cli.extensions import LoadedExtension, reset_extensions, use_extensions
+
+# On the simulator, `say` and `emote` play on this computer: the tests run the same code with a player that makes no sound.
+voice_ops.LOCAL_PLAYER = ["true"]
 
 
 @pytest.fixture()

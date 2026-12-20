@@ -116,7 +116,8 @@ async def pair_ble_and_provision_home_wifi(
                     f"Host is not connected to Nebi's SoftAP '{creds.ssid}' ({SOFTAP_HOST}).",
                     stage=ConnectionStage.JOINING_SOFTAP.value,
                     recoverable=True,
-                    hint=f"Enable switch_os_wifi=True or join '{creds.ssid}' (password in the connection details) on a secondary Wi-Fi adapter.",
+                    hint=f"Enable switch_os_wifi=True or join '{creds.ssid}' on a secondary Wi-Fi adapter "
+                    "(`nebi pair-ble --show-secrets` prints its password).",
                     details={"softap_credentials": redacted_credentials(creds)},
                 )
             _emit(

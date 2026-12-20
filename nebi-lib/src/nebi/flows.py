@@ -94,7 +94,7 @@ def troubleshooting_hint(flow: str, host: str, creds: SoftApCredentials | None) 
     if flow in (ConnectionFlow.SOFTAP.value, ConnectionFlow.BLE_BOOTSTRAP.value):
         if creds is not None:
             return (
-                f"BLE retrieved SoftAP '{creds.ssid}' (password in the connection details). "
+                f"BLE retrieved SoftAP '{creds.ssid}' (`nebi pair-ble --show-secrets` prints its password). "
                 f"Connect a Wi-Fi adapter to '{creds.ssid}' or bind that interface so {SOFTAP_HOST} is reachable."
             )
         return f"Ensure this machine has a Wi-Fi interface joined to Nebi's SoftAP ({SOFTAP_HOST}) or use BLE Bootstrap."
@@ -343,7 +343,7 @@ async def _ble_bootstrap_flow(client_cls: type[AsyncNebiClient], req: FlowReques
         exc.details["softap_credentials"] = redacted_credentials(creds)
         if not exc.hint:
             exc.hint = (
-                f"BLE fetched SSID '{creds.ssid}' (password in the connection details). "
+                f"BLE fetched SSID '{creds.ssid}' (`nebi pair-ble --show-secrets` prints its password). "
                 f"Join '{creds.ssid}' on a Wi-Fi interface (or enable Auto-Join OS Wi-Fi) so {target_host} is reachable."
             )
         raise

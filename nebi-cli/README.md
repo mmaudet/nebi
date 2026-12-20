@@ -59,7 +59,10 @@ Utilities that talk to the robot (or the cockpit's intercom) directly, without t
 | `nebi discover` | `nebi tools discover` | `nebi discover` (agent, same scan, robots only) also exists |
 | `nebi say` | `nebi tools say` | cockpit intercom TTS test; `nebi say` is agent speech |
 
-Tools keep their old flags and output (JSON on stdout, progress on stderr). They are not allowed inside `nebi run`.
+Tools keep their old flags and output (JSON on stdout, progress on stderr), with one change: `nebi pair-ble` and
+`nebi setup-wifi` print `password_set` instead of the robot's hotspot (SoftAP) password, wherever the result carries it
+(as in the cockpit's status). Add `--show-secrets` to print it. The home Wi-Fi password is never printed.
+Tools are not allowed inside `nebi run`.
 
 ## Text-to-speech
 

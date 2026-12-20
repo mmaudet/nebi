@@ -322,13 +322,15 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "follow",
         "follow",
-        "Autonomously follow the locked target (lock one first with `nebi track`, or it locks the nearest person).",
+        "Keep the locked target in frame (Spotlight; lock one first with `nebi track`, or it locks the nearest person). "
+        "`manual` puts the camera back to Manual. trail, parallel, lead and orbit, where the robot would drive after "
+        "the target, are not available yet.",
         (
-            Arg("style", "str", "Follow style.", positional=True, default="trail", choices=("trail", "parallel", "lead", "orbit", "spotlight")),
-            Arg("distance", "distance", "Desired following distance.", default=None),
+            Arg("style", "str", "Camera mode: spotlight or manual. The four that drive the robot are refused.", positional=True, default="trail", choices=("trail", "parallel", "lead", "orbit", "spotlight", "manual")),
+            Arg("distance", "distance", "Desired following distance (not used by Spotlight).", default=None),
             IGNORE_CARRIED,
         ),
-        ("nebi follow", "nebi follow orbit --distance 2m"),
+        ("nebi follow spotlight", "nebi follow manual"),
         moves_robot=True, motion_kind="body",
     ),
     Cmd("unfollow", "follow", "Stop following/tracking and return to manual mode.", (), ("nebi unfollow",)),

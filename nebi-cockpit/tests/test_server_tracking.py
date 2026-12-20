@@ -7,6 +7,7 @@ starts tracking within 0.5 s; selecting target 0 by its id is acknowledged but n
 
 from __future__ import annotations
 
+import re
 import time
 
 import pytest
@@ -65,3 +66,42 @@ def test_a_target_that_is_not_in_view_is_refused_not_guessed(app_client) -> None
     err = r.json()["error"]
     assert err["code"] == "TARGET_NOT_IN_VIEW" and err["details"] == {"target_id": 99, "in_view": [0, 7]}
     assert not app.state.manager.simulator.tracking_enabled
+
+
+def test_the_page_offers_manual_and_spotlight_only() -> None:
+    app = create_app(start_simulator=True)
+    with TestClient(app) as client:
+        buttons = re.findall(r'data-submode="(\d+)"><strong>([^<]+)</strong>', client.get("/").text)
+    assert buttons == [("0", "Manual"), ("1", "Spotlight")]
+
+
+def test_spotlight_is_entered_and_a_sub_mode_the_robot_does_not_apply_is_a_failure(app_client) -> None:
+    app, client = app_client
+    sim = app.state.manager.simulator
+    r = client.post("/api/tracking/follow_mode", json={"sub_mode": 1})
+    assert r.status_code == 200 and r.json()["current_sub_mode"] == 1 and sim.sub_mode == 1
+    r = client.post("/api/tracking/follow_mode", json={"sub_mode": 0})
+    assert r.status_code == 200 and sim.sub_mode == 0
+
+    # nebi's former Spotlight number: the robot acknowledges it and stays in Manual, so the cockpit must not say it worked
+    for path, body in (
+        ("/api/tracking/follow_mode", {"sub_mode": 5}),
+        ("/api/motion/mission", {"mission_id": 1, "sub_mode": 5}),
+    ):
+        r = client.post(path, json=body)
+        assert r.status_code == 502, (path, r.text)
+        err = r.json()["error"]
+        assert err["code"] == "SUB_MODE_NOT_APPLIED" and err["details"]["current_sub_mode"] == 0
+    assert sim.sub_mode == 0
+
+
+def test_follow_is_refused_until_it_is_offered(app_client) -> None:
+    app, client = app_client
+    sim = app.state.manager.simulator
+    for path, body in (
+        ("/api/tracking/follow_mode", {"sub_mode": 2}),  # Follow itself
+        ("/api/motion/mission", {"mission_id": 1, "sub_mode": 2}),
+    ):
+        r = client.post(path, json=body)
+        assert r.status_code == 501 and r.json()["error"]["code"] == "FOLLOW_NOT_AVAILABLE", (path, r.text)
+    assert sim.sub_mode == 0  # nothing reached the robot

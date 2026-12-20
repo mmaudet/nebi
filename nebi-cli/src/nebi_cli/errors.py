@@ -80,6 +80,8 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "NO_FACE": (EXIT_FAILED, "no face visible"),
     "TARGET_NOT_FOUND": (EXIT_FAILED, "look-at target not found"),
     "TARGET_NOT_IN_VIEW": (EXIT_FAILED, "the target to select (`track`) is not in view; nothing was sent"),
+    "FOLLOW_NOT_AVAILABLE": (EXIT_FAILED, "Follow (the robot driving after a target) is not offered yet"),
+    "SUB_MODE_NOT_APPLIED": (EXIT_FAILED, "the robot accepted the camera sub-mode but reports another one (`follow`, `mode`)"),
     # CLI side (cli.py)
     "USAGE": (EXIT_USAGE, "argv could not be parsed"),
     "NOT_STARTED": (EXIT_UNAVAILABLE, "daemon not running and no saved target"),

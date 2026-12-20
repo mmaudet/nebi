@@ -30,10 +30,8 @@ _CONFLICT_CODES = frozenset(
         "TARGET_NOT_IN_VIEW",
     }
 )
-# The robot/firmware cannot do this at all (not a link problem): 501 Not Implemented.
-_UNSUPPORTED_CODES = frozenset(
-    {"CAMERA_PHOTO_UNSUPPORTED", "CAMERA_HORIZON_LOCK_UNSUPPORTED"}
-)
+# The robot/firmware cannot do this at all, or nebi does not offer it yet (not a link problem): 501 Not Implemented.
+_UNSUPPORTED_CODES = frozenset({"CAMERA_PHOTO_UNSUPPORTED", "CAMERA_HORIZON_LOCK_UNSUPPORTED", "FOLLOW_NOT_AVAILABLE"})
 _BAD_REQUEST_CODES = frozenset(
     {
         "UNKNOWN_ENGINE", "UNKNOWN_PRESET", "BAD_TEXT",  # /api/voice

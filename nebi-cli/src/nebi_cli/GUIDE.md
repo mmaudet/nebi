@@ -75,12 +75,15 @@ Go to something you see on the left:
     nebi turn left 30 && nebi look              # re-center it
     nebi drive forward 1m                       # result.stopped_reason: reached | obstacle | ...
 
-Find a person and follow them:
+Find a person and keep them in frame:
     nebi wait 'targets>0' --timeout 20s || nebi turn left 90   # scan by turning
-    nebi targets                                # pick an id
-    nebi track 3 && nebi follow trail --distance 1.5m
-    nebi events --since 0 --wait 30s            # target_lost / mode changes while following
+    nebi targets                                # pick an id (it must be in view)
+    nebi track 3 && nebi follow spotlight       # the gimbal keeps them framed; the robot does not follow them
+    nebi events --since 0 --wait 30s            # target_lost / mode changes while tracking
     nebi unfollow
+    # `nebi follow trail|parallel|lead|orbit` (the robot driving after them) is not available yet: it fails with
+    # FOLLOW_NOT_AVAILABLE, as does a bare `nebi follow`. If `follow spotlight` fails with SUB_MODE_NOT_APPLIED, the
+    # robot did not enter the mode.
 
 React to the world without polling hard:
     nebi events --since <next_since> --wait 30s   # long-poll; returns as soon as something happens

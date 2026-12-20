@@ -45,6 +45,7 @@ FOLLOW_STYLES: dict[str, CameraSubMode | RetiredCameraSubMode] = {
     "lead": CameraSubMode.FOLLOW_LEAD,
     "orbit": CameraSubMode.FOLLOW_ORBIT,
     "spotlight": CameraSubMode.SPOTLIGHT,
+    "manual": CameraSubMode.MANUAL,
 }
 FLIPS = {"front": StuntDirection.FRONT_FLIP, "back": StuntDirection.BACK_FLIP,
          "left": StuntDirection.LEFT_FLIP, "right": StuntDirection.RIGHT_FLIP}
@@ -415,8 +416,17 @@ class LocomotionCommands(CommandGroup):
         c = self.client()
         t = c.telemetry
         style = a.get("style") or "trail"
+        sub_mode = FOLLOW_STYLES[style]
+        if isinstance(sub_mode, RetiredCameraSubMode):  # trail, parallel, lead, orbit: Follow is not offered yet
+            raise sub_mode.error(
+                hint="Use `nebi follow spotlight`: the camera keeps the target in frame and the robot does not follow it "
+                "by itself. (A bare `nebi follow` meant trail.)"
+            )
+        if sub_mode == CameraSubMode.MANUAL:  # the camera back to Manual; `nebi unfollow` also releases the target
+            r = await c.tracking.set_follow_mode(CameraSubMode.MANUAL)
+            return {"following": None, "style": style, **r, "summary": "camera in manual mode"}
         locked = t.locked_target_id
-        if not t.tracking_active or not locked:
+        if not t.tracking_active:
             people = sorted(
                 (tg for tg in t.targets if tg.label == "person"),
                 key=lambda tg: (tg.distance_m or 99.0, -target_confidence(tg)),
@@ -430,10 +440,11 @@ class LocomotionCommands(CommandGroup):
             await c.tracking.lock_target(people[0].target_id)
             locked = people[0].target_id
             a["_warnings"].append(f"Auto-locked nearest target #{locked} ({people[0].label}).")
-        dist = a.get("distance")
-        r = await c.tracking.set_follow_mode(FOLLOW_STYLES[style], distance_m=float(dist) if dist else None)
+        if a.get("distance"):
+            a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
+        r = await c.tracking.set_follow_mode(sub_mode)
         return {"following": locked, "style": style, **r, "stop_with": "nebi unfollow",
-                "summary": f"following target #{locked} ({style}); stop with `nebi unfollow`"}
+                "summary": f"keeping target #{locked} in frame ({style}); stop with `nebi unfollow`"}
 
     @command("unfollow")
     async def unfollow(self, a: Args) -> dict[str, Any]:

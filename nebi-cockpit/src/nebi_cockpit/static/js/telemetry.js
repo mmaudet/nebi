@@ -66,7 +66,7 @@ export function updateTelemetryDom(t) {
     $("btn-stream-stop").classList.toggle("active", !t.vt_streaming);
   }
   if (canSync($("gear-selector")) && t.sport_mode) setSegment($("gear-selector"), (b) => Number(b.dataset.gear) === t.sport_mode);
-  if (canSync($("follow-modes")) && t.mission_id === 1 && t.sub_mode <= 5) setFollowActive(t.sub_mode);
+  if (canSync($("follow-modes")) && t.mission_id === 1) setFollowActive(t.sub_mode); // no button matches Follow or ego
 
   // Games
   $("game-state-lbl").textContent = t.game_state || "idle";

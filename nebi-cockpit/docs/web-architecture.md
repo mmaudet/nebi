@@ -51,7 +51,7 @@ flowchart LR
 
 | Attribute | Class | Responsibilities |
 |---|---|---|
-| `robot.motion` | `MotionController` | 50 Hz `RcJoystick` stream, `stand()`, `sit()`, `emergency_stop()`, `jump()`, 4-way `flip()`, `turn_around()`, `speed_gear`, `set_mission()`, `return_to_dock()`, `undock()`, `start_ego_mode()` |
+| `robot.motion` | `MotionController` | 50 Hz `RcJoystick` stream, `stand()`, `sit()`, `emergency_stop()` / `resume()`, `jump()`, 4-way `flip()`, `turn_around()`, `speed_gear`, `set_mission()`, `return_to_dock()`, `undock()`, `start_ego_mode()` |
 | `robot.camera` | `CameraController` | `start_live_stream()`, `stop_live_stream()`, `request_keyframe()`, `take_photo()`, `start_recording()` / `stop_recording()`, `mark_highlight()`, `set_zoom()`, `set_eis()`, `set_horizon_lock()`, `set_profile()` (46 sensor profiles), `set_pro_exposure()`, `list_trajectory_replays()` |
 | `robot.tracking` | `TrackingController` | `lock_target(id)` (by the position of its box), `lock_point(x, y)` click-to-track, `unlock_target()`, `set_follow_mode()` (`SPOTLIGHT`, or `MANUAL` to leave it; Follow is not offered yet), `switch_target_type()`, `set_pnl_mode()` |
 | `robot.intercom` | `Intercom` | Full-duplex intercom: `start()` / `stop()` (`/cmd/audio/op_req` `0`/`1`), `send_pcm()` / `send_opus()` (Zenoh `/data/audio/playback_data`), `add_pcm_listener()` / `add_opus_listener()` (UCP Ch 2 robot mic), auto re-arm after reconnect |
@@ -118,6 +118,9 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
   4. The UCP heartbeat falls back to a hold word (sticks neutral, triggers cleared, latch kept) 0.25 s after the
      last fresh joystick word.
   5. Each new session starts from a hold word with the bit-59 latch re-read from disk.
+- **Emergency stop:** `PauseSwitch` (`nebi/domains/_pause.py`) decides when joystick bit 58 may change: once for a stop,
+  whatever the number of presses, and once for `resume()`. The bit keeps its value across the reconnections of a client. The
+  page shows the banner with Resume from `telemetry.is_paused` and `estop_unconfirmed` in the status push.
 - `/ws/audio`, `/ws/h265` and `/api/audio/record_toggle` were removed (no consumers).
 - Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory`.
 

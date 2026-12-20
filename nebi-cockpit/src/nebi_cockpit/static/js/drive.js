@@ -1,5 +1,6 @@
 import { toggleFullscreen } from "./camera.js";
 import { $, $$, api, closeModal, isTyping, on, openModal, post, run, setSegment, state, toast, touchedAt } from "./core.js";
+import { triggerEstop } from "./estop.js";
 import { stepMedia } from "./media.js";
 import { bindPad } from "./pads.js";
 import { selectTab } from "./tabs.js";
@@ -290,8 +291,6 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- top bar & drive deck
 
-const triggerEstop = () => post("/api/motion/estop", {}, "EMERGENCY STOP TRIGGERED");
-on("btn-estop", "click", triggerEstop);
 on("btn-ping", "click", () => post("/api/system/ping", {}, (r) => `Pong: ${r.echo} (${r.rtt_ms} ms)`));
 
 on("btn-stand", "click", () => post("/api/motion/stand", {}, "Standing & self-balancing"));

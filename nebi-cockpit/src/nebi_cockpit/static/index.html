@@ -95,13 +95,21 @@
       <button class="btn btn-ghost btn-icon" id="btn-privacy" title="Privacy mode for screen recording: hides serial, addresses and Wi-Fi details, blurs the camera (V)" aria-pressed="false"><svg class="i"><use href="#i-eye"/></svg></button>
       <button class="btn btn-ghost btn-icon" id="btn-help" title="Keyboard shortcuts (?)"><svg class="i"><use href="#i-keyboard"/></svg></button>
       <button class="btn btn-ghost" id="btn-ping" title="Ping the robot">Ping</button>
-      <button class="btn btn-estop" id="btn-estop" title="Emergency stop (Esc ×2)">
+      <button class="btn btn-estop" id="btn-estop" title="Emergency stop (Esc ×2): pauses the robot until you click Resume">
         <svg class="i"><use href="#i-stop"/></svg> E-STOP
       </button>
     </div>
   </header>
 
   <!-- ============ Banners ============ -->
+  <div class="banner banner-danger hidden" id="estop-banner" role="alert">
+    <button class="btn btn-sm btn-light" id="btn-resume" title="Release the emergency stop">Resume</button>
+    <div class="banner-body">
+      <strong id="estop-banner-title"></strong>
+      <span id="estop-banner-msg"></span>
+    </div>
+  </div>
+
   <div class="banner hidden" id="conn-banner">
     <div class="banner-body">
       <strong id="conn-banner-title">Link notice</strong>
@@ -858,7 +866,7 @@
           <dt><kbd>M</kbd></dt><dd>Next video view (when an extension adds views)</dd>
           <dt><kbd>V</kbd></dt><dd>Privacy mode (screen recording)</dd>
           <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Switch panel tab</dd>
-          <dt><kbd>Esc</kbd> <kbd>Esc</kbd></dt><dd>Emergency stop (double press)</dd>
+          <dt><kbd>Esc</kbd> <kbd>Esc</kbd></dt><dd>Emergency stop (double press); Resume releases it</dd>
           <dt><kbd>?</kbd></dt><dd>This help</dd>
         </dl>
         <p class="hint">Gamepads (Xbox / PlayStation) are picked up automatically: left stick drives, right stick yaws and tilts the gimbal.</p>

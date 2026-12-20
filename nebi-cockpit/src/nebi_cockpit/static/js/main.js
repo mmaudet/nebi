@@ -3,7 +3,7 @@
 // extension UI modules (see extensions.js), starts the sockets and loads the extension modules.
 //
 // Module map: core (state, helpers, REST, modals) <- video, connection, telemetry, drive (+ pads),
-// catalog, params, media, camera, follow, games, audio, voice (Speak), eyes, system, tabs.
+// estop, catalog, params, media, camera, follow, games, audio, voice (Speak), eyes, system, tabs.
 
 import { loadCatalogAndInit } from "./catalog.js";
 import { connectControlWs } from "./connection.js";

@@ -481,6 +481,7 @@ class NebiServerManager:
                 "telemetry": None,
                 "video": {"frames_decoded": self.video_hub.frames_decoded},
                 "control": self.watchdog.status(),
+                "estop_unconfirmed": False,
             }
         return {
             "connected": self.client.connected,
@@ -493,4 +494,5 @@ class NebiServerManager:
                 "height": self.video_hub.latest_height,
             },
             "control": self.watchdog.status(),
+            "estop_unconfirmed": self.client.motion.stop_unconfirmed,
         }

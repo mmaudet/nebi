@@ -1,5 +1,36 @@
 # Monorepo tool config only (not an installable project): each package has its own pyproject.toml.
 # ruff picks this up from any package directory; run mypy from this directory (`.venv/bin/mypy`).
+# It also roots the uv workspace: `uv sync --locked` installs the six packages editable, with their dev extras, at the
+# versions pinned in uv.lock. After changing a dependency or a version in any pyproject.toml, run `uv lock`.
+
+[dependency-groups]
+# What a plain `uv sync` installs: every package with its `dev` extra, the one `pip install -e "nebi-lib[dev]"` installs too.
+# ruff, mypy and pytest come from those extras, so uv.lock pins them once for the whole repository.
+dev = [
+    "nebi-lib[dev]",
+    "nebi-cockpit[dev]",
+    "nebi-cli[dev]",
+    "nebi-voice[dev]",
+    "nebi-patch[dev]",
+    "nebi-ai[dev]",
+]
+
+[tool.uv]
+# The platforms the packages declare in their classifiers: uv.lock holds nothing for Windows.
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+[tool.uv.workspace]
+members = ["nebi-lib", "nebi-cockpit", "nebi-cli", "nebi-voice", "nebi-patch", "nebi-ai"]
+
+# Every package takes its siblings from the workspace, not from PyPI. uv does not write this into a built wheel: its
+# metadata keeps the version ranges of each pyproject.toml.
+[tool.uv.sources]
+nebi-lib = { workspace = true }
+nebi-cockpit = { workspace = true }
+nebi-cli = { workspace = true }
+nebi-voice = { workspace = true }
+nebi-patch = { workspace = true }
+nebi-ai = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]   # the architecture test; each package runs its own suite from its directory

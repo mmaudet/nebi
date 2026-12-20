@@ -5,15 +5,38 @@ contributing you agree that your contribution is licensed under the [Apache Lice
 
 ## Development setup
 
-One venv for the whole monorepo, at `nebi/.venv` (Python >= 3.11):
+One venv for the whole monorepo, at `nebi/.venv` (Python >= 3.11), made by [uv](https://docs.astral.sh/uv/) from the versions
+pinned in `uv.lock`:
 
 ```bash
 cd nebi
-scripts/dev-setup.sh          # creates .venv and installs nebi, nebi-cockpit, nebi-cli, nebi-voice, nebi-patch editable with [dev] extras
+uv sync --locked              # creates .venv and installs nebi, nebi-cockpit, nebi-cli, nebi-voice, nebi-patch, nebi-ai editable with [dev] extras
 ```
+
+`scripts/dev-setup.sh` runs the same command, but leaves what you added to the venv. It reads `PYTHON` (the interpreter that
+creates the venv; with another one than the venv's, uv creates it again), `NEBI_VENV` (another venv path) and
+`NEBI_EXTRA_PACKAGES` (more editable packages, such as extensions kept in other repositories; a plain `uv sync` removes
+them, so run the script again).
 
 Everything works against the built-in simulator, so you don't need a robot. `nebi-cockpit serve --sim` and `nebi up --sim`
 start it.
+
+## Dependencies and the lock
+
+The root `pyproject.toml` makes the six packages a [uv workspace](https://docs.astral.sh/uv/concepts/projects/workspaces/):
+each takes its siblings from the repository, not from PyPI. `uv.lock` pins every dependency of every package, ruff and mypy
+included (they come from the `dev` extras), for Python 3.11 and later on Linux and macOS. The packages are unchanged by it:
+their `pyproject.toml` files keep their own version ranges, the built wheels name their siblings through those ranges, and
+`pip install -e "nebi-lib[dev]"` still works.
+
+After you change a dependency or a version in any `pyproject.toml`, update the lock and commit it with the change:
+
+```bash
+uv lock                          # rewrites uv.lock for the pyproject.toml files as they are now
+uv lock --upgrade-package ruff   # moves one package to its newest release; `uv lock --upgrade` moves all of them
+```
+
+CI runs `uv sync --locked`, which fails when a `pyproject.toml` and `uv.lock` disagree.
 
 ## Before sending a change
 
@@ -33,9 +56,12 @@ scripts/check.sh              # ruff + mypy + architecture/licence tests + every
 once, in the same venv:
 
 ```bash
-.venv/bin/pip install -e "nebi-cockpit[ui-test]"
+uv sync --locked --extra ui-test
 .venv/bin/python -m playwright install chromium     # on Linux add --with-deps, for Chromium's system libraries
 ```
+
+Give `--extra ui-test` to every later `uv sync` too: without it, uv takes Playwright out again. `scripts/dev-setup.sh` leaves
+it in place.
 
 Then run it:
 
@@ -73,10 +99,10 @@ CI runs the same script in its own job, "cockpit page (Chromium)", and uploads `
 
 ```bash
 scripts/clean.sh              # removes *.egg-info, __pycache__, tool caches, .DS_Store, dist/, build/ (never .venv)
-.venv/bin/pip install -q --no-deps -e nebi-lib -e nebi-cockpit -e nebi-cli -e nebi-voice -e nebi-patch   # re-register the editable installs
 ```
 
-Run it before publishing a release or creating the git repository.
+Run it before publishing a release or creating the git repository. The venv keeps working: the editable installs of
+`uv sync` do not read the `*.egg-info` it deletes.
 
 ## Licence files
 
@@ -88,15 +114,19 @@ files. Edit the root files, then copy them: `for p in nebi-lib nebi-cockpit nebi
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every push to `main` and every pull request,
 on Linux with Python 3.11–3.14 and on macOS, builds and smoke-tests the four wheels, and runs `scripts/check-ui.sh` on
-Linux. To reproduce another Python version locally:
+Linux. The check and page-test jobs install with `uv sync --locked`, so they run the versions in `uv.lock`; the build job
+installs the built wheels into a clean venv, outside the workspace, and so resolves their dependencies from their own
+metadata. To reproduce another Python version locally:
 `PYTHON=python3.11 NEBI_VENV=/tmp/venv311 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv311 scripts/check.sh`.
 
 ## Releasing
 
 Packages are versioned independently (`version` in each `pyproject.toml`). To release:
 
-1. Bump the versions you changed (and the bounds in dependants, e.g. `nebi-cli` → `nebi>=…,<…`).
-2. Check locally: `scripts/check.sh` and `pip install build twine && scripts/build.sh`.
+1. Bump the versions you changed (and the bounds in dependants, e.g. `nebi-cli` → `nebi>=…,<…`), then run `uv lock`:
+   `uv.lock` records the version of each package, and CI's `uv sync --locked` fails while it is out of date.
+2. Check locally: `scripts/check.sh`, then `uv pip install build twine && PYTHON=.venv/bin/python scripts/build.sh` (the venv
+   that uv makes has no `pip` of its own).
 3. Tag and push: `git tag v0.2.1 && git push origin v0.2.1`. The **Publish to PyPI** workflow builds every package
    and uploads the versions that are not on PyPI yet (`skip-existing`).
 

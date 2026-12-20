@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build sdist + wheel of every package into dist/ and validate their metadata (used by CI and the publish workflow).
-# Needs `build` and `twine` in the current Python: python -m pip install build twine
+# Needs `build` and `twine` in the Python that PYTHON names (python3 by default); CONTRIBUTING.md, "Releasing", installs them.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="${PYTHON:-python3}"

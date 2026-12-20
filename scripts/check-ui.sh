@@ -12,7 +12,7 @@ if [ ! -x "$PY" ]; then
 fi
 if ! "$PY" -c "import playwright" 2> /dev/null; then
     echo "check-ui: Playwright is not installed in $VENV. Run:" >&2
-    echo "    $VENV/bin/pip install -e \"$ROOT/nebi-cockpit[ui-test]\"" >&2
+    echo "    (cd \"$ROOT\" && UV_PROJECT_ENVIRONMENT=\"$VENV\" uv sync --locked --extra ui-test)" >&2
     exit 1
 fi
 LAUNCH_CHECK='

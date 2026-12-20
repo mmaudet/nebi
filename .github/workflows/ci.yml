@@ -16,6 +16,7 @@ permissions:
 env:
   PYNEBI_TTS_SYSTEM: "0"      # never call the OS speech engine in tests
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  UV_PYTHON_DOWNLOADS: never  # uv uses the interpreter that setup-python installed, never one of its own
 
 jobs:
   check:
@@ -35,10 +36,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
-          cache-dependency-path: "*/pyproject.toml"
-      - name: Install
-        run: PYTHON=python scripts/dev-setup.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"      # the uv that wrote uv.lock
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install the locked dependencies
+        run: uv sync --locked
       - name: Lint, type-check and test
         run: scripts/check.sh
 
@@ -79,12 +84,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: "*/pyproject.toml"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.29"      # the uv that wrote uv.lock
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: ui        # this job installs less than the others: its own cache
       - name: Install the cockpit and Playwright
-        run: |
-          python -m venv .venv
-          .venv/bin/pip install -e "nebi-lib[sim]" -e "nebi-cockpit[dev,ui-test]"
+        run: uv sync --locked --no-default-groups --package nebi-cockpit --extra dev --extra ui-test
       - name: Install Chromium
         run: .venv/bin/python -m playwright install --with-deps chromium
       - name: Drive the cockpit page against the simulator

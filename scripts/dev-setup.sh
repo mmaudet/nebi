@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Create nebi/.venv (if missing) and install the monorepo packages editable with their dev extras.
-# NEBI_VENV: use another venv path (CI, other Python versions); PYTHON: interpreter that creates it.
+# Create nebi/.venv (if missing) with uv and install the locked dependencies: the monorepo packages editable with their dev
+# extras, everything else at the version in uv.lock (`uv sync --locked`, which fails when uv.lock is out of date). Needs uv.
+# A second run updates the venv and removes nothing that was added to it (Playwright for the page tests, for example).
+# NEBI_VENV: use another environment path (CI, other Python versions); PYTHON: interpreter that creates it (uv creates it
+# again, empty, when it was made with another one).
 # Extra editable packages (e.g. extensions kept in other repos): NEBI_EXTRA_PACKAGES="path/one path/two".
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY="${PYTHON:-python3}"
+if ! command -v uv > /dev/null; then
+    echo "dev-setup: uv is not installed. See https://docs.astral.sh/uv/getting-started/installation/" >&2
+    exit 1
+fi
 VENV="${NEBI_VENV:-.venv}"
-[ -x "$VENV/bin/python" ] || "$PY" -m venv "$VENV"
-"$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -e "nebi-lib[dev]" -e "nebi-cockpit[dev]" -e "nebi-cli[dev]" -e "nebi-voice[dev]" -e "nebi-patch[dev]" -e "nebi-ai[dev]"
-for ext in ${NEBI_EXTRA_PACKAGES:-}; do "$VENV/bin/pip" install -q -e "$ext"; done
+export UV_PROJECT_ENVIRONMENT="$VENV"
+SYNC=(--locked --inexact)
+if [ -n "${PYTHON:-}" ]; then SYNC+=(--python "$PYTHON"); fi
+uv sync "${SYNC[@]}"
+for ext in ${NEBI_EXTRA_PACKAGES:-}; do uv pip install -q --python "$VENV/bin/python" -e "$ext"; done

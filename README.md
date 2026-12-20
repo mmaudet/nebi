@@ -49,7 +49,7 @@ Or from source:
 
 ```bash
 git clone https://github.com/lukaville/nebi && cd nebi
-scripts/dev-setup.sh                  # creates .venv and installs everything
+scripts/dev-setup.sh                  # creates .venv and installs everything (needs uv, https://docs.astral.sh/uv/)
 source .venv/bin/activate
 ```
 

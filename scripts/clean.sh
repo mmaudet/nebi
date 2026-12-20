@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Delete build leftovers and caches under nebi/ (never touches any .venv). Run before publishing / creating the git repo.
-# Afterwards re-register the editable installs so the venv keeps working (their *.egg-info is regenerated, gitignored):
-#   .venv/bin/pip install -q --no-deps -e nebi-lib -e nebi-cockpit -e nebi-cli -e nebi-voice -e nebi-patch
+# A venv made by `uv sync` keeps working afterwards: its editable installs do not read the *.egg-info that this deletes.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

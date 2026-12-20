@@ -172,6 +172,11 @@ class FollowWatchdog:
         clients = sum(1 for answered_at in self._sockets.values() if now - answered_at < self.timeout_s)
         return {"armed": self.state != DISARMED, "clients": clients, "last_stop": self.last_stop}
 
+    @property
+    def arm_requests(self) -> int:
+        """How many requests to select a target or to enter Spotlight or Follow this cockpit's client has sent, whoever asked."""
+        return self._epoch
+
     def lifetime_note(self) -> str:
         """What a client that locks a target and leaves has to know (`nebi track` and `nebi follow --detach` reply with it)."""
         return (

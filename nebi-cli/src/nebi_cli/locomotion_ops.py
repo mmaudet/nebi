@@ -78,7 +78,7 @@ class _Odometer:
 
 
 class LocomotionCommands(CommandGroup):
-    _follow_ends = 0  # +1 for every release and stop: the follows that were started before are over
+    _follow_ends = 0  # +1 for every release, stop and new follow: the follows that were started before are over
     _estops = 0  # +1 for every E-STOP: a follow that is still starting gives up then, one that has started goes on
 
     # ------------------------------------------------------------------ posture / stop
@@ -485,12 +485,18 @@ class LocomotionCommands(CommandGroup):
         elif not 0 < for_s <= MAX_FOLLOW_S:
             raise bad_arg(f"A follow of more than 0 and at most {MAX_FOLLOW_S:.0f} s is possible here.")
         caller_gone = a.get("_caller_gone")
+        self._follow_ends += 1  # it takes the place of the follow that runs or starts, whose end must not end this one
         follow_id, estops = self._follow_ends, self._estops
+        asked_before, asked_here = self.manager.watchdog.arm_requests, 0
 
         async def cancelled() -> bool:
-            """By a release, a stop or an E-STOP, or by a caller that hung up."""
+            """By a release, a stop, an E-STOP or another follow, or by a caller that hung up."""
             gone = caller_gone is not None and await caller_gone()
             return gone or (self._follow_ends, self._estops) != (follow_id, estops)
+
+        def taken_over() -> bool:
+            """Somebody selected a target or asked for Spotlight since this follow began: what the robot holds is theirs."""
+            return self.manager.watchdog.arm_requests > asked_before + asked_here
 
         if not c.tracking.has_target:
             people = sorted(
@@ -504,13 +510,14 @@ class LocomotionCommands(CommandGroup):
                     hint="`nebi look --annotate` to see the scene, turn toward someone, then `nebi track <id>`.",
                 )
             await c.tracking.lock_target(people[0].target_id)
+            asked_here += 1
             a["_warnings"].append(f"Auto-locked nearest target #{people[0].target_id} ({people[0].label}).")
         if not c.tracking.is_tracking:
             # Spotlight needs a target that is being tracked, and the robot starts tracking a moment after the selection
             tracked = await self._wait_for_start(lambda: c.tracking.is_tracking, TRACKING_START_WAIT_S, cancelled)
             if not tracked:
                 was_cancelled = await cancelled()
-                await self._give_up(c, follow_id, to_manual=False)
+                await self._give_up(c, follow_id, to_manual=False, taken_over=taken_over())
                 if was_cancelled:
                     raise _follow_cancelled()
                 raise AgentError(
@@ -522,10 +529,12 @@ class LocomotionCommands(CommandGroup):
         if a.get("distance"):
             a["_warnings"].append("--distance does not apply to Spotlight, which does not move the robot by itself.")
         result = {"following": locked, "style": style, **await c.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT)}
+        asked_here += 1
         # `_follow_goes_on` looks at it too
         await self._wait_for_start(lambda: _in_spotlight(t), SHOWN_WITHIN_S, cancelled)
         if await cancelled():
-            await self._give_up(c, follow_id, to_manual=not self.manager.watchdog.left_for_another_mode(c))
+            to_manual = not self.manager.watchdog.left_for_another_mode(c)
+            await self._give_up(c, follow_id, to_manual=to_manual, taken_over=taken_over())
             raise _follow_cancelled()
         if for_s is None:
             return {**result, "follow_id": follow_id, "lasts": self.manager.watchdog.lifetime_note(), "stop_with": "nebi unfollow",
@@ -547,10 +556,11 @@ class LocomotionCommands(CommandGroup):
             await asyncio.sleep(START_TICK_S)
         return False
 
-    async def _give_up(self, c: AsyncNebiClient, follow_id: int, *, to_manual: bool) -> None:
-        """Release what a follow that is still starting has asked for. Nothing when somebody else ended it: they have released
-        it, and the robot may hold the target of the next follow by now."""
-        if self._follow_ends == follow_id:
+    async def _give_up(self, c: AsyncNebiClient, follow_id: int, *, to_manual: bool, taken_over: bool) -> None:
+        """Release what a follow that is still starting has asked for. Nothing when somebody else ended it, who released it, nor
+        when somebody asked for a target or Spotlight since it began: what the robot holds is theirs, and the watchdog releases
+        it when nobody keeps it alive."""
+        if self._follow_ends == follow_id and not taken_over:
             self._end_follows()
             await self._release(c, to_manual=to_manual)
 

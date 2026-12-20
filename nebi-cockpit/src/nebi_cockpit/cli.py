@@ -10,7 +10,7 @@ import argparse
 import os
 import sys
 
-from nebi_cockpit.security import announce_token, token_for_host
+from nebi_cockpit.security import announce_token, page_url, token_for_host
 
 
 def _cmd_serve(args: argparse.Namespace) -> None:
@@ -37,8 +37,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     if token:
         announce_token(args.host, args.port, token)
     else:  # uvicorn's own line names the address that it binds, and a log level may hide it
-        shown = f"[{args.host}]" if ":" in args.host else args.host
-        print(f"[nebi-cockpit] Open  http://{shown}:{args.port}/", file=sys.stderr, flush=True)
+        print(f"[nebi-cockpit] Open  {page_url(args.host, args.port)}", file=sys.stderr, flush=True)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
 
 

@@ -1,7 +1,5 @@
 """A real uvicorn server on a free port, with uvicorn's default logging: its access log holds the whole request line,
 query string included, and the cockpit page puts `?token=` on its requests, so the token must never reach the log.
-
-The app is served without the simulator: starting one makes uvicorn mute its INFO logs for the whole process.
 """
 
 from __future__ import annotations

@@ -73,6 +73,9 @@ _DESCRIBE_PAGE = pytest.StashKey[Callable[[], str]]()  # what the page of a test
 # ---------------------------------------------------------------------------------------------------------------- server
 
 
+_ACCESS_LINE = re.compile(r'^INFO: +\S+ - "')  # uvicorn's line for each request, or WebSocket, that the server got
+
+
 def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -161,7 +164,9 @@ class CockpitServer:
             time.sleep(0.05)
 
     def log_tail(self, lines: int = 20) -> str:
-        return "\n".join(self._log_path.read_text(errors="replace").splitlines()[-lines:])
+        """The end of the server's log, without its access lines: a failed test prints the page's requests apart."""
+        kept = [line for line in self._log_path.read_text(errors="replace").splitlines() if not _ACCESS_LINE.match(line)]
+        return "\n".join(kept[-lines:])
 
     def stop(self) -> None:
         if self._process.poll() is None:

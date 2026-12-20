@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -227,11 +228,15 @@ def build_http_app(robot: MockNebiRobot) -> FastAPI:
 
     @app.post("/upload")
     async def ota_upload(file: UploadFile = File(...), md5: str = Form(""), size: str = Form("0")) -> dict[str, Any]:  # noqa: B008 (FastAPI idiom)
-        raw = await file.read()
+        digest, received = hashlib.md5(), 0
+        while chunk := await file.read(1 << 20):  # in pieces: the cockpit may run this simulator in its own process
+            digest.update(chunk)
+            received += len(chunk)
         entry = {
             "filename": file.filename or "firmware.bin",
-            "bytes": len(raw),
-            "md5": md5,
+            "bytes": received,
+            "md5": digest.hexdigest(),
+            "announced_md5": md5,
             "uploaded_at": int(time.time()),
         }
         robot.ota_packages.append(entry)

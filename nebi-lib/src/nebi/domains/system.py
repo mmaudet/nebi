@@ -12,7 +12,7 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from nebi.catalog.registry import CATALOG, ParamSpec
 from nebi.domains._base import decode_fixed_str, int_fields
@@ -312,10 +312,12 @@ class SystemController(LedController, WifiController):
     async def start_ota_upgrade(
         self,
         filename: str,
-        content: bytes,
+        content: bytes | BinaryIO,
         timeout: float = 5.0,
     ) -> dict[str, Any]:
-        """Upload firmware archive via the robot's firmware-upgrade HTTP service and trigger `/cmd/ota/upgrade_control_req`."""
+        """Upload firmware archive via the robot's firmware-upgrade HTTP service and trigger `/cmd/ota/upgrade_control_req`.
+
+        `content` is the archive, or an open file that holds it, which is read in pieces."""
         upload_res = await self._ota_http.upload_package(filename, content)
         rsp = await self._bus.request(
             "/cmd/ota/upgrade_control_req",
@@ -330,8 +332,8 @@ class SystemController(LedController, WifiController):
         }
 
     async def start_ota_from_file(self, path: str | Path, timeout: float = 5.0) -> dict[str, Any]:
-        p = Path(path)
-        return await self.start_ota_upgrade(p.name, await asyncio.to_thread(p.read_bytes), timeout=timeout)
+        with await asyncio.to_thread(Path(path).open, "rb") as file:
+            return await self.start_ota_upgrade(Path(path).name, file, timeout=timeout)
 
     async def factory_reset(self, timeout: float = 3.0) -> dict[str, Any]:
         return await self._request_ints(

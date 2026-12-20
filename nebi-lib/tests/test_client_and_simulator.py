@@ -89,6 +89,12 @@ async def test_full_sdk_domains_against_simulator() -> None:
                 return robot.telemetry.velocity_mps > 0.2
 
             assert await wait_until(_driving, interval=0.1)
+            for _ in range(10):  # a second at that speed: the check before pet mode looks at the mean of the last one
+                _driving()
+                await asyncio.sleep(0.1)
+            moving = await robot.motion.start_ego_mode(confirm_timeout=0)
+            assert [w for w in moving["warnings"] if "moving" in w]
+            await robot.motion.start_manual_camera_mode()
             robot.motion.set_axes(ly=0.0, rx=0.0)
 
             await robot.motion.jump(height=0.7)

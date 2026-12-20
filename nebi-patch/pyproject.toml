@@ -34,7 +34,7 @@ dependencies = []   # standard library only
 nebi = ["nebi-lib>=0.2.0,<0.3"]
 dev = [
     "nebi-patch[nebi]",
-    "pytest>=8.0.0",
+    "pytest>=9.0.3",
 ]
 
 [project.scripts]

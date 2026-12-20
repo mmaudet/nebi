@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 import threading
 import time
@@ -86,7 +87,8 @@ def test_access_log_masks_the_token_of_http_and_websocket_urls(capfd) -> None:
     # only the value goes: the client, the rest of the query and the outcome stay
     assert "127.0.0.1:" in log and '"GET /api/health?x=1&token=***&y=2 HTTP/1.1" 200 OK' in log
     assert '"WebSocket /ws/control?token=***&deadman_ms=500" [accepted]' in log
-    assert '203.0.113.7:0 - "WebSocket /ws/control?token=***" 403' in log
+    # uvicorn 0.30.0 writes ('203.0.113.7', 0) where later versions write 203.0.113.7:0
+    assert re.search(r'203\.0\.113\.7\W+0\)? - "WebSocket /ws/control\?token=\*\*\*" 403', log)
 
 
 def test_mask_token_keeps_the_rest_of_the_line() -> None:

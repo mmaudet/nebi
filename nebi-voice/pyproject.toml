@@ -42,7 +42,7 @@ dependencies = [
 # already brings nebi-lib; this extra exists for installing the voice next to a bare nebi.
 nebi = ["nebi-lib>=0.2.0,<0.3"]
 play = ["sounddevice>=0.4"]
-dev = ["nebi-voice[nebi]", "pytest>=8"]
+dev = ["nebi-voice[nebi]", "pytest>=9.0.3"]
 
 [project.scripts]
 nebi-voice = "nebi_voice.cli:main"

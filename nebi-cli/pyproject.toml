@@ -35,11 +35,12 @@ requires-python = ">=3.11"
 dependencies = [
     "nebi-lib>=0.2.0,<0.3",
     "nebi-cockpit>=0.3.0,<0.4",  # the agent runs inside a cockpit app (the user's, or the standalone daemon)
-    "fastapi>=0.115.0",
+    "fastapi>=0.133.0",        # the first that allows starlette 1.x
+    "starlette>=1.3.1",        # not imported here: fastapi 0.133 would accept 0.40, which has advisories
     "uvicorn[standard]>=0.30.0",
     "websockets>=13.0",    # `nebi tools say` (cockpit intercom)
     "numpy>=1.24",
-    "pillow>=10.0.0",
+    "pillow>=13.0.0",
 ]
 
 # TODO(publish): add [project.urls] (Homepage / Source / Issues / Changelog) once the public repository exists.
@@ -54,8 +55,8 @@ pet = [
     "opencv-python-headless>=4.9",
 ]
 dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.24.0",
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.3.0",
     "ruff>=0.6",
     "mypy>=1.10",
 ]

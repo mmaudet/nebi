@@ -176,6 +176,7 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 ## Documentation
 
 - [Pairing the robot and joining your Wi-Fi](docs/guides/pairing-and-wifi.md): from the box to a connected cockpit
+- [Tracking a person](docs/guides/tracking.md): select someone, use Spotlight, and stop it
 - [The LZ100 on firmware V26.11](docs/guides/lz100-v26-11.md): what this robot does differently, and what was checked
 - [Troubleshooting](docs/guides/troubleshooting.md): by symptom, with the cause, the fix and the source
 - [Protocol notes](docs/protocol/README.md): what the robot sends and expects, with what was checked on a robot

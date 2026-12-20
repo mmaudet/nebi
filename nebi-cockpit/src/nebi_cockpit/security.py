@@ -190,12 +190,18 @@ def token_for_host(host: str) -> str | None:
     return os.environ.get("PYNEBI_TOKEN") or generate_token()
 
 
+def page_url(host: str, port: int) -> str:
+    """Where to open the page of a server bound to `host`: a placeholder for every address of this machine, and brackets
+    around an IPv6 address."""
+    shown = "<this-machine-ip>" if host in ("0.0.0.0", "::", "") else host
+    return f"http://[{shown}]:{port}/" if ":" in shown else f"http://{shown}:{port}/"
+
+
 def announce_token(host: str, port: int, token: str, prog: str = "nebi-cockpit") -> None:
     """Print, on stderr, where to open the page and how API clients present the token."""
-    shown = "<this-machine-ip>" if host in ("0.0.0.0", "::", "") else host
     print(
         f"[{prog}] Listening on {host}:{port} (non-loopback): remote access needs the token.\n"
-        f"[{prog}] Open  http://{shown}:{port}/?token={token}\n"
+        f"[{prog}] Open  {page_url(host, port)}?token={token}\n"
         f"[{prog}] (set PYNEBI_TOKEN to choose it; API clients send header X-Pynebi-Token)",
         file=sys.stderr,
         flush=True,

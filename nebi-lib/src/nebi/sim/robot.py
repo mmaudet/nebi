@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import socket
 import time
@@ -57,6 +58,27 @@ from nebi.types import (
 )
 
 logger = logging.getLogger(__name__)
+
+# True in the task of the simulator's HTTP server, and so in every task and callback that the server starts, which inherit
+# the context of that task.
+_IN_SIM_HTTP: contextvars.ContextVar[bool] = contextvars.ContextVar("nebi_sim_http", default=False)
+
+
+class _HideSimulatorHttp(logging.Filter):
+    """uvicorn's loggers serve every server of the process, a cockpit's too: drop the simulator's own lines below WARNING."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno >= logging.WARNING or not _IN_SIM_HTTP.get()
+
+
+_HIDE_SIMULATOR_HTTP = _HideSimulatorHttp()
+
+
+def _hide_simulator_http_lines() -> None:
+    """Put `_HideSimulatorHttp` on uvicorn's loggers. Idempotent, as `addFilter` is."""
+    for name in ("uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
+        logging.getLogger(name).addFilter(_HIDE_SIMULATOR_HTTP)
+
 
 __all__ = ["MockNebiRobot", "SimMediaAsset"]
 
@@ -305,9 +327,16 @@ class MockNebiRobot:
         self.ucp_port = self.ucp_server.bound_port
 
         app = build_http_app(self)
-        cfg = uvicorn.Config(app, host=self.host, port=self.http_port, log_level="warning", lifespan="off")
+        # No logging setup: a log level or a logging config here would apply to the whole process, and a cockpit that serves
+        # this simulator would lose its own lines. `_HideSimulatorHttp` hides the simulator's.
+        _hide_simulator_http_lines()
+        cfg = uvicorn.Config(app, host=self.host, port=self.http_port, log_config=None, log_level=None, lifespan="off")
         self._http_server = uvicorn.Server(cfg)
-        self._http_task = asyncio.create_task(self._http_server.serve(sockets=[http_socket]), name="sim-http")
+        in_sim_http = _IN_SIM_HTTP.set(True)
+        try:
+            self._http_task = asyncio.create_task(self._http_server.serve(sockets=[http_socket]), name="sim-http")
+        finally:
+            _IN_SIM_HTTP.reset(in_sim_http)
 
         # Wait briefly for HTTP socket readiness
         for _ in range(40):

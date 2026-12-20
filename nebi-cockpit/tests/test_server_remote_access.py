@@ -152,6 +152,16 @@ def test_serve_beyond_loopback_generates_and_prints_a_token(monkeypatch, capsys)
         assert client.get(f"/api/status?token={token}").status_code == 200
 
 
+def test_serve_beyond_loopback_on_ipv6_puts_the_address_of_the_page_in_brackets(monkeypatch, capsys) -> None:
+    serve(monkeypatch, "--host", "2001:db8::10", "--port", "8123")
+    assert "http://[2001:db8::10]:8123/?token=" in capsys.readouterr().err
+
+
+def test_serve_on_loopback_says_where_to_open_the_page(monkeypatch, capsys) -> None:
+    serve(monkeypatch, "--host", "::1", "--port", "8123")
+    assert "[nebi-cockpit] Open  http://[::1]:8123/" in capsys.readouterr().err.splitlines()
+
+
 def test_serve_beyond_loopback_uses_the_token_of_the_environment(monkeypatch, capsys) -> None:
     monkeypatch.setenv("PYNEBI_TOKEN", "env-s3cret")
     app = serve(monkeypatch, "--host", "192.0.2.10", "--port", "8123")

@@ -39,7 +39,8 @@ async def video_access_units(sim: MockNebiRobot, wanted: int = 3) -> int:
         robot.add_video_listener(lambda au, *_a, **_k: seen.append(len(au)))
         robot.camera.request_keyframe()
         await wait_until(lambda: len(seen) >= wanted)
-    return len(seen)
+    # The listener goes on counting until the client is closed, so one more can arrive after the wait
+    return min(len(seen), wanted)
 
 
 @pytest.mark.asyncio

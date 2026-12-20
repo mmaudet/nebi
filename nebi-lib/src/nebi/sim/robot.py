@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import math
 import socket
 import time
 from fractions import Fraction
@@ -107,7 +106,6 @@ class MockNebiRobot:
         self.jump_vz: float = 0.0
         self.stunt_timer: float = 0.0
         self.stunt_dir: int = 0
-        self.turn_around_rad_rem: float = 0.0
         self.trip_odom_m: float = 12.4
         self.session_odom_m: float = 0.0
 
@@ -411,7 +409,6 @@ class MockNebiRobot:
         else:
             if st.estop != self._prev_estop_bit:
                 self.paused = not self.paused
-                self.turn_around_rad_rem = 0.0
             if st.stand_up_fold and not self._prev_stand_fold_bit:
                 stand_rising = True
                 self._stand_fold_press_ts = now
@@ -451,8 +448,6 @@ class MockNebiRobot:
             self.stunt_dir = int(st.stunt)
             self.stunt_timer = 0.75
             self.posture_state = RobotPostureState.FLIPPING
-        if st.turn_around and self.turn_around_rad_rem <= 0.01:
-            self.turn_around_rad_rem = math.pi
 
     def _on_ucp_zenoh_frame(self, raw: bytes) -> None:
         if self.zenoh_tunnel is not None:

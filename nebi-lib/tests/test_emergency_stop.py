@@ -164,7 +164,7 @@ async def test_a_paused_robot_stays_up_and_ignores_what_would_move_it(sim, robot
 
     await robot.motion.jump()
     await robot.motion.flip(StuntDirection.BACK_FLIP)
-    await robot.motion.turn_around()
+    assert (await robot.motion.turn_around())["stopped_reason"] == "emergency_stop"
     for _ in range(10):
         robot.motion.set_axes(ly=1.0, rx=1.0, height=1.0)
         await asyncio.sleep(0.05)

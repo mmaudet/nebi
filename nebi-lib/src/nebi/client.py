@@ -163,18 +163,20 @@ class AsyncNebiClient:
 
         # Persistent: survive transport rebuilds and always talk to the live bus.
         self.intercom = Intercom(lambda: self.bus, self.add_audio_listener)
+        self.system = SystemController(self.bus, self.config_http, self.ota_http)
+        self.system.get_telemetry = lambda: self.telemetry
         self.motion = MotionController(
             self.bus,
             get_ucp_session=self._get_ucp_session,
             get_telemetry=lambda: self.telemetry,
+            get_parameters=self.system.get_parameters,
         )
+        self.system.on_parameters_set = self.motion.forget_kinematics
         self.camera = CameraController(self.bus)
         self.tracking = TrackingController(self.bus, get_telemetry=lambda: self.telemetry)
         self.audio = AudioController(self.bus, self._get_ucp_session, intercom=self.intercom)
         self.games = GamesController(self.bus)
         self.media = MediaController(self.bus, self.media_http)
-        self.system = SystemController(self.bus, self.config_http, self.ota_http)
-        self.system.get_telemetry = lambda: self.telemetry
         self._domains = (self.motion, self.camera, self.tracking, self.audio, self.games, self.media, self.system)
 
     def _build_transports(self) -> None:

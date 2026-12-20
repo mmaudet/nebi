@@ -38,12 +38,24 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   not true, it warns that the robot may still move. (code, `PauseSwitch` in
   [`_pause.py`](../../nebi-lib/src/nebi/domains/_pause.py), `emergency_stop` and `resume` in
   [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py); [issue 19][i19])
+- A stop outlives the link. If it was asked while the robot was out of reach, or if the robot comes back without the
+  pause, nebi sends it in the next session, half a second after its start or a little later, once the robot has said
+  that it is not paused. A client that lost the link goes on trying to reconnect as long as a stop waits, where it
+  otherwise gives up after five attempts. Resume takes the stop back, and a release never goes out later by itself.
+  (code, `PauseSwitch`, and `_auto_reconnect_loop` in [`client.py`](../../nebi-lib/src/nebi/client.py); ran on the
+  simulator, 2026-12-20; [issue 66][i66]) Not tried on a robot.
+- The cockpit does the same when somebody connects anew, and keeps the stop for the same robot, by its serial number. A
+  stop asked before the first connection, or while a connection is being made, goes to the robot that is then
+  connected. So does one for a robot that gave no serial number. The stop is lost when the cockpit or the `nebi up`
+  process ends. (code, `emergency_stop` in
+  [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py); ran on the simulator,
+  2026-12-20; [issue 66][i66])
 - The `nebi` command refuses a motion command while the stop holds, with `ROBOT_PAUSED`, except `nebi mode manual`,
   which ends what the robot does by itself. It also refuses a `nebi up` that would replace the connection (another
-  robot, or `--reconnect`), because a new session starts with the bit at 0 and could release the pause. No command
-  releases it. (code, `precheck` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py) and
-  `_refuse_while_paused` in [`session_ops.py`](../../nebi-cli/src/nebi_cli/session_ops.py); ran on the simulator,
-  2026-12-20)
+  robot, or `--reconnect`), because a new session starts with the bit at 0 and could release the pause, and `nebi down`,
+  also while the robot is out of reach, because the stop would end with the process. No command releases it. (code,
+  `precheck` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py), `_refuse_while_paused` and `shutdown` in
+  [`session_ops.py`](../../nebi-cli/src/nebi_cli/session_ops.py); ran on the simulator, 2026-12-20)
 - Whether the robot reads the bit as a level or reacts to its changes is not known: both fit what was measured. (code,
   the docstring of `PauseSwitch`) This is why nebi flips the bit once and leaves it alone.
 
@@ -92,11 +104,15 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 - What the pause does while the robot walks, jumps or sits.
 - Whether a pause survives a reconnection that keeps bit 58 at 1 (after [issue 19][i19]).
 - Whether the robot reads bits 58 and 59 as levels or as changes.
+- Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
+  remote or the phone app set. nebi assumes both, so it listens to the robot for half a second before it sends a stop
+  that waited.
 
 [joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick
 [quick]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#quick-start
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [i19]: https://github.com/mmaudet/nebi/issues/19
 [i34]: https://github.com/mmaudet/nebi/issues/34
+[i66]: https://github.com/mmaudet/nebi/issues/66
 [i72]: https://github.com/mmaudet/nebi/issues/72
 [i75]: https://github.com/mmaudet/nebi/issues/75

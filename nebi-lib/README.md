@@ -106,6 +106,9 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+`async with` closes the link at the end. A program that calls `connect()` itself should call `await robot.close()` in a
+`finally`. If it does not, it still exits once its own threads have ended.
+
 ---
 
 ## Architecture

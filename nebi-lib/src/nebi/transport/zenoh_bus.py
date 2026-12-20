@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import logging
 import socket
+import threading
+import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -55,6 +58,40 @@ HEADERLESS_TOPICS = frozenset(
 _ZENOH_TX_BATCH_SIZE = "1432"
 
 TopicCallback = Callable[[str, Message, int], Any]
+
+_opened_buses: weakref.WeakSet[ZenohTopicBus] = weakref.WeakSet()
+
+
+def _end_callbacks_at_exit() -> None:
+    """Let a program exit that ended, or failed, without closing its client.
+
+    zenoh calls a subscriber back from a Python thread (named after "pyo3") that is not a daemon, and Python waits for those
+    threads before it runs the `atexit` functions, which would come too late. So this waits for the main thread to end, then
+    for the program's other threads, since one of them may still be using a client. Then it undeclares the subscribers, which
+    ends zenoh's threads.
+
+    It leaves the sessions open. Their link is gone with the event loop, and zenoh may then need 10 s to close a session. It
+    would also do so when Python frees the session, hence the reference that is never given back."""
+    main, this = threading.main_thread(), threading.current_thread()
+    main.join()
+    while working := [t for t in threading.enumerate() if not t.daemon and t not in (main, this) and "pyo3" not in t.name]:
+        working[0].join()
+    for bus in list(_opened_buses):
+        session = bus._end_callbacks()
+        if session is not None:
+            ctypes.pythonapi.Py_IncRef(ctypes.py_object(session))
+
+
+# Not a daemon: Python would end without waiting for it, and on Linux that aborts a thread which is still in zenoh.
+_exit_watcher = threading.Thread(target=_end_callbacks_at_exit, name="nebi-exit-watcher", daemon=False)
+_exit_watcher_lock = threading.Lock()
+
+
+def _start_exit_watcher() -> None:
+    """Start the only one of this process, whichever thread asks first: two of them would wait for each other."""
+    with _exit_watcher_lock:
+        if _exit_watcher.ident is None:
+            _exit_watcher.start()
 
 
 @dataclass(slots=True, eq=False)
@@ -137,8 +174,7 @@ class ZenohTopicBus:
         cfg.insert_json5("connect/endpoints", f'["{connect_endpoint}"]')
         cfg.insert_json5("scouting/multicast/enabled", "false")
         cfg.insert_json5("transport/link/tx/batch_size", _ZENOH_TX_BATCH_SIZE)
-        self._session = await asyncio.to_thread(zenoh.open, cfg)
-        self._subscriber = self._session.declare_subscriber(self._sub_wildcard, self._on_zenoh_sample)
+        await self._open_session(cfg)
 
     async def open_peer_listener(self, host: str = "127.0.0.1", port: int = 0) -> int:
         """Open a listening Zenoh peer/router session (used by `MockNebiRobot`) and return bound TCP port."""
@@ -154,9 +190,14 @@ class ZenohTopicBus:
         cfg.insert_json5("listen/endpoints", f'["tcp/{host}:{port}"]')
         cfg.insert_json5("scouting/multicast/enabled", "false")
         cfg.insert_json5("transport/link/tx/batch_size", _ZENOH_TX_BATCH_SIZE)
+        await self._open_session(cfg)
+        return port
+
+    async def _open_session(self, cfg: zenoh.Config) -> None:
         self._session = await asyncio.to_thread(zenoh.open, cfg)
         self._subscriber = self._session.declare_subscriber(self._sub_wildcard, self._on_zenoh_sample)
-        return port
+        _opened_buses.add(self)
+        _start_exit_watcher()
 
     def next_seq(self) -> int:
         self._seq_num = (self._seq_num + 1) & 0x7FFFFFFF
@@ -443,13 +484,17 @@ class ZenohTopicBus:
         self._pending_rpcs.clear()
         for task in list(self._bg_tasks):
             task.cancel()
+        session = self._end_callbacks()
+        if session is not None:
+            await asyncio.to_thread(session.close)
+
+    def _end_callbacks(self) -> zenoh.Session | None:
+        """Undeclare the subscriber, and hand over the session, which is left to close."""
         if self._subscriber is not None:
             try:
                 self._subscriber.undeclare()
             except Exception as exc:  # session may already be gone; closing continues regardless
                 logger.debug("Zenoh subscriber undeclare failed: %r", exc)
             self._subscriber = None
-        if self._session is not None:
-            sess = self._session
-            self._session = None
-            await asyncio.to_thread(sess.close)
+        session, self._session = self._session, None
+        return session

@@ -26,7 +26,7 @@ def _no_token_in_environment(monkeypatch) -> None:
     monkeypatch.delenv("PYNEBI_TOKEN", raising=False)
 
 
-def connect_as(app, peer: tuple[str, int]) -> TestClient:
+def connect_as(app, peer: tuple[str, int] | None) -> TestClient:
     """A client whose requests come from `peer`; WebSockets go to `ws://{HOST}/...` to carry the same Host."""
     return TestClient(app, base_url=f"http://{HOST}", client=peer)
 
@@ -45,6 +45,13 @@ def test_remote_peer_is_refused_when_no_token_is_configured() -> None:
         assert refused.value.code == 1008
         assert "nebi-cockpit serve --host" in refused.value.reason and "PYNEBI_TOKEN" in refused.value.reason
         assert len(refused.value.reason.encode()) <= 123  # a WebSocket close reason must fit a control frame
+
+
+def test_a_request_without_a_peer_address_is_refused_when_no_token_is_configured() -> None:
+    """A server behind a Unix socket reports no peer: nobody can tell which machine is calling."""
+    app = create_app(start_simulator=False)
+    with connect_as(app, None) as client:
+        assert client.get("/api/status").status_code == 403
 
 
 def test_create_app_takes_the_token_from_the_environment(monkeypatch) -> None:

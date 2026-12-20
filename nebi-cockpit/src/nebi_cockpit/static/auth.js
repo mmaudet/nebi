@@ -1,4 +1,4 @@
-// Access token plumbing for `nebi-cockpit serve --host <non-loopback>`.
+// Access token plumbing for a cockpit that serves other machines, which need a token however it was started.
 // The server prints `http://<host>:<port>/?token=...`; this script keeps that token for the tab
 // (sessionStorage), strips it from the address bar, and attaches it to every same-origin request:
 // fetch -> `X-Pynebi-Token` header, WebSocket -> `?token=`, <img>/<video>/downloads -> SameSite=Strict cookie.

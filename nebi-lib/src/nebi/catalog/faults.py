@@ -18,7 +18,7 @@ USER = "user"        # the user has to fix the cause
 RECOVERY_HINTS: dict[str, str] = {
     INFO: "Informational: nothing to do.",
     AUTO: "Clears by itself once the condition recovers; restart the robot if it persists.",
-    CONFIRM: "Acknowledge it to clear it (cockpit Clear / `nebi faults --clear <code>`).",
+    CONFIRM: "Acknowledge it to clear it (the cockpit's Acknowledge button, or `nebi faults --clear <code>`).",
     USER: "Needs you to fix the cause described in the message, then clear it.",
 }
 

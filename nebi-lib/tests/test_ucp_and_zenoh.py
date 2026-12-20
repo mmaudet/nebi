@@ -164,6 +164,24 @@ def test_ucp_heartbeat_and_unreliable_zenoh_satisfy_real_robot_wire_gates() -> N
     assert parsed_z.payload == zdata
 
 
+def test_an_8_byte_tunnel_message_is_a_joystick_word_on_the_robot_side_only() -> None:
+    """A client receives no joystick word, so it reads such a packet as what its first byte says."""
+    from nebi.transport.ucp import UCP_CH_CONTROL, UcpEndpointSession
+
+    sent: list[bytes] = []
+    message = bytes([Z_UCP_DATA]) + b"7 bytes"
+    UcpEndpointSession(send_datagram=sent.append).send_unreliable(UCP_CH_CONTROL, message, force_sack=True)
+
+    tunnel: list[bytes] = []
+    UcpEndpointSession(send_datagram=sent.append, on_zenoh_frame=tunnel.append).handle_datagram(sent[0])
+    assert tunnel == [message]
+
+    words: list[int] = []
+    robot = UcpEndpointSession(send_datagram=sent.append, on_zenoh_frame=tunnel.append, on_joystick_frame=words.append)
+    robot.handle_datagram(sent[0])
+    assert tunnel == [message] and words == [int.from_bytes(message, "little") & ~(1 << 63)]
+
+
 def test_videotrans_proto_normalization() -> None:
     """Verify the robot bridge's field-presence & fixed-slice invariants are filled in."""
     from nebi.catalog.registry import CATALOG

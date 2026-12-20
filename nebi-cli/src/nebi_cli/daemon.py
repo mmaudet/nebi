@@ -23,7 +23,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, FastAPI
+from fastapi import APIRouter, Body, FastAPI, Request
 
 from nebi_cli.runtime import AgentRuntime
 from nebi_cli.settings import CACHE_DIR, DEFAULT_PORT
@@ -61,8 +61,9 @@ def attach_agent(ctx: ServerExtensionContext, *, port: int, embedded: bool) -> A
     router = APIRouter(prefix="/agent", tags=["agent"])
 
     @router.post("/call")
-    async def agent_call(payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
-        return await runtime.call(str(payload.get("command", "")), dict(payload.get("args") or {}))
+    async def agent_call(payload: Annotated[dict[str, Any], Body(...)], request: Request) -> dict[str, Any]:
+        args = dict(payload.get("args") or {})
+        return await runtime.call(str(payload.get("command", "")), args, caller_gone=request.is_disconnected)
 
     @router.get("/ping")
     async def agent_ping() -> dict[str, Any]:

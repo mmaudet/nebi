@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
 from nebi.exceptions import NebiError, NebiLinkLostError, NebiNotConnectedError, NebiRpcTimeoutError
@@ -150,8 +150,11 @@ class AgentRuntime:
 
     # ------------------------------------------------------------------ dispatch
 
-    async def call(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
-        """Run one command from outside (`POST /agent/call`) and return the JSON reply envelope."""
+    async def call(
+        self, command: str, args: dict[str, Any], caller_gone: Callable[[], Awaitable[bool]] | None = None
+    ) -> dict[str, Any]:
+        """Run one command from outside (`POST /agent/call`) and return the JSON reply envelope. `caller_gone` says whether the
+        caller hung up."""
         handler = self.handlers.get(command.replace("-", "_"))
         warnings: list[str] = []
         env: dict[str, Any] = {"ok": False, "command": command}
@@ -172,6 +175,7 @@ class AgentRuntime:
                 except ValueError as exc:
                     raise bad_arg(str(exc), hint=f"See `nebi schema {command}`.") from None
             a["_warnings"] = warnings
+            a["_caller_gone"] = caller_gone
             await self.safety.precheck(command, a)
             tok = self.activity.begin(command) if spec is not None and spec.moves_robot else None
             try:

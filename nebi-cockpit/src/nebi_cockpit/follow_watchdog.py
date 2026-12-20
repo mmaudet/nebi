@@ -22,10 +22,13 @@ sends the tracking status once per second, the scheduler's ten times: https://gi
 them can be a second old, and would read as "free" while the robot still follows. After a request that starts something,
 `_proof_from` is `shown_within_s` later, even if a release follows at once: the robot needs a moment, and "free" may only
 mean "not started yet". The retries of a release do not move it, or they could keep step with the status and never see the
-end. A robot that somebody took to another mission in the meantime (its dock, a pet mode) is free too, and is not put back
-in Manual. While it is being released, a robot that sends no tracking status for `silent_after_s`, the link being up, is judged
-on the scheduler's status alone: nobody has recorded whether a real one sends it with nobody in view, and a release without an end
+end. While it is being released, a robot that sends no tracking status for `silent_after_s`, the link being up, is judged on the
+scheduler's status alone: nobody has recorded whether a real one sends it with nobody in view, and a release without an end
 would take the robot back every second from whoever drives it.
+
+A robot in another mode. Somebody may have sent it to its dock, to companion or to ego in the meantime. Manual would end that,
+so it is not asked for. If the robot still has the target, that is released, once: whatever it tracks there afterwards is the
+business of that mode.
 
 States and transitions (the tests in `test_follow_watchdog_states.py` carry their numbers):
 
@@ -35,6 +38,7 @@ States and transitions (the tests in `test_follow_watchdog_states.py` carry thei
     armed    --T4: no proof of life for `timeout_s`, link up--> stopping   (the reason is logged)
     stopping --T5: not seen free after `retry_s`: neutral, Manual and unlock again--> stopping
     stopping --T6: seen free--> disarmed   (`last_stop` is recorded)
+    stopping --T6 too: in another mode, and it acknowledged the release--> disarmed
     stopping --T7: an arm request supersedes the stop in flight--> armed
     armed    --T8: seen free: it ended by itself or through the cockpit, or the robot ignored the request--> disarmed
     armed|stopping --T9: the robot link is down: nothing happens, the intent is kept, it acts when the link is back
@@ -70,6 +74,9 @@ POLL_S = 0.1
 SHOWN_WITHIN_S = 2.0
 """A status that arrives this long after a request shows its effect, if it had one: on a real LZ100, a selection takes up to
 0.5 s (https://github.com/mmaudet/nebi/issues/10)."""
+MODE_SHOWN_WITHIN_S = 0.5
+"""The same for the mode alone: a real LZ100 is in Spotlight when it acknowledges it, and reports its mode about ten times per
+second (same issue)."""
 SILENT_AFTER_S = 5.0
 """Five times the period of the tracking status: a robot that is silent for so long does not send it any more."""
 REQUEST_TIMEOUT_S = 1.0
@@ -113,6 +120,7 @@ class FollowWatchdog:
         retry_s: float = RETRY_S,
         poll_s: float = POLL_S,
         shown_within_s: float = SHOWN_WITHIN_S,
+        mode_shown_within_s: float = MODE_SHOWN_WITHIN_S,
         silent_after_s: float = SILENT_AFTER_S,
         request_timeout_s: float = REQUEST_TIMEOUT_S,
         close_bound_s: float = CLOSE_BOUND_S,
@@ -124,6 +132,7 @@ class FollowWatchdog:
         self.retry_s = retry_s
         self.poll_s = poll_s
         self.shown_within_s = shown_within_s
+        self.mode_shown_within_s = mode_shown_within_s
         self.silent_after_s = silent_after_s
         self.request_timeout_s = request_timeout_s
         self.close_bound_s = close_bound_s
@@ -138,6 +147,7 @@ class FollowWatchdog:
         self._attempt_at = float("-inf")
         self._epoch = 0  # +1 for every arm request: an attempt in flight stops when it no longer matches
         self._proof_from = 0.0  # a status received before this does not prove that the robot is free
+        self._mode_shown_from = 0.0  # a status received before this may still show the mode before the arm request
         self._link_down_at = 0.0  # the last time the link was seen down: the robot could not be heard then
         self._robot = ""  # the serial number of the robot that the arm request went to ("": it did not say)
         self._task: asyncio.Task[None] | None = None
@@ -155,11 +165,11 @@ class FollowWatchdog:
         return {"armed": self.state != DISARMED, "clients": clients, "last_stop": self.last_stop}
 
     def lifetime_note(self) -> str:
-        """What a client that locks a target and leaves has to know (`nebi track` and `nebi follow` reply with it)."""
+        """What a client that locks a target and leaves has to know (`nebi track` and `nebi follow --detach` reply with it)."""
         return (
-            f"The lock lasts only while a cockpit page is open on this server, or POST /api/control/heartbeat arrives at least "
-            f"every {self.timeout_s:g} s. With neither, the robot is put back in Manual and its target released "
-            f"{self.timeout_s:g} s later."
+            f"The lock lasts only while a cockpit page is open on this server, a `nebi follow` runs, or POST "
+            f"/api/control/heartbeat arrives at least every {self.timeout_s:g} s. With none of them, the robot is put back in "
+            f"Manual and its target released {self.timeout_s:g} s later."
         )
 
     # ------------------------------------------------------------------ proof of life
@@ -189,11 +199,13 @@ class FollowWatchdog:
         if kind == "arm":
             self._arm()
         elif kind == "release" and self.state == ARMED:  # while stopping, the requests are the watchdog's own
-            self._proof_from = max(self._proof_from, self._clock())  # what `_arm` asked for still holds
+            self._last_alive = self._clock()  # whoever asked is a live controller, and the status has the time to show it
+            self._proof_from = max(self._proof_from, self._last_alive)  # what `_arm` asked for still holds
 
     def _arm(self) -> None:
         self._last_alive = self._clock()  # whoever asked is a live controller at this moment
         self._proof_from = self._last_alive + self.shown_within_s
+        self._mode_shown_from = self._last_alive + self.mode_shown_within_s
         self._epoch += 1
         client = self._get_client()
         self._robot = client.telemetry.serial_number if client is not None else ""
@@ -240,7 +252,8 @@ class FollowWatchdog:
             self._begin_stop(f"no control client answered for {self.timeout_s:g} s")  # T4
         if now - self._attempt_at >= self.retry_s:  # T5, and the first attempt right after T4
             self._attempt_at = now
-            await self._release_once(client)
+            if await self._release_once(client) and self.left_for_another_mode(client):  # T6
+                self._disarm()
 
     async def aclose(self) -> None:
         """Stop the loop; a later arm request starts a new one."""
@@ -313,12 +326,20 @@ class FollowWatchdog:
             return True
         return tracking_ts > self._proof_from and not t.tracking_active and t.locked_target_id == NO_TARGET_ID
 
+    def left_for_another_mode(self, client: AsyncNebiClient) -> bool:
+        """The robot is neither in Manual nor in a mode that follows a target, but in another mission, or in ego: a release does
+        not ask for Manual, which would end that. False as long as it may be the mode before the latest arm request."""
+        t = client.telemetry
+        if t.topic_ts.get(SCHEDULER_STATUS, 0.0) <= self._mode_shown_from:
+            return False
+        return t.mission_id != int(MissionId.CAMERA) or t.sub_mode == int(CameraSubMode.EGO_INTERACTION)
+
     # ------------------------------------------------------------------ the release
 
     async def _release_once(self, client: AsyncNebiClient) -> bool:
         """Centre the sticks, ask for Manual, release the target: the order that was checked on a real LZ100
         (https://github.com/mmaudet/nebi/issues/10). A step that fails does not stop the next ones.
-        True when the robot acknowledged them all."""
+        True when the robot acknowledged them all, and nobody asked for something new in the meantime (T7)."""
         epoch = self._epoch
         acknowledged = True
 
@@ -326,7 +347,8 @@ class FollowWatchdog:
             client.motion.neutral()
 
         async def manual() -> None:
-            await client.motion.start_manual_camera_mode(timeout=self.request_timeout_s)
+            if not self.left_for_another_mode(client):
+                await client.motion.start_manual_camera_mode(timeout=self.request_timeout_s)
 
         async def unlock() -> None:
             await client.tracking.unlock_target(timeout=self.request_timeout_s)
@@ -339,4 +361,4 @@ class FollowWatchdog:
             except Exception as exc:  # the robot may not answer; the next attempt tries again
                 logger.warning("follow watchdog: could not %s: %s", what, exc)
                 acknowledged = False
-        return acknowledged
+        return acknowledged and self._epoch == epoch

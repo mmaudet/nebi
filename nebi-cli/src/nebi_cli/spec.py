@@ -73,8 +73,8 @@ __all__ = [
     "wait_event_names",
 ]
 
-# Daemon commands without a CLI spelling: the CLI's local `up` / `down` send these (no spec entry, no coercion).
-INTERNAL_COMMANDS: frozenset[str] = frozenset({"connect", "disconnect", "shutdown"})
+# Daemon commands without a CLI spelling: the CLI's `up`, `down` and `follow` send these (no spec entry, no coercion).
+INTERNAL_COMMANDS: frozenset[str] = frozenset({"connect", "disconnect", "shutdown", "follow_heartbeat", "follow_end"})
 
 # `nebi wait --for <name>` events the core answers from its own telemetry event log (agent/events.py).
 # Extensions add more (AgentExtensionContext.add_wait_events); an extension event of the same name replaces these.

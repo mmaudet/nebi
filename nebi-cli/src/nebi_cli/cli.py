@@ -17,7 +17,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from nebi_cli.settings import DAEMON_LOG as LOG_PATH
 CONFIG_PATH = Path(os.environ.get("NEBI_CONFIG", CONFIG_DIR / "agent.json"))
 COCKPIT_PORT = int(os.environ.get("PYNEBI_PORT", "8000"))
 DAEMON_START_TIMEOUT_S = 25.0
+HEARTBEAT_S = 0.5  # of `nebi follow`: the server's follow watchdog releases the target after 2 s without one
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never proxy localhost
 
@@ -416,8 +418,10 @@ def _http_timeout(cmd: S.Cmd, args: dict[str, Any]) -> float:
     return t
 
 
-def execute(argv: list[str], parser: argparse.ArgumentParser) -> tuple[dict[str, Any] | str, argparse.Namespace | None]:
-    """Run one command line. Returns (envelope or plain text, namespace)."""
+def execute(
+    argv: list[str], parser: argparse.ArgumentParser, *, in_batch: bool = False
+) -> tuple[dict[str, Any] | str, argparse.Namespace | None]:
+    """Run one command line (`in_batch`: a line of `nebi run`). Returns (envelope or plain text, namespace)."""
     try:
         ns = parser.parse_args(argv)
     except CliError as err:
@@ -450,7 +454,9 @@ def execute(argv: list[str], parser: argparse.ArgumentParser) -> tuple[dict[str,
 
         args = ns_to_args(cmd, ns)
         ensure_daemon(port, warnings)
-        env = _call_interruptible(port, cmd, args)
+        # In a batch, a follow without --for goes to the daemon as it is, which refuses it: nobody could end that line alone.
+        in_foreground = name == "follow" and not args.get("detach") and ("for" in args or not in_batch)
+        env = (_follow_in_foreground if in_foreground else _call_interruptible)(port, cmd, args)
     except CliError as err:
         env = err.envelope(name)
     if warnings:
@@ -459,24 +465,88 @@ def execute(argv: list[str], parser: argparse.ArgumentParser) -> tuple[dict[str,
 
 
 def _call_interruptible(port: int, cmd: S.Cmd, args: dict[str, Any]) -> dict[str, Any]:
-    """Call the daemon; if the CLI is interrupted (Ctrl-C / SIGTERM from a harness) while the robot moves, send `stop`."""
+    """Call the daemon; if the CLI is interrupted (Ctrl-C / SIGTERM from a harness) while the robot moves, send `stop`, or
+    release the target of a follow."""
     if not cmd.moves_robot:
         return call(port, cmd.name, args, _http_timeout(cmd, args))
+    with _sigterm_interrupts():
+        try:
+            return call(port, cmd.name, args, _http_timeout(cmd, args))
+        except KeyboardInterrupt:
+            # `stop` would leave a follow's target and its Spotlight as they are
+            follow = cmd.name == "follow"
+            try:
+                call(port, "follow_end" if follow else "stop", {}, timeout=10.0 if follow else 5.0)
+            except CliError:
+                pass
+            what = "the target was released" if follow else "robot was sent `stop`"
+            raise CliError("INTERRUPTED", f"`{cmd.name}` interrupted; {what}.", exit_code=S.EXIT_INTERRUPTED) from None
+
+
+@contextmanager
+def _sigterm_interrupts() -> Iterator[None]:
+    """A SIGTERM raises KeyboardInterrupt, as Ctrl-C does."""
 
     def _term(_sig: int, _frm: Any) -> None:
         raise KeyboardInterrupt
 
     old = signal.signal(signal.SIGTERM, _term)
     try:
-        return call(port, cmd.name, args, _http_timeout(cmd, args))
-    except KeyboardInterrupt:
-        try:
-            call(port, "stop", {}, timeout=5.0)
-        except CliError:
-            pass
-        raise CliError("INTERRUPTED", f"`{cmd.name}` interrupted; robot was sent `stop`.", exit_code=S.EXIT_INTERRUPTED) from None
+        yield
     finally:
         signal.signal(signal.SIGTERM, old)
+
+
+def _follow_in_foreground(port: int, cmd: S.Cmd, args: dict[str, Any]) -> dict[str, Any]:
+    """`nebi follow`: start it, keep it alive until Ctrl-C or the end of `--for`, then release the target.
+
+    The heartbeats come from this process and not from the daemon, so that a CLI that is killed or frozen loses the target too."""
+    for_s = args.pop("for", None)
+    if for_s is not None and for_s <= 0:
+        raise CliError("BAD_ARGUMENT", f"`--for` needs more than 0 s, not {for_s:g}.", exit_code=S.EXIT_USAGE)
+    env = _call_interruptible(port, cmd, {**args, "detach": True})
+    if not env.get("ok"):
+        return env
+    result = {k: v for k, v in env["result"].items() if k not in ("lasts", "stop_with")}
+    if sys.stderr.isatty():
+        print(f"Keeping target #{result['following']} in frame; Ctrl+C releases it.", file=sys.stderr)
+    started = time.monotonic()
+    with _sigterm_interrupts():
+        try:
+            reason = _send_heartbeats(port, started, for_s)
+        except KeyboardInterrupt:
+            reason = "interrupted"
+        held_s = time.monotonic() - started
+        end = call(port, "follow_end", {}, timeout=10.0)
+    if not end.get("ok"):
+        return {**end, "command": cmd.name}
+    if reason == "interrupted" and for_s is not None:
+        raise CliError("INTERRUPTED", f"`follow` interrupted after {held_s:.0f} s; the target was released.", exit_code=S.EXIT_INTERRUPTED)
+    result.update(
+        held_s=round(held_s, 1),
+        stopped_reason=reason,
+        summary=f"kept target #{result['following']} in frame ({result['style']}) for {held_s:.0f} s, until: {reason}",
+    )
+    return {**env, "result": result, "state": end.get("state")}
+
+
+def _send_heartbeats(port: int, started: float, for_s: float | None) -> str:
+    """Tell the follow watchdog that this process is alive until the follow ends; returns why it ended."""
+    while True:
+        left = HEARTBEAT_S if for_s is None else started + for_s - time.monotonic()
+        if left <= 0:
+            return "duration"
+        try:
+            if not call(port, "follow_heartbeat", {}, timeout=2.0)["result"]["goes_on"]:
+                return "released"
+        except (CliError, ValueError, KeyError) as exc:
+            raise CliError(
+                "DAEMON_UNREACHABLE",
+                f"The nebi daemon stopped answering during the follow: {exc}",
+                hint="Check `nebi status`. A daemon that still runs releases the target by itself.",
+                exit_code=S.EXIT_UNAVAILABLE,
+            ) from exc
+        time.sleep(min(HEARTBEAT_S, left))
 
 
 def run_batch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[str, Any]:
@@ -498,7 +568,7 @@ def run_batch(ns: argparse.Namespace, parser: argparse.ArgumentParser) -> dict[s
             if not ns.keep_going:
                 break
             continue
-        env, _ = execute(argv, parser)
+        env, _ = execute(argv, parser, in_batch=True)
         if isinstance(env, str):
             steps.append({"line": line, "ok": True, "text": env[:2000]})
             continue

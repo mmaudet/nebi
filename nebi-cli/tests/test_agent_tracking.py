@@ -9,6 +9,7 @@ simulator does the same, 0.3 s after the selection. A robot that refuses somethi
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -116,7 +117,7 @@ def test_follow_spotlight_keeps_a_target_in_frame_and_unfollow_returns(env) -> N
     assert call("track", target="0")["ok"]
     assert _wait_for(lambda: runtime.manager.client.telemetry.tracking_active)
 
-    r = call("follow", style="spotlight")
+    r = call("follow", style="spotlight", detach=True)
     assert r["ok"] and r["result"]["following"] == 0 and r["result"]["current_sub_mode"] == 1, r
     assert not any("Auto-locked" in w for w in r.get("warnings", []))  # target 0 is a target: nothing took its place
     assert sim.sub_mode == 1 and sim.locked_target_id == 0
@@ -131,7 +132,7 @@ def test_follow_spotlight_with_nothing_locked_waits_for_the_tracking_before_aski
     call, sim, _ = env
     asked: list[tuple[Any, ...]] = []
     _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id", "sub_mode"))
-    r = call("follow", style="spotlight")
+    r = call("follow", style="spotlight", detach=True)
     assert r["ok"] and r["result"]["current_sub_mode"] == 1, r
     assert any("Auto-locked" in w for w in r["warnings"]), r
     assert r["result"]["following"] == sim.locked_target_id
@@ -139,28 +140,47 @@ def test_follow_spotlight_with_nothing_locked_waits_for_the_tracking_before_aski
     assert asked == [(1, 1, True)], asked
 
 
+def _acknowledge_only(robot: Any, d: Any, seq: int) -> None:
+    """The robot says yes to a selection, and never tracks."""
+    robot.bus.publish(
+        "/cmd/tracking/ctrl_cmd_ack",
+        seq_num=seq,
+        result=0,
+        selected_id=int(d.selected_id),
+        start_tracking=int(d.start_tracking),
+    )
+
+
 def test_follow_gives_up_when_the_tracking_never_starts_and_cancels_the_selection(env, monkeypatch) -> None:
     call, sim, _ = env
     monkeypatch.setattr(locomotion_ops, "TRACKING_START_WAIT_S", 0.3)
-
-    def acknowledge_only(robot: Any, d: Any, seq: int) -> None:  # the robot says yes and never tracks
-        robot.bus.publish(
-            "/cmd/tracking/ctrl_cmd_ack",
-            seq_num=seq,
-            result=0,
-            selected_id=int(d.selected_id),
-            start_tracking=int(d.start_tracking),
-        )
-
     selections: list[tuple[Any, ...]] = []
     asked: list[tuple[Any, ...]] = []
-    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",), then=acknowledge_only)
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",), then=_acknowledge_only)
     _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id", "sub_mode"))
-    r = call("follow", style="spotlight")
+    r = call("follow", style="spotlight", detach=True)
     assert r["ok"] is False and r["exit_code"] == S.EXIT_FAILED, r
     assert r["error"]["code"] == "TRACKING_NOT_STARTED" and "nebi track" in r["error"]["hint"], r
     assert [start for start, _tracking in selections] == [1, 0]  # the selection, then its cancel
     assert asked == [] and sim.sub_mode == 0  # Spotlight was never asked for
+
+
+@pytest.mark.parametrize("end", ["unfollow", "follow_end", "stop", "estop"])
+def test_a_follow_that_is_ended_while_it_waits_for_the_tracking_never_asks_for_spotlight(env, monkeypatch, end) -> None:
+    call, sim, _ = env
+    selections: list[tuple[Any, ...]] = []
+    asked: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",), then=_acknowledge_only)
+    _spy(monkeypatch, "/cmd/mission/request", asked, ("sub_mode",))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(call, "follow", style="spotlight", detach=True)
+        assert _wait_for(lambda: selections)
+        assert call(end)["ok"]
+        r = reply.result(timeout=5.0)
+    assert r["error"]["code"] == "FOLLOW_CANCELLED" and r["exit_code"] == S.EXIT_FAILED, r
+    assert 1 not in [sub_mode for sub_mode, _tracking in asked] and sim.sub_mode == 0
+    starts = [start for start, _tracking in selections]
+    assert starts[0] == 1 and set(starts[1:]) == {0}  # the selection, then its cancel
 
 
 @pytest.mark.parametrize("args", [{}, {"style": "manual"}, {"style": "nonsense"}])
@@ -189,7 +209,7 @@ def test_unfollow_ends_with_the_sticks_centred_when_manual_is_not_applied(env, m
     call, sim, runtime = env
     assert call("track", target="0")["ok"]
     assert _wait_for(lambda: sim.tracking_enabled)
-    assert call("follow", style="spotlight")["ok"]
+    assert call("follow", style="spotlight", detach=True)["ok"]
 
     monkeypatch.setitem(TOPIC_HANDLERS, "/cmd/mission/request", (_acknowledge_and_stay_put, True))
     motion = runtime.manager.client.motion
@@ -211,7 +231,7 @@ def test_unfollow_goes_back_to_manual_when_the_cancel_fails(env, monkeypatch) ->
     call, sim, runtime = env
     assert call("track", target="0")["ok"]
     assert _wait_for(lambda: sim.tracking_enabled)
-    assert call("follow", style="spotlight")["ok"]
+    assert call("follow", style="spotlight", detach=True)["ok"]
 
     async def cancel_fails(*_a: Any, **_k: Any) -> None:
         raise NebiError("TEST_CANCEL_FAILED", "the cancel did not get through")

@@ -326,15 +326,21 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "follow",
         "follow",
-        "Keep the locked target in frame (Spotlight; lock one first with `nebi track`, or it locks the nearest person). "
-        "`nebi unfollow` puts the camera back to Manual. trail, parallel, lead and orbit, where the robot would drive after "
-        "the target, are not available yet.",
+        "Keep the locked target in frame (Spotlight; lock one first with `nebi track`, or it locks the nearest person) until "
+        "Ctrl+C or for a duration, then release it and put the camera back to Manual. trail, parallel, lead and orbit, where "
+        "the robot would drive after the target, are not available yet.",
         (
             Arg("style", "str", "Follow style: spotlight. The four that drive the robot are refused.", positional=True, required=True, choices=("trail", "parallel", "lead", "orbit", "spotlight")),
+            Arg("for", "duration", "End by itself after this long (e.g. 30s). Required in `nebi run` and through the agent API, where nobody can interrupt it."),
+            Arg("detach", "bool", "Return at once. The follow then lasts only while a cockpit page is open or a script sends heartbeats."),
             Arg("distance", "distance", "Desired following distance (not used by Spotlight).", default=None),
             IGNORE_CARRIED,
         ),
-        ("nebi follow spotlight",),
+        ("nebi follow spotlight --for 30s", "nebi follow spotlight"),
+        notes="Runs until it ends, and says why: stopped_reason is duration, interrupted (Ctrl+C, SIGTERM) or released (the "
+        "target was lost, or somebody released it or put the robot in another mode). The target is also released within 2 s "
+        "when this process is killed or frozen (frozen while it starts: 2 s after the start). Through the agent API, it ends "
+        "when the caller hangs up, and after 10 minutes at most.",
         moves_robot=True, motion_kind="body",
     ),
     Cmd("unfollow", "follow", "Stop following/tracking and return to manual mode.", (), ("nebi unfollow",)),

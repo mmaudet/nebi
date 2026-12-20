@@ -87,7 +87,7 @@ nebi drive forward 50cm           # stops early for obstacles, always ends stopp
 nebi turn left 90
 nebi say "Ball? 👀"               # emoji pick the emotion
 nebi eyes heart
-nebi track 101 && nebi follow spotlight   # a target id from `nebi look`; the camera keeps them in frame
+nebi track 101 && nebi follow spotlight --for 30s   # a target id from `nebi look`; the camera keeps them in frame
 nebi wait 'targets>0' --timeout 30s
 nebi stop                         # cancels any motion, from any terminal
 nebi sit                          # fold the robot's legs: it sits down on the floor (safe resting pose)

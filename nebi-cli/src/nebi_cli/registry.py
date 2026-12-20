@@ -8,6 +8,7 @@ Handlers take the coerced argument dict and return a JSON-able result (by conven
   * `_warnings`  — list the handler appends human-readable warnings to (always present)
   * `_speed_cap` — safety_ops.SpeedCap set by the precheck for drive/move near people
   * `_auto`      — low-priority automatic speech (idle/body babble)
+  * `_caller_gone` — `await _caller_gone()` is true once the caller of `/agent/call` hung up; None for a command run from inside
 """
 
 from __future__ import annotations

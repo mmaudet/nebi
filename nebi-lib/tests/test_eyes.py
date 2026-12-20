@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
@@ -14,11 +15,13 @@ from nebi.exceptions import NebiError
 class _Bus:
     def __init__(self) -> None:
         self.frames: list[list[int]] = []
+        self.sent_at: list[float] = []
 
     def publish(self, topic: str, **fields: Any) -> int:
         assert topic == "/cmd/led/ctrl_oneway"
         assert len(fields["rgbw_data"]) == LED_COUNT
         self.frames.append(list(fields["rgbw_data"]))
+        self.sent_at.append(time.monotonic())
         return int(fields["seq"])
 
 
@@ -40,6 +43,39 @@ async def test_color_holds_until_release_then_stops_sending() -> None:
     n = len(bus.frames)
     await asyncio.sleep(0.3)
     assert len(bus.frames) == n  # released: nothing more is sent
+
+
+@pytest.mark.parametrize(("asked", "rate"), [({}, 5), ({"refresh_hz": 25}, 25), ({"refresh_hz": 50}, 50)])
+async def test_a_held_colour_is_sent_again_at_the_rate_asked_for(asked: dict[str, float], rate: int) -> None:
+    eyes, bus = _eyes()
+    st = await eyes.set_color(0, 0, 255, hold_sec=None, **asked)
+    assert st["refresh_hz"] == rate
+    await asyncio.sleep(2.0)
+    sent = len(bus.frames) - 1  # the first one goes at once
+    await eyes.release()
+    assert 0.7 * 2 * rate <= sent <= 2 * rate + 1
+
+
+async def test_a_program_that_was_busy_does_not_send_the_missed_frames_at_once() -> None:
+    eyes, bus = _eyes()
+    await eyes.set_color(0, 0, 255, hold_sec=None, refresh_hz=50)
+    await asyncio.sleep(0.1)
+    before = len(bus.frames)
+    asyncio.get_running_loop().call_soon(time.sleep, 0.6)  # nothing else runs meanwhile, and 30 frames fall due
+    await asyncio.sleep(0.7)
+    await eyes.release()
+    late = bus.sent_at[before:]
+    assert len(late) <= 10
+    assert late[1] - late[0] > 0.015  # nor is the first one sent twice in a row
+
+
+async def test_a_program_that_was_busy_until_the_end_of_the_hold_sends_nothing_after_it() -> None:
+    eyes, bus = _eyes()
+    await eyes.set_color(0, 0, 255, hold_sec=0.3)
+    await asyncio.sleep(0.15)
+    asyncio.get_running_loop().call_soon(time.sleep, 0.3)  # the frame of 0.2 s is due meanwhile
+    await asyncio.sleep(0.4)
+    assert len(bus.frames) == 1
 
 
 async def test_timed_hold_expires_back_to_firmware() -> None:
@@ -84,6 +120,10 @@ def test_list_expressions() -> None:
         (lambda e: e.set_color(256, 0, 0), "LED_BAD_COLOR"),
         (lambda e: e.set_color(0, 0, 0, hold_sec=-1), "LED_BAD_HOLD"),
         (lambda e: e.set_color(0, 0, 0, brightness=2), "LED_BAD_BRIGHTNESS"),
+        (lambda e: e.set_color(0, 0, 0, refresh_hz=4.9), "LED_BAD_REFRESH"),
+        (lambda e: e.set_color(0, 0, 0, refresh_hz=50.1), "LED_BAD_REFRESH"),
+        (lambda e: e.set_color(0, 0, 0, refresh_hz=float("nan")), "LED_BAD_REFRESH"),
+        (lambda e: e.set_color(0, 0, 0, refresh_hz="fast"), "LED_BAD_REFRESH"),
         (lambda e: e.play_expression("nope"), "LED_UNKNOWN_EXPRESSION"),
         (lambda e: e.play_expression("happy", loops=-1), "LED_BAD_LOOPS"),
     ],

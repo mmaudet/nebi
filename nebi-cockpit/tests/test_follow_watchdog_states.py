@@ -167,6 +167,41 @@ def test_t1_t3_t4_armed_kept_alive_then_stopping(rig: Rig) -> None:
     assert rig.robot.calls == ["neutral", "manual", "unlock"]
 
 
+def test_t4_once_it_was_ended_on_purpose_no_page_keeps_it(rig: Rig) -> None:
+    rig.lock()
+    rig.now += 3.0
+    rig.watchdog.end()
+    rig.watchdog.on_publish(CTRL_CMD, lock_msg(0))  # it never reaches the robot
+    page = rig.watchdog.opened()
+    for _ in range(3):
+        rig.watchdog.alive(page)
+        rig.robot.report(tracking=True)
+        rig.tick(0.5)
+    assert rig.state == ARMED and rig.robot.calls == []
+    rig.watchdog.alive(page)
+    rig.tick(0.5)  # t = 5: two seconds after the end
+    assert rig.state == STOPPING
+    assert rig.robot.calls == ["manual", "unlock"]  # whoever ended it centred the sticks, and somebody may drive since
+    rig.lock()  # T7: what is asked for next is kept alive as usual
+    for _ in range(4):
+        rig.watchdog.alive(page)
+        rig.robot.report(tracking=True)
+        rig.tick(1.0)
+    assert rig.state == ARMED and len(rig.robot.calls) == 2
+
+
+def test_t8_a_robot_that_was_released_right_after_the_request_is_not_asked_twice(rig: Rig) -> None:
+    """Its status has to come 2 s after the request to prove that it is free, and a real LZ100 sends it once per second."""
+    rig.lock()
+    rig.tick(0.5)
+    rig.watchdog.end()
+    rig.watchdog.on_publish(CTRL_CMD, lock_msg(0))
+    for _ in range(3):
+        rig.robot.report(tracking=False)
+        rig.tick(0.8125)
+    assert rig.state == DISARMED and rig.robot.calls == []
+
+
 def test_t5_t6_a_release_the_robot_does_not_confirm_is_asked_again_every_second_and_is_told_once_it_went_through(
     rig: Rig,
 ) -> None:

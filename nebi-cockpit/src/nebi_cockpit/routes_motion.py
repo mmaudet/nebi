@@ -82,11 +82,6 @@ async def api_flip(manager: ManagerDep, body: FlipBody | None = None) -> dict[st
     return {"ok": True, "seq": await manager.require_client().motion.flip(direction=stunt.direction)}
 
 
-@motion.post("/turn_around")
-async def api_turn_around(client: ClientDep) -> dict[str, Any]:
-    return {"ok": True, "seq": await client.motion.turn_around()}
-
-
 @motion.post("/speed_gear")
 async def api_speed_gear(body: SpeedGearBody, client: ClientDep) -> dict[str, Any]:
     return {"ok": True, "seq": await client.motion.set_speed_gear(body.gear)}

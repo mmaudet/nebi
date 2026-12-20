@@ -4,6 +4,7 @@ import { triggerEstop } from "./estop.js";
 import { stepMedia } from "./media.js";
 import { bindPad } from "./pads.js";
 import { selectTab } from "./tabs.js";
+import { holdTurn, stopTurn } from "./turn.js";
 
 // Driving: virtual sticks, keyboard, gamepad -> /ws/control joystick messages (25 Hz), dead-man hygiene,
 // global shortcuts, and the drive deck (posture, gear, height/roll).
@@ -140,6 +141,7 @@ const zeroSticks = () => {
   }
 };
 const forceNeutral = () => {
+  stopTurn();
   zeroSticks();
   state.neutralBurst = NEUTRAL_BURST;
   sendNeutralNow();
@@ -256,6 +258,7 @@ setInterval(() => {
   $("readout-right").textContent = `RX ${rx.toFixed(2)} · RY ${ry.toFixed(2)}`;
 
   if (document.hidden) return; // never drive from a hidden tab (see forceNeutral)
+  holdTurn();
   if (state.wsControl && state.wsControl.readyState === WebSocket.OPEN) {
     const payload = joyPayload(lx, ly, rx, ry, fromGamepad);
     const isNeutral = lx === 0 && ly === 0 && rx === 0 && ry === 0 && state.bodyRoll === 0;
@@ -302,7 +305,6 @@ on("btn-jump", "click", (e) =>
     post("/api/motion/jump", { height: BUTTON_JUMP_HEIGHT, confirm: true }, "Jump!")
   )
 );
-on("btn-turn180", "click", () => post("/api/motion/turn_around", {}, "180° quick turn"));
 on("btn-ego-mode", "click", async () => {
   // The firmware only enters pet mode while standing and still: say what actually happened.
   const r = await run(() => api("/api/motion/ego", "POST", {}));

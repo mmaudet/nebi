@@ -16,8 +16,7 @@ Small-robot text-to-speech for robots compatible with Beni, built on the 4.5M-pa
 nebi monorepo; usable standalone (no nebi needed) or as a nebi TTS extension.
 
 ```bash
-# inside the monorepo (shared venv nebi/.venv; scripts/dev-setup.sh does this):
-.venv/bin/pip install -e "nebi-voice[dev]"
+# inside the monorepo, after scripts/dev-setup.sh (shared venv nebi/.venv):
 .venv/bin/nebi-voice say "Hello? Ready!"              # plays it
 .venv/bin/nebi-voice say -p nebi "Hello, I am Nebi." -o hello.wav
 .venv/bin/nebi-voice demo --out-dir samples             # demo lines x presets

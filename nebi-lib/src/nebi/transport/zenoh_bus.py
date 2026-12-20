@@ -58,6 +58,7 @@ HEADERLESS_TOPICS = frozenset(
 _ZENOH_TX_BATCH_SIZE = "1432"
 
 TopicCallback = Callable[[str, Message, int], Any]
+PublishCallback = Callable[[str, Message], Any]
 
 _opened_buses: weakref.WeakSet[ZenohTopicBus] = weakref.WeakSet()
 
@@ -110,9 +111,12 @@ class ZenohTopicBus:
         *,
         md_ts_authority: MdTsAuthority | None = None,
         md_ts_required: bool = False,
+        on_publish: PublishCallback | None = None,
     ) -> None:
         """`role="app"` publishes `app/<topic>` and subscribes `device/**`.
         `role="device"` (used by `MockNebiRobot`) publishes `device/<topic>` and subscribes `app/**`.
+        `on_publish(topic, message)` is called, inline, for every message that was actually sent (`publish()` and
+        `request()` both end in `publish_proto()`); a failure in it is logged and never reaches the sender.
         """
         if role not in ("app", "device"):
             raise ValueError(f"ZenohTopicBus role must be 'app' or 'device', got {role!r}")
@@ -133,6 +137,7 @@ class ZenohTopicBus:
         # any seq; a non-zero seq matching no waiter is stale and dropped.
         self._pending_rpcs: dict[str, deque[_RpcWaiter]] = {}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._on_publish = on_publish
 
         # MD-TS security state
         self.md_ts_authority: MdTsAuthority | None = md_ts_authority
@@ -400,6 +405,11 @@ class ZenohTopicBus:
             else raw_pt
         )
         self._publish_raw_keyexpr(key_expr, wire_bytes, block_congestion=block_cong)
+        if self._on_publish is not None:
+            try:
+                self._on_publish(norm, msg)
+            except Exception:  # an observer must never break (or look like a failure of) a send that went out
+                logger.exception("Zenoh publish listener %r failed on %s", self._on_publish, norm)
         return seq
 
     def publish(self, topic: str, seq_num: int | None = None, **data_fields: Any) -> int:

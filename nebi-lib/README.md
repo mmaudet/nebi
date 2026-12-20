@@ -67,6 +67,9 @@ async def main() -> None:
             lambda au, is_kf, ts_us: print(f"H.265 AU: {len(au)}B keyframe={is_kf}")
         )
 
+        # See every message this client publishes on the Zenoh bus, right after it is sent (it survives reconnects)
+        robot.add_publish_listener(lambda topic, msg: print(f"sent {topic}"))
+
         # Ping & inspect telemetry
         print(await robot.system.ping())
         await robot.motion.stand()

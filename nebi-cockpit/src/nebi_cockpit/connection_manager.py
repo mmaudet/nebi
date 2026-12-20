@@ -5,6 +5,7 @@ Collaborators (each its own module):
     guard every link-mutating operation runs through (see that module's docstring)
   * `video.VideoStreamHub` - H.265 -> JPEG fan-out, fed by the attached client
   * `wifi_cache.WifiSsidCache` - host SSID for the status payload, refreshed off the loop
+  * `follow_watchdog.FollowWatchdog` - releases a lock / Spotlight / follow that nobody controls any more
 
 The simulator (`nebi.simulator.MockNebiRobot`) is dev/test infrastructure: it is imported lazily, only
 when a simulator flow is actually used.
@@ -24,6 +25,7 @@ from nebi.exceptions import NebiError, NebiNotConnectedError
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST, ConnectionFlow, ConnectionStage
 from nebi_cockpit.errors import http_status_for_nebi_error
+from nebi_cockpit.follow_watchdog import FollowWatchdog
 from nebi_cockpit.link_state import STAGE_HISTORY_MAX, LinkOpRunner, LinkStageLog
 from nebi_cockpit.schemas import BleBootstrapBody, BleProvisionHomeWifiBody, ConnectionSwitchBody, WifiProvisionBody
 from nebi_cockpit.video import VideoStreamHub
@@ -95,6 +97,7 @@ class NebiServerManager:
         self.wifi_ssid = WifiSsidCache()
         self._log = LinkStageLog()
         self._link_ops = LinkOpRunner(self._log)
+        self.watchdog = FollowWatchdog(lambda: self.client)
 
         self.active_flow: str = ConnectionFlow.SIMULATOR.value if start_simulator else "disconnected"
         self.last_conn_request: ConnectionSwitchBody = ConnectionSwitchBody(mode="simulator")
@@ -151,12 +154,14 @@ class NebiServerManager:
 
     def _attach(self, client: AsyncNebiClient) -> None:
         client.add_video_listener(self.video_hub.on_h265_access_unit)
+        client.add_publish_listener(self.watchdog.on_publish)  # every command, whatever way it came in
         client.camera.request_keyframe()
         self.client = client
         self.active_flow = client.flow
 
     async def _drop_client(self) -> None:
         if self.client is not None:
+            await self.watchdog.release_before_close("the cockpit dropped its robot link")
             client, self.client = self.client, None
             await client.close()
         self.video_hub.reset_decoder()
@@ -179,6 +184,7 @@ class NebiServerManager:
         async with self._link_ops.guard:
             await self._link_ops.cancel_current()
             self.wifi_ssid.cancel()
+            await self.watchdog.release_before_close("the cockpit shut down", final=True)  # before the link closes
             if self.client is not None:
                 await self.client.close()
                 self.client = None
@@ -472,6 +478,7 @@ class NebiServerManager:
                 "connection": conn,
                 "telemetry": None,
                 "video": {"frames_decoded": self.video_hub.frames_decoded},
+                "control": self.watchdog.status(),
             }
         return {
             "connected": self.client.connected,
@@ -482,4 +489,5 @@ class NebiServerManager:
                 "width": self.video_hub.latest_width,
                 "height": self.video_hub.latest_height,
             },
+            "control": self.watchdog.status(),
         }

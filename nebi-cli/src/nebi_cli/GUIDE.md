@@ -197,6 +197,8 @@ Examples: `posture=BALANCING`, `battery<20`, `targets>=1`, `docked=true,charging
   estimates by time (`feedback: "dead_reckoning"` + warning).
 - `turn` is timed open-loop (about ±15%). For precise alignment, turn in small steps and re-look.
 - `look` is the live stream (≈640–960 px wide); `photo` is full resolution but slower.
+- `track` and `follow` return at once and keep nothing alive: the lock is released after 2 s unless a cockpit page is
+  open on the daemon's server or `POST /api/control/heartbeat` arrives at least every 2 s (their reply warns of it).
 
 ## Discovery and connection
     nebi discover [--deep]          # USB-C, LAN, SoftAP, BLE

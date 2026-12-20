@@ -70,6 +70,7 @@ counts as coming from another machine. The server's log masks the value of `?tok
 ```
 src/nebi_cockpit/app.py                create_app(): manager, routers, security middleware, static, extensions
                  connection_manager.py NebiServerManager: the single robot link, simulator, video hub, link stages
+                 follow_watchdog.py    FollowWatchdog: releases a lock, Spotlight or follow that nobody controls any more
                  routes_*.py           REST (connection, motion, camera, media, system); deps.py, schemas.py, errors.py
                  ws_routes.py          /ws/control (dead-man joystick), /ws/video, /ws/intercom
                  intercom_ws.py        browser PCM <-> robot Opus bridge;  video.py  H.265 -> JPEG worker
@@ -83,6 +84,22 @@ docs/web-architecture.md               end-to-end architecture
 **Safety invariants (keep them).** Dead-man layers 1–2 of the joystick path live here: the page keeps re-sending a
 held stick at least every 80 ms, and `/ws/control` applies neutral even while the link is down (layers 3–5 are in
 nebi: `MotionController` axis expiry, UCP heartbeat hold word, hold word + bit-59 latch per session).
+
+**Follow watchdog.** A lock, Spotlight or follow requested through this server (a page, the REST API, the embedded
+`nebi` agent API, a raw `pub`) lasts only while a control client is alive: a `/ws/control` page that answered within 2 s,
+or a script that called `POST /api/control/heartbeat` within 2 s. A page answers the status messages the server pushes
+with `{"type": "heartbeat"}`, about twice a second, from its message handler (not from a timer: browsers slow the
+timers of a hidden tab). After 2 s without a live client the server centres the sticks, asks for Manual and releases the
+target, again every second until the telemetry shows no target, no Spotlight and no Follow (a robot that sends no tracking
+status for 5 s is judged on its mode alone). It does nothing else (no sit,
+no emergency stop), keeps its intent while the robot link is down and acts when the link is back, and logs why. Stopping
+the cockpit or disconnecting does the same first, in 2 s at most; a failure to release never prevents either, and after a
+disconnect the next connection to the same robot gets the release that the robot did not acknowledge. A follow that this
+server did not request (the robot's remote, the phone app) is left alone. `/api/status` and the pushed status carry
+`control`: `armed` (something is watched or being released), `clients` (the pages that answered within 2 s) and `last_stop`
+(`reason` and `at` of the last release that went through, which a returning page shows once). It lives in
+`NebiServerManager`, so the `nebi up` daemon has it too: `nebi track` and `nebi follow` return at once, and their reply
+says that the lock lasts only while a page is open or heartbeats arrive.
 
 ## Extensions (server side)
 

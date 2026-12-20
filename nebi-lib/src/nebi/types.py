@@ -573,7 +573,7 @@ class RobotTelemetrySnapshot:
 
     # Tracking & PNL
     tracking_active: bool = False
-    locked_target_id: int = 0
+    locked_target_id: int = NO_TARGET_ID
     tracking_model: str = "person_pet_v2"
     pnl_mode: int = 0  # real robot boots in LOCALIZATION (0)
     targets: list[DetectedTarget] = field(default_factory=list)

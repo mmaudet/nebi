@@ -9,6 +9,8 @@ import { drawHudOverlay } from "./video.js";
 // (The joystick side of /ws/control lives in drive.js; it shares the socket via state.wsControl.)
 
 const CONTROL_RECONNECT_MS = 1000;
+const HEARTBEAT_EVERY_MS = 500;
+const LAST_STOP_KEY = "nebi.control.lastStop";
 const DEFAULT_COUNTRY = "US";
 
 /** Adopt a connection summary from the status stream or a REST error body. */
@@ -20,6 +22,32 @@ hooks.onConnection = applyConnection;
 
 // ---------------------------------------------------------------- control + telemetry WS
 
+// While a lock, Spotlight or follow started through this cockpit is active, the server releases it unless a page answers its
+// status messages at least every 2 s. The answer is sent from the message handler, not from a timer of the page's own:
+// browsers slow the timers of a hidden tab, while its socket keeps delivering messages.
+let lastHeartbeat = -Infinity;
+
+function answerStatus(ws) {
+  const now = performance.now();
+  if (ws.readyState !== WebSocket.OPEN || now - lastHeartbeat < HEARTBEAT_EVERY_MS) return;
+  lastHeartbeat = now;
+  ws.send(JSON.stringify({ type: "heartbeat" }));
+}
+
+// The `at` of the last stop this page showed (undefined: not read from the storage yet).
+let lastStopShown;
+
+/** The server released the target because no page answered: tell the person once, when a page is back. */
+function showLastStop(stop) {
+  if (!stop) return;
+  if (lastStopShown === undefined) lastStopShown = storeGet(LAST_STOP_KEY);
+  const at = String(stop.at);
+  if (lastStopShown === at) return;
+  lastStopShown = at;
+  storeSet(LAST_STOP_KEY, at);
+  toast(`The robot's target was released: ${stop.reason}`, "error");
+}
+
 export function connectControlWs() {
   const ws = new WebSocket(wsUrl("/ws/control"));
   state.wsControl = ws;
@@ -28,6 +56,8 @@ export function connectControlWs() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "status") {
+        answerStatus(ws);
+        if (msg.control) showLastStop(msg.control.last_stop);
         if (msg.connection) applyConnection(msg.connection);
         if (msg.telemetry) {
           state.telemetry = msg.telemetry;

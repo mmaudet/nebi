@@ -38,6 +38,11 @@ uv lock --upgrade-package ruff   # moves one package to its newest release; `uv 
 
 CI runs `uv sync --locked`, which fails when a `pyproject.toml` and `uv.lock` disagree.
 
+`scripts/audit.sh` looks up every package of the lock in PyPI's advisories, with pip-audit, and fails on any of them. It
+needs the network, so `scripts/check.sh` does not run it: CI does. Once a week, Dependabot (`.github/dependabot.yml`) opens
+one pull request that moves the lock, and one for the GitHub Actions. It leaves the floors in the `pyproject.toml` files
+alone: raise one by hand when the code needs a newer version, or when an advisory concerns the version it allows.
+
 ## Before sending a change
 
 ```bash
@@ -112,11 +117,11 @@ files. Edit the root files, then copy them: `for p in nebi-lib nebi-cockpit nebi
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every push to `main` and every pull request,
-on Linux with Python 3.11–3.14 and on macOS, builds and smoke-tests the four wheels, and runs `scripts/check-ui.sh` on
-Linux. The check and page-test jobs install with `uv sync --locked`, so they run the versions in `uv.lock`; the build job
-installs the built wheels into a clean venv, outside the workspace, and so resolves their dependencies from their own
-metadata. To reproduce another Python version locally:
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main`, every pull request and every Monday. It runs
+`scripts/audit.sh` on Linux, and `scripts/check.sh` on Linux with Python 3.11–3.14 and on macOS, builds and smoke-tests
+the four wheels, and runs `scripts/check-ui.sh` on Linux. The check and page-test jobs install with `uv sync --locked`,
+so they run the versions in `uv.lock`; the build job installs the built wheels into a clean venv, outside the workspace,
+and so resolves their dependencies from their own metadata. To reproduce another Python version locally:
 `PYTHON=python3.11 NEBI_VENV=/tmp/venv311 scripts/dev-setup.sh && NEBI_VENV=/tmp/venv311 scripts/check.sh`.
 
 ## Releasing

@@ -14,6 +14,8 @@ dev = [
     "nebi-patch[dev]",
     "nebi-ai[dev]",
 ]
+# What scripts/audit.sh runs. `uv sync` does not install it.
+audit = ["pip-audit>=2.10.1"]
 
 [tool.uv]
 # The platforms the packages declare in their classifiers: uv.lock holds nothing for Windows.

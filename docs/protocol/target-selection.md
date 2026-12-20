@@ -84,6 +84,8 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 - A selection by id with a non-zero id.
 - A person who comes back into view within 4 s of being lost.
 - What the list holds with nobody in view.
+- Manual and the cancel of the selection sent together, the cancel before the robot answers Manual: what `nebi stop`,
+  `nebi unfollow` and the end of a follow do. ([issue 10][i10] records them one after the other.)
 
 [data]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/data/tracking/target_data
 [ctrl]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/tracking/ctrl_cmd

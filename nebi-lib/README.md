@@ -153,6 +153,10 @@ Part of the nebi monorepo: one venv at `nebi/.venv`, see the monorepo's root REA
 cd nebi/nebi && "$PWD/../.venv/bin/python" -m pytest -q   # unit + simulator integration tests
 ```
 
+`tests/robot` holds probes that run against a real robot (marked `robot`). They are skipped unless `NEBI_ROBOT_HOST` is set
+to the robot's LAN address, so CI and `scripts/check.sh` never reach a robot. Run them by hand, with the robot's owner in the
+room: `NEBI_ROBOT_HOST=<address> python -m pytest tests/robot -m robot -rs`.
+
 `import nebi` is lazy: names are resolved on first use, so the `nebi` CLI starts without loading BLE, Zenoh or PyAV.
 
 ## Media gallery access

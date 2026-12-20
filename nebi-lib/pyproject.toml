@@ -72,5 +72,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "robot: talks to a real robot; skipped unless NEBI_ROBOT_HOST is set (probes in tests/robot, run by hand)",
+]
 
 # ruff + mypy: shared monorepo config in ../pyproject.toml

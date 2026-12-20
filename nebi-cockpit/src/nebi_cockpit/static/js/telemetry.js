@@ -220,8 +220,6 @@ export function renderStatusGrid(t) {
     ["Body height", `${t.height_cm} cm`],
     ["Gimbal", `${Number(t.gimbal_pitch_deg).toFixed(1)}°`],
     ["Attitude", `P ${Number(t.pitch_deg).toFixed(1)}° R ${Number(t.roll_deg).toFixed(1)}°`],
-    ["Heading", `${Number(t.yaw_deg).toFixed(1)}°`],
-    ["Position", `${Number(t.pos_x_m).toFixed(2)}, ${Number(t.pos_y_m).toFixed(2)} m`],
     ["Trip odometer", `${Number(t.trip_odom_m).toFixed(1)} m`],
     ["Session", `${Number(t.session_odom_m).toFixed(1)} m`],
     ["Storage", `${Number(t.sd_free_gb).toFixed(1)} / ${Number(t.sd_total_gb).toFixed(0)} GB`],

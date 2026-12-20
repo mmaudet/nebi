@@ -6,6 +6,7 @@ import asyncio
 import logging
 import math
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
@@ -44,6 +45,10 @@ POSTURE_FRESH_S = 1.5
 
 EGO_MODE_NEEDS_STANDING = "EGO_MODE_NEEDS_STANDING"
 TURN_NEEDS_STANDING = "TURN_NEEDS_STANDING"
+# A standing robot swings: an LZ100 at rest reports up to 0.20 m/s either way, and the signed mean over a second stays below 0.09
+# (https://github.com/mmaudet/nebi/issues/10). So pet mode looks at that mean.
+EGO_MOVING_MPS = 0.10
+EGO_SPEED_WINDOW_S = 1.0
 
 # What the robot does at full stick in the standard gear, unless its parameters say otherwise (see `kinematics()`).
 DEFAULT_MAX_SPEED_MPS = 2.0  # md_function.max_speed
@@ -55,6 +60,7 @@ MAX_TURN_DEG = 720.0
 TURN_TICK_S = 0.04  # the stick of a timed turn is set again this often, well inside AXIS_TTL_S
 TURN_RAMP_S = 0.1  # added to its duration: the robot does not turn at full rate at once
 _SCHEDULER_STATUS_TOPIC = "/status/scheduler/status"
+_ROBOT_STATUS_TOPIC = "/status/robot/status"
 
 
 @dataclass
@@ -95,7 +101,8 @@ class MotionController(DomainController):
         # latched value, otherwise an unrelated frame with bit 59 = 0 stands the robot back up.
         self._baseline_sent: bool = False
         self._pause = PauseSwitch()  # bit 58 (`estop`)
-        self._unsub_status = bus.subscribe_topic(_SCHEDULER_STATUS_TOPIC, self._on_scheduler_status)
+        self._speeds: deque[tuple[float, float]] = deque()  # (when, m/s): the robot's reports of the last EGO_SPEED_WINDOW_S
+        self._subscribe(bus)
         # The robot remembers the last bit-59 value it received ACROSS client sessions, so a fresh
         # session must not start from 0 blindly: resetting the latch to 0 while the robot was folded with
         # bit 59 = 1 made it stand up on reconnect (observed 2026-11-16). Persist + reconcile instead.
@@ -105,9 +112,22 @@ class MotionController(DomainController):
         self._axes_ts = 0.0  # monotonic time sticks were last set by a caller
 
     def rebind(self, bus: ZenohTopicBus) -> None:
-        self._unsub_status()
+        for unsubscribe in self._unsubscribe:
+            unsubscribe()
         super().rebind(bus)
-        self._unsub_status = bus.subscribe_topic(_SCHEDULER_STATUS_TOPIC, self._on_scheduler_status)
+        self._subscribe(bus)
+
+    def _subscribe(self, bus: ZenohTopicBus) -> None:
+        self._unsubscribe = (
+            bus.subscribe_topic(_SCHEDULER_STATUS_TOPIC, self._on_scheduler_status),
+            bus.subscribe_topic(_ROBOT_STATUS_TOPIC, self._on_robot_status),
+        )
+
+    def _on_robot_status(self, _topic: str, msg: Any, _seq: int) -> None:
+        now = time.monotonic()
+        self._speeds.append((now, msg.data.velocity / 100.0))
+        while now - self._speeds[0][0] > EGO_SPEED_WINDOW_S:
+            self._speeds.popleft()
 
     def _on_scheduler_status(self, _topic: str, msg: Any, _seq: int) -> None:
         if msg.data.HasField("is_paused"):
@@ -606,7 +626,8 @@ class MotionController(DomainController):
         """Enter pet / ego interaction mode (`MissionId.CAMERA`, `CameraSubMode.EGO_INTERACTION` = 6).
 
         The firmware accepts the request but only switches while the robot is standing (balancing) and still, so a
-        folded robot is refused up front with `EGO_MODE_NEEDS_STANDING` (`force=True` skips the check). After the
+        folded robot is refused up front with `EGO_MODE_NEEDS_STANDING` (`force=True` skips the check). A robot whose
+        mean speed over the last second is above `EGO_MOVING_MPS`, forward or backward, gets a warning. After the
         request the scheduler status is watched for `confirm_timeout` s: the result carries `entered` (True/False,
         None = no scheduler status received) and a `hint` when the robot did not switch."""
         warnings: list[str] = []
@@ -624,7 +645,7 @@ class MotionController(DomainController):
                 )
             if not fresh:
                 warnings.append("No recent posture report: pet mode only starts while the robot is standing.")
-            elif abs(tel.velocity_mps) > 0.05:
+            elif abs(self._mean_speed()) > EGO_MOVING_MPS:
                 warnings.append("The robot is moving: pet mode only starts once it stands still.")
             if tel.charging and tel.is_locked:
                 warnings.append("Locomotion is locked while charging: pet mode may not start until the cable is unplugged.")
@@ -639,6 +660,12 @@ class MotionController(DomainController):
                            f"{res.get('mission', 'its current mode')}. Pet mode only starts while standing and still: "
                            "stand the robot, stop driving, and retry.")
         return res
+
+    def _mean_speed(self) -> float:
+        """The signed mean of the speeds that the robot reported in the last `EGO_SPEED_WINDOW_S` s, 0 without any."""
+        since = time.monotonic() - EGO_SPEED_WINDOW_S
+        speeds = [speed for when, speed in self._speeds if when >= since]
+        return sum(speeds) / len(speeds) if speeds else 0.0
 
     async def _wait_for_mode(self, mission_id: int, sub_mode: int, timeout: float) -> bool | None:
         """Poll telemetry until the scheduler reports `mission_id/sub_mode` (True), the timeout passes (False), or

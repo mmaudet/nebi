@@ -59,8 +59,12 @@ The robot does not rejoin your Wi-Fi by itself after it is switched on, so after
 details over Bluetooth (the first time, hold the robot's button for 3–5 seconds when asked):
 
 ```bash
-nebi setup-wifi --ssid "MyWiFi" --password "secret"   # remembered: next time just `nebi setup-wifi`
+nebi setup-wifi --ssid "MyWiFi" --password "secret"   # nothing is remembered: send it again after every power-on
 ```
+
+nebi does not save your Wi-Fi details. Without options, `nebi setup-wifi` uses the Wi-Fi your computer is on and asks
+for the password, unless you made `~/.config/pynebi/wifi.json` yourself: it reads the network from that file, which
+holds your password in clear text.
 
 Or use **Wake up over Bluetooth and connect to Home Wi-Fi** in the cockpit's connection menu, which does the same.
 

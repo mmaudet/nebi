@@ -213,7 +213,7 @@ Examples: `posture=BALANCING`, `battery<20`, `targets>=1`, `docked=true,charging
 ## Discovery and connection
     nebi discover [--deep]          # USB-C, LAN, SoftAP, BLE
     nebi up --host <ip> | --flow auto | --flow softap | --flow usb_ncm | --sim
-After every power-on the robot does NOT rejoin Wi-Fi by itself (it only listens on Bluetooth): run
+After every power-on the robot does NOT rejoin Wi-Fi by itself (it is back on its own hotspot): run
 `nebi setup-wifi --ssid ... --password ...` (BLE -> home Wi-Fi), then `nebi up`. Over a USB-C data cable: `nebi up --flow usb_ncm` (some robots only charge over USB-C).
     nebi status                     # daemon + link + loaded extensions; never starts anything
     nebi down                       # stop motion, disconnect, exit daemon

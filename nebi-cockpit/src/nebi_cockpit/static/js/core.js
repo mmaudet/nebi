@@ -56,7 +56,8 @@ export const hooks = {
 
 const TOAST_MAX = 4;
 const TOAST_FADE_MS = 2700;
-const ERROR_TOAST_EXTRA_MS = 4000;
+const TOAST_READING_EXTRA_MS = 4000; // for an error, which carries a hint, and for a text longer than TOAST_SHORT_CHARS
+const TOAST_SHORT_CHARS = 80;
 const TOAST_REMOVE_MS = 2950;
 
 export function toast(msg, kind = "ok") {
@@ -66,7 +67,7 @@ export function toast(msg, kind = "ok") {
   el.textContent = msg;
   box.appendChild(el);
   while (box.children.length > TOAST_MAX) box.firstChild.remove();
-  const extra = kind === "error" ? ERROR_TOAST_EXTRA_MS : 0; // errors carry hints: give time to read them
+  const extra = kind === "error" || el.textContent.length > TOAST_SHORT_CHARS ? TOAST_READING_EXTRA_MS : 0;
   setTimeout(() => el.classList.add("out"), TOAST_FADE_MS + extra);
   setTimeout(() => el.remove(), TOAST_REMOVE_MS + extra);
 }

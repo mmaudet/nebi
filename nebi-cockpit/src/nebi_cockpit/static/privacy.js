@@ -23,7 +23,7 @@
   });
   // status grid rows that identify the robot (rendered by js/telemetry.js): mark them as they appear
   const grid = document.getElementById("status-grid");
-  const SENS = new Set(["Serial", "Firmware", "Position"]);
+  const SENS = new Set(["Serial", "Firmware"]);
   const mark = () => grid?.querySelectorAll(".kv").forEach((kv) => kv.classList.toggle("sensitive", SENS.has(kv.querySelector("span")?.textContent)));
   if (grid) new MutationObserver(mark).observe(grid, { childList: true });
   apply(get());

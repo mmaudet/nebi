@@ -18,9 +18,13 @@ on("btn-inject-fault", "click", () => {
 on("btn-hms-banner-clear", "click", () =>
   clearHms($("hms-banner").dataset.code || "0xF0010012", Number($("hms-banner").dataset.instance || 0))
 );
-on("btn-hms-refresh", "click", () =>
-  post("/api/system/hms/refresh", {}, (r) => `Robot reports ${r.count} active fault${r.count === 1 ? "" : "s"}`)
-);
+on("btn-hms-refresh", "click", async () => {
+  const r = await post("/api/system/hms/refresh", {}); // undefined when it failed: `post` has said so
+  if (!r) return;
+  // a robot that does not answer leaves no `count`: the answer says why, and where the list comes from instead
+  if (r.note) toast(r.note, "info");
+  else toast(`Robot reports ${r.count} active fault${r.count === 1 ? "" : "s"}`);
+});
 
 const wifiFeedback = (msg, isErr = false) => {
   const fb = $("wifi-prov-feedback");

@@ -31,7 +31,8 @@ from nebi.types import SOFTAP_HOST, ConnectionStage
 
 FLOW_CHOICES = ["direct", "auto", "lan_sta", "usb_ncm", "softap", "ble_bootstrap"]
 BUTTON_PROMPT = ">>> ACTION REQUIRED: {} <<<"
-WIFI_CREDENTIALS = Path.home() / ".config" / "pynebi" / "wifi.json"  # {"ssid": ..., "password": ...}, chmod 600
+# Only read: nothing in nebi writes this file, so the user makes it (a password in clear text: chmod 600).
+WIFI_CREDENTIALS = Path.home() / ".config" / "pynebi" / "wifi.json"  # {"ssid": ..., "password": ...}
 
 
 def _err(msg: str) -> None:
@@ -153,7 +154,7 @@ async def _run_pair_ble(args: argparse.Namespace) -> None:
 
 
 def _saved_wifi() -> dict[str, Any]:
-    """Saved home Wi-Fi credentials (Nebi must be re-provisioned after every power-on, so don't ask each time)."""
+    """The home Wi-Fi that the user put in wifi.json (nebi never writes it): after a power-on, no options are needed."""
     try:
         saved = json.loads(WIFI_CREDENTIALS.read_text())
     except (OSError, ValueError):

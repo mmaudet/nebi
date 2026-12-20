@@ -85,7 +85,7 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "SUB_MODE_NOT_APPLIED": (EXIT_FAILED, "the robot accepted the camera sub-mode but reports another one (`follow`, `mode`)"),
     "UNKNOWN_SUB_MODE": (EXIT_USAGE, "a script or tool asked for a camera sub-mode nebi does not know; nothing was sent"),
     "SELECTION_REFUSED": (EXIT_FAILED, "the robot refused a target selection (`track`, `follow`): bad id or target unavailable"),
-    "FOLLOW_CANCELLED": (EXIT_FAILED, "a release, a stop or an E-STOP came while `follow` was starting; target released"),
+    "FOLLOW_CANCELLED": (EXIT_FAILED, "a release, a stop, an E-STOP or another `follow` came while `follow` was starting"),
     "TRACKING_NOT_STARTED": (EXIT_FAILED, "`follow` selected a target; the robot did not track it in time, so it cancelled"),
     # CLI side (cli.py)
     "USAGE": (EXIT_USAGE, "argv could not be parsed"),

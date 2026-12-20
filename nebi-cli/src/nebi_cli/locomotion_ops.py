@@ -64,7 +64,7 @@ def _in_spotlight(t: RobotTelemetrySnapshot) -> bool:
 
 
 def _follow_cancelled() -> AgentError:
-    return AgentError("FOLLOW_CANCELLED", "A release or a stop came as the follow was starting: its target is released.")
+    return AgentError("FOLLOW_CANCELLED", "A release, a stop, an E-STOP or another follow came as this follow was starting.")
 
 
 @dataclass

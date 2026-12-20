@@ -14,11 +14,16 @@ nebi does NOT ship that token. The user supplies it: explicit argument > `$PYNEB
 last candidate. A rejected candidate is followed by the next one once before reporting `MEDIA_AUTH_REQUIRED`
 (or `MEDIA_TOKEN_MISSING` when the user configured none). `token_matches_firmware()` checks a user-supplied token
 against the firmware digest offline, without revealing the token.
+
+The token never leaves this machine outside TLS. The client tries HTTPS first and never sends a request in plain HTTP
+to a robot: `plain_http_allowed()` limits that fallback to a port on this machine (the bundled simulator) that failed the
+TLS handshake, and the client never uses it once HTTPS has answered.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import mimetypes
 import os
 from pathlib import Path, PurePosixPath
@@ -45,6 +50,18 @@ def media_token_file() -> Path:
 def token_matches_firmware(token: str) -> bool:
     """True when `token` passes the retail firmware check (`sha256(token) == MEDIA_TOKEN_SHA256`)."""
     return hashlib.sha256(token.encode()).hexdigest() == MEDIA_TOKEN_SHA256
+
+
+def plain_http_allowed(host: str) -> bool:
+    """True when the token may be sent without TLS to `host`: `localhost` or a loopback address, i.e. a simulator on
+    this machine. Any other host, name or IP, is reached over a network someone else may control."""
+    name = host.strip("[]").rstrip(".").lower()
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
 
 
 def _fingerprint(token: str) -> str:

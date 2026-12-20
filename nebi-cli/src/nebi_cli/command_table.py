@@ -15,8 +15,8 @@ BODY_CHOICES = ("nod", "shake", "perk", "cower", "wiggle", "curious", "sleep", "
 FORCE = Arg(
     "force",
     "bool",
-    "Override this command's own refusal (flip confirmation, obstacle/clearance stop, not-standing, a destructive "
-    "`pub`/`req` topic). Never bypasses the being-carried check (see --ignore-carried).",
+    "Override this command's own refusal (flip or self-calibration confirmation, obstacle/clearance stop, not-standing, a "
+    "destructive `pub`/`req` topic). Never bypasses the being-carried check (see --ignore-carried).",
 )
 IGNORE_CARRIED = Arg(
     "ignore_carried",
@@ -25,9 +25,10 @@ IGNORE_CARRIED = Arg(
     "Rarely right: only when a human is holding it on purpose.",
 )
 RAW_TOPIC_NOTE = (
-    "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, deactivation, joystick "
-    "calibration, positioning mode control, and /cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, "
-    "sending nothing, unless you pass --force. `nebi topics` marks them with `needs_force: true`."
+    "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, activation and deactivation, "
+    "joystick calibration, positioning mode control, changes of Wi-Fi network, MQTT endpoint, end-to-end provisioning, and "
+    "/cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, sending nothing, unless you pass --force. "
+    "`nebi topics` marks them with `needs_force: true`."
 )
 
 CORE_COMMANDS: tuple[Cmd, ...] = (
@@ -303,9 +304,10 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "mode",
         "move",
         "Switch behaviour mode: manual (you drive), companion (autonomous pet), ego (pet interaction: reacts to touch, "
-        "gestures, voice), calibrate. `ego` needs the robot standing still (EGO_MODE_NEEDS_STANDING otherwise); the "
+        "gestures, voice), calibrate (the robot's self-calibration; asks for --force). `ego` needs the robot standing "
+        "still (EGO_MODE_NEEDS_STANDING otherwise); the "
         "result's `entered` says whether the robot really switched.",
-        (Arg("mode", "str", "Mode.", positional=True, required=True, choices=("manual", "companion", "ego", "calibrate")), IGNORE_CARRIED),
+        (Arg("mode", "str", "Mode.", positional=True, required=True, choices=("manual", "companion", "ego", "calibrate")), FORCE, IGNORE_CARRIED),
         ("nebi mode manual", "nebi mode companion"),
         moves_robot=True, motion_kind="body",
     ),

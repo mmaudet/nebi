@@ -20,7 +20,7 @@ from nebi_cli.system_ops import DESTRUCTIVE_TOPICS
 Call = Callable[..., dict[str, Any]]
 Seen = Callable[[], list[tuple[str, Any]]]
 
-# The destructive topics of issue #22, each with a word its refusal must use to say what the topic does.
+# The destructive topics of issues #22 and #42, each with a word its refusal must use to say what the topic does.
 DESTRUCTIVE = {
     "/cmd/system/factory_reset_req": "factory reset",
     "/cmd/ota/upgrade_control_req": "OTA upgrade",
@@ -29,6 +29,14 @@ DESTRUCTIVE = {
     "/cmd/common/accessory_deactivate_req": "deactivates an accessory",
     "/cmd/rc/joystick_calib_req": "joystick calibration",
     "/cmd/pnl/mode_ctrl_req": "positioning mode",
+    "/cmd/nm/wifi_switch_to_ap_req": "hotspot",
+    "/cmd/nm/wifi_switch_to_station_req": "Wi-Fi network",
+    "/cmd/nm/wifi_connect_req": "Wi-Fi network",
+    "/cmd/nm/wifi_provision_start_req": "MQTT endpoint",
+    "/cmd/nm/wifi_provision_commit_req": "Wi-Fi network",
+    "/cmd/md_gateway/mqtt_endpoint_update_req": "MQTT endpoint",
+    "/cmd/security/device_activate_req": "activates the device",
+    "/cmd/security/e2e_provision_req": "end-to-end",
 }
 MISSION_REQUEST = "/cmd/mission/request"
 
@@ -161,6 +169,21 @@ def test_the_mission_request_needs_force_for_the_self_calibration_only(robot: tu
     assert missions(seen) == [1, 3, 0, 1, 4]
 
 
+def test_mode_calibrate_needs_force_too(robot: tuple[Call, Seen], disconnected: Call) -> None:
+    """The self-calibration asks for a confirmation through its own command as it does through a mission request."""
+    call, seen = robot
+    r = call("mode", mode="calibrate")
+    assert r["ok"] is False and r["error"]["code"] == "CONFIRM_REQUIRED" and r["exit_code"] == S.EXIT_SAFETY, r
+    assert "--force" in r["error"]["hint"], r
+    assert missions(seen) == [] and sent(seen, "joystick") == []  # not even the sticks, which every mode centres first
+    assert disconnected("mode", mode="calibrate")["error"]["code"] == "NOT_CONNECTED"
+
+    assert call("mode", mode="manual")["ok"]  # the other modes ask for nothing
+    r = call("mode", mode="calibrate", force=True)
+    assert r["ok"] and r["result"]["mode"] == "calibrate", r
+    assert missions(seen) == [1, 4]
+
+
 def test_every_other_topic_works_as_before(robot: tuple[Call, Seen]) -> None:
     call, seen = robot
     r = call("pub", topic="/cmd/common/ping_req")
@@ -192,12 +215,21 @@ def test_topics_marks_the_destructive_ones(robot: tuple[Call, Seen]) -> None:
     assert "needs_force" not in call("topics", search="/cmd/vt/reset_conn_req")["result"]["topics"][0]
 
 
-# Topics sendable by the app whose name says reset / deactivate / calibration / upgrade and that still need no --force.
-NOT_DESTRUCTIVE = {"/cmd/vt/reset_conn_req": "resets the video stream connection only (CameraDomain.reset_stream_connection)"}
+# What a topic's name says when it resets, (de)activates, calibrates or upgrades something, or changes the robot's network,
+# cloud endpoint or keys.
+TELLING = re.compile(r"reset|activat|calib|upgrade|endpoint|e2e|wifi_(connect|switch|provision)")
+# Topics sendable by the app with such a name that still need no --force.
+NOT_DESTRUCTIVE = {
+    "/cmd/vt/reset_conn_req": "resets the video stream connection only (CameraDomain.reset_stream_connection)",
+    "/cmd/security/device_activation_state_req": "asks for the activation state, changes nothing",
+    "/cmd/nm/wifi_switch_to_station_result_req": "asks for the result of a switch, changes nothing",
+    "/cmd/nm/wifi_provision_result_req": "asks for the result of a provisioning, changes nothing",
+    "/cmd/common/accessory_activation_report_ack": "acknowledges a report that the robot sent",
+}
 
 
-def test_a_topic_named_reset_deactivate_calibration_or_upgrade_is_in_the_list() -> None:
-    named = {t.path for t in CATALOG.topics.values() if t.app_sends and re.search(r"reset|deactivat|calib|upgrade", t.path)}
+def test_a_topic_with_a_telling_name_is_in_the_list() -> None:
+    named = {t.path for t in CATALOG.topics.values() if t.app_sends and TELLING.search(t.path)}
     assert named, "the rule matches nothing: the catalog or the keywords changed"
     missing = named - set(DESTRUCTIVE_TOPICS) - set(NOT_DESTRUCTIVE)
     assert not missing, (
@@ -208,16 +240,22 @@ def test_a_topic_named_reset_deactivate_calibration_or_upgrade_is_in_the_list() 
     assert set(DESTRUCTIVE_TOPICS) <= sendable, "DESTRUCTIVE_TOPICS names a topic the app cannot send"
 
 
+NETWORK_WORDS = ("Wi-Fi", "MQTT endpoint", "end-to-end")  # how the texts name the topics of issue #42
+
+
 def test_schema_and_guide_mention_force() -> None:
     for name in ("pub", "req"):
         cmd = S.schema_dict(name)["commands"][0]
         assert "force" in [a["name"] for a in cmd["args"]], name
         assert "--force" in cmd["notes"] and "CONFIRM_REQUIRED" in cmd["notes"], name
+        assert all(word in cmd["notes"] for word in NETWORK_WORDS), name
     assert "needs_force" in S.schema_dict("topics")["commands"][0]["notes"]
+    assert "force" in [a["name"] for a in S.schema_dict("mode")["commands"][0]["args"]]
     ns = build_parser().parse_args(["req", "/cmd/system/factory_reset_req", "--force"])
     assert ns_to_args(S.COMMANDS_BY_NAME["req"], ns)["force"] is True
     guide = resources.files("nebi_cli").joinpath("GUIDE.md").read_text(encoding="utf-8")
     hatch = guide.split("## Expert escape hatch")[1]
     assert "--force" in hatch and "CONFIRM_REQUIRED" in hatch and "needs_force: true" in hatch
+    assert all(word in hatch for word in NETWORK_WORDS)
     rule = guide.split("10. Only pass `--force`")[1].split("\n\n")[0]  # the safety rule on --force
-    assert "destructive" in rule and "exactly that operation" in rule
+    assert "destructive" in rule and "exactly that operation" in rule and "self-calibration" in rule

@@ -505,7 +505,7 @@ def _call_interruptible(port: int, cmd: S.Cmd, args: dict[str, Any]) -> dict[str
         try:
             return call(port, cmd.name, args, _http_timeout(cmd, args))
         except KeyboardInterrupt:
-            # `stop` would leave a follow's target and its Spotlight as they are
+            # the end of a follow stops nothing else: whoever drives the robot goes on
             follow = cmd.name == "follow"
             try:
                 call(port, "follow_end" if follow else "stop", {}, timeout=10.0 if follow else 5.0)
@@ -539,17 +539,18 @@ def _follow_in_foreground(port: int, cmd: S.Cmd, args: dict[str, Any]) -> dict[s
     env = _call_interruptible(port, cmd, {**args, "detach": True})
     if not env.get("ok"):
         return env
-    result = {k: v for k, v in env["result"].items() if k not in ("lasts", "stop_with")}
+    result = {k: v for k, v in env["result"].items() if k not in ("follow_id", "lasts", "stop_with")}
+    follow = {"follow_id": env["result"]["follow_id"]}
     if sys.stderr.isatty():
         print(f"Keeping target #{result['following']} in frame; Ctrl+C releases it.", file=sys.stderr)
     started = time.monotonic()
     with _sigterm_interrupts():
         try:
-            reason = _send_heartbeats(port, started, for_s)
+            reason = _send_heartbeats(port, follow, started, for_s)
         except KeyboardInterrupt:
             reason = "interrupted"
         held_s = time.monotonic() - started
-        end = call(port, "follow_end", {}, timeout=10.0)
+        end = call(port, "follow_end", follow, timeout=10.0)
     if not end.get("ok"):
         return {**end, "command": cmd.name}
     if reason == "interrupted" and for_s is not None:
@@ -562,14 +563,14 @@ def _follow_in_foreground(port: int, cmd: S.Cmd, args: dict[str, Any]) -> dict[s
     return {**env, "result": result, "state": end.get("state")}
 
 
-def _send_heartbeats(port: int, started: float, for_s: float | None) -> str:
+def _send_heartbeats(port: int, follow: dict[str, Any], started: float, for_s: float | None) -> str:
     """Tell the follow watchdog that this process is alive until the follow ends; returns why it ended."""
     while True:
         left = HEARTBEAT_S if for_s is None else started + for_s - time.monotonic()
         if left <= 0:
             return "duration"
         try:
-            if not call(port, "follow_heartbeat", {}, timeout=2.0)["result"]["goes_on"]:
+            if not call(port, "follow_heartbeat", follow, timeout=2.0)["result"]["goes_on"]:
                 return "released"
         except (CliError, ValueError, KeyError) as exc:
             raise CliError(

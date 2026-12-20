@@ -27,8 +27,10 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
 - Most results carry a one-line `result.summary`.
 
 ## Safety rules (follow them)
-1. `nebi stop` cancels any motion instantly, from any process, silences speech and pauses `idle` pet life
-   (result `idle_stopped: true`; resume with `nebi idle start`). Use it whenever unsure.
+1. `nebi stop` cancels any motion instantly, from any process, ends a follow or a lock, silences speech and pauses `idle`
+   pet life (result `idle_stopped: true`; resume with `nebi idle start`). Use it whenever unsure. With
+   `releasing_target: true` the robot was asked to release its target, and the reply did not wait for it: `nebi state` shows
+   whether it has. It does not end docking, companion or ego: `nebi mode manual` does.
 2. Look before you move: `nebi look` (then view the image file) before driving into unknown space.
 3. Moves are bounded: drive ≤ 5 m / 20 s, move ≤ 10 s per call. Chain short moves and re-look.
 4. `drive forward` stops early for obstacles closer than `--clearance` (default 30 cm).

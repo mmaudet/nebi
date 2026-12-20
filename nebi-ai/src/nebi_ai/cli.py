@@ -12,6 +12,7 @@ import time
 import webbrowser
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from nebi_ai.agent import PetAgentSession
 from nebi_ai.bridge import RobotBridge, RobotTarget
@@ -77,14 +78,19 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 0
 
     from nebi_ai.web import create_web_app
+    from nebi_cockpit.security import announce_token, token_for_host
 
-    app = create_web_app(session, manage_lifecycle=True, start_autonomy=True)
+    token = token_for_host(args.web_host)
+    app = create_web_app(session, manage_lifecycle=True, start_autonomy=True, bind_host=args.web_host, token=token)
     url = f"http://{args.web_host}:{args.web_port}/"
     print(f"{cfg.pet_name} Web UI: {url}")
     print(f"  target: {target.label}")
     print(f"  live:   {cfg.live_model if cfg.live_enabled else 'disabled'}")
     print(f"  brain:  {cfg.model}")
     print(f"  memory: {store.memories_dir}")
+    if token:
+        announce_token(args.web_host, args.web_port, token, prog="nebi-ai")
+        url += f"?token={quote(token, safe='')}"
 
     if args.open:
         def _open_later() -> None:
@@ -169,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="Connect to the robot, start the pet loop, and launch the Web UI")
     _add_robot_args(p_run)
-    p_run.add_argument("--web-host", default="127.0.0.1", help="Web UI bind host (default: 127.0.0.1)")
+    p_run.add_argument("--web-host", default="127.0.0.1", help="Web UI bind host (default: 127.0.0.1). Beyond loopback, other machines need the token printed at start")
     p_run.add_argument("--web-port", type=int, default=8780, help="Web UI bind port (default: 8780)")
     p_run.add_argument("--no-web", action="store_true", help="Run headless without the Web UI")
     p_run.add_argument("--no-live", action="store_true", help="Disable Gemini Live and use chunked STT fallback")

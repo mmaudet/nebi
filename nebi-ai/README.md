@@ -42,6 +42,13 @@ nebi-ai run --host 192.168.1.50 --open
 nebi-ai run --daemon-url http://127.0.0.1:8000 --open
 ```
 
+### Opening the Web UI from another machine
+
+The Web UI serves this machine only. `--web-host 0.0.0.0` (any non-loopback address) opens it to your network: other
+machines then need a token, which `nebi-ai run` generates and prints as a URL at start. `PYNEBI_TOKEN` chooses it. If the
+cockpit serves your network from the same machine, give both the same `PYNEBI_TOKEN`: their pages share one cookie. As in the
+cockpit, requests that come from other websites are refused.
+
 ### Other LLM providers
 
 Install the optional LangChain provider extra and pass `--model`:

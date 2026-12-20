@@ -29,11 +29,11 @@ their own computer:
 - **Other machines need a token, however the cockpit was started.** The server cannot tell which address it was
   bound to, so the rule rests on who is calling: a request whose peer is not on this machine (not a loopback address)
   is refused with HTTP 403 unless a token is configured and presented. `nebi-cockpit serve --host <non-loopback
-  address>` (e.g. `0.0.0.0`) generates one and prints it at start. `PYNEBI_TOKEN` chooses it, and it is how to give
-  one to an app started any other way (`uvicorn nebi_cockpit.app:create_app --factory --host 0.0.0.0`, a container).
-  With no token, nothing but this machine is served, whatever the server binds. Present the token via the
-  `X-Pynebi-Token` header, `?token=` or the `pynebi_token` cookie; once one is set, the page itself (`/`,
-  `/static/*`) loads without it so it can pick the token up from its URL.
+  address>` (e.g. `0.0.0.0`) and the agent daemon's `--host` generate one and print it at start. `PYNEBI_TOKEN` chooses
+  it, and it is how to give one to an app started any other way (`uvicorn nebi_cockpit.app:create_app --factory --host
+  0.0.0.0`, a container). With no token, nothing but this machine is served, whatever the server binds. Present the
+  token via the `X-Pynebi-Token` header, `?token=` or the `pynebi_token` cookie; once one is set, the page itself
+  (`/`, `/static/*`) loads without it so it can pick the token up from its URL.
 - **Loopback peers are trusted.** Anything running on the same machine (the `nebi` CLI, local helpers, other local
   users and processes) can control the robot without a token. Don't run the cockpit on a shared multi-user host.
   A reverse proxy on the same machine connects from loopback whoever its callers are, so a request that carries

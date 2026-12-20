@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from nebi_cockpit.app import create_app
+from nebi_cockpit.cli import main as cockpit_main
 from nebi_cockpit.security import is_loopback_host
 
 REMOTE = ("192.0.2.30", 50000)  # TEST-NET-1: another machine on the network
@@ -121,3 +122,39 @@ def test_a_proxied_request_from_loopback_needs_the_token() -> None:
         assert client.get("/api/status").status_code == 200
         assert client.get("/api/status", headers=proxied).json()["detail"] == "Missing or invalid access token"
         assert client.get("/api/status", headers={**proxied, "x-pynebi-token": "s3cret"}).status_code == 200
+
+
+# ---------------------------------------------------------------- `nebi-cockpit serve`
+
+
+def serve(monkeypatch, *argv: str):
+    """Run `nebi-cockpit serve ...` up to the point where uvicorn would take over; returns the app it would run."""
+    served: dict = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: served.update(app=app, **kwargs))
+    cockpit_main(["serve", *argv])
+    return served["app"]
+
+
+def test_serve_beyond_loopback_generates_and_prints_a_token(monkeypatch, capsys) -> None:
+    app = serve(monkeypatch, "--host", "0.0.0.0", "--port", "8123")
+    shown = capsys.readouterr().err
+    assert "http://<this-machine-ip>:8123/?token=" in shown and "PYNEBI_TOKEN" in shown
+    token = shown.split("/?token=")[1].split()[0]
+    with connect_as(app, REMOTE) as client:
+        assert client.get("/api/status").status_code == 403
+        assert client.get(f"/api/status?token={token}").status_code == 200
+
+
+def test_serve_beyond_loopback_uses_the_token_of_the_environment(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("PYNEBI_TOKEN", "env-s3cret")
+    app = serve(monkeypatch, "--host", "192.0.2.10", "--port", "8123")
+    assert "http://192.0.2.10:8123/?token=env-s3cret" in capsys.readouterr().err
+    with connect_as(app, REMOTE) as client:
+        assert client.get("/api/status", headers={"x-pynebi-token": "env-s3cret"}).status_code == 200
+
+
+def test_serve_on_loopback_prints_no_token_and_refuses_other_machines(monkeypatch, capsys) -> None:
+    app = serve(monkeypatch, "--host", "127.0.0.1", "--port", "8123")
+    assert "token" not in capsys.readouterr().err
+    with connect_as(app, REMOTE) as client:
+        assert client.get("/api/status").status_code == 403

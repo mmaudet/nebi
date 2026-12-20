@@ -31,6 +31,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -175,6 +176,26 @@ class SecurityConfig:
 
 def generate_token() -> str:
     return secrets.token_urlsafe(18)
+
+
+def token_for_host(host: str) -> str | None:
+    """The token a server bound to `host` requires from other machines: none on loopback (nothing is exposed),
+    else `PYNEBI_TOKEN` or a generated one."""
+    if is_loopback_host(host):
+        return None
+    return os.environ.get("PYNEBI_TOKEN") or generate_token()
+
+
+def announce_token(host: str, port: int, token: str, prog: str = "nebi-cockpit") -> None:
+    """Print, on stderr, where to open the page and how API clients present the token."""
+    shown = "<this-machine-ip>" if host in ("0.0.0.0", "::", "") else host
+    print(
+        f"[{prog}] Listening on {host}:{port} (non-loopback): remote access needs the token.\n"
+        f"[{prog}] Open  http://{shown}:{port}/?token={token}\n"
+        f"[{prog}] (set PYNEBI_TOKEN to choose it; API clients send header X-Pynebi-Token)",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def _token_exempt(path: str) -> bool:

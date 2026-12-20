@@ -13,11 +13,16 @@ reach it through the user's browser:
   Requests without Origin/Referer are non-browser clients (curl, the `nebi` CLI, nebi's drive loop on
   `ws://127.0.0.1:8000/ws/control`) and stay allowed: a browser always sends Origin on WebSockets and on
   cross-origin POSTs.
-* **Token** (only when `nebi-cockpit serve --host` binds a non-loopback address): requests from non-loopback
-  peers must present the token via `X-Pynebi-Token`, `?token=` or the `pynebi_token` cookie (set by
-  `static/auth.js`). `/`, `/static/*` and `/favicon.ico` are exempt so the page can load and pick the
-  token up from its URL. Loopback peers (local CLI, local helper services) never need it; the Host/Origin checks
-  already cover local browsers.
+* **Token** (however the app was started: the app cannot know which address uvicorn bound, so the rule rests on the
+  peer): requests that do not come from this machine must present the token via `X-Pynebi-Token`, `?token=` or the
+  `pynebi_token` cookie (set by `static/auth.js`), and are refused when no token is configured. `nebi-cockpit serve
+  --host` (non-loopback) generates one, `PYNEBI_TOKEN` sets it for any other start. `/`, `/static/*` and
+  `/favicon.ico` are exempt once a token exists, so the page can load and pick the token up from its URL. This machine
+  is a loopback peer (local CLI, local helper services; `::ffff:127.0.0.1` included) that sends none of the proxy
+  headers `X-Forwarded-For`, `X-Real-IP`, `Forwarded`: a proxy on this machine connects from loopback whoever its
+  callers are. The Host/Origin checks already cover local browsers.
+* **Logs**: uvicorn logs the request line, so `SecurityMiddleware` masks the value of `?token=` in its access and
+  error logs.
 """
 
 from __future__ import annotations
@@ -25,13 +30,16 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import logging
 import os
+import re
 import secrets
 import socket
-from collections.abc import Awaitable, Callable, Iterable
+import sys
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, unquote_plus, urlsplit
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -43,8 +51,13 @@ STATE_CHANGING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 TOKEN_HEADER = "x-pynebi-token"
 TOKEN_COOKIE = "pynebi_token"
 _TOKEN_EXEMPT_PATHS = frozenset({"/", "/favicon.ico"})
+_PROXY_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")  # how a reverse proxy names the caller it connects for
 WS_POLICY_VIOLATION = 1008
 _TESTCLIENT_PEER = "testclient"  # starlette.testclient's synthetic peer; never seen on a real socket
+# Also sent as a WebSocket close reason, so at most 123 bytes.
+REMOTE_REFUSED = (
+    "No access token is set, so other machines are refused: use nebi-cockpit serve --host <address> or set PYNEBI_TOKEN"
+)
 
 
 def _split_env(name: str) -> list[str]:
@@ -56,9 +69,12 @@ def is_loopback_host(host: str) -> bool:
     if h in LOOPBACK_NAMES:
         return True
     try:
-        return ipaddress.ip_address(h).is_loopback
+        addr = ipaddress.ip_address(h)
     except ValueError:
         return False
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped  # a dual-stack socket reports IPv4 clients as ::ffff:a.b.c.d (not loopback to older stdlibs)
+    return addr.is_loopback
 
 
 def _is_ip_literal(host: str) -> bool:
@@ -119,7 +135,8 @@ class SecurityConfig:
         except OSError:
             pass
         origins = set(_split_env("PYNEBI_ALLOWED_ORIGINS"))
-        return cls(bind_host=bind_host, token=token or None, allowed_hosts=hosts, allowed_origins=origins)
+        token = token or os.environ.get("PYNEBI_TOKEN") or None  # whatever started the app: `PYNEBI_TOKEN` is the fallback
+        return cls(bind_host=bind_host, token=token, allowed_hosts=hosts, allowed_origins=origins)
 
     @property
     def requires_token(self) -> bool:
@@ -165,16 +182,80 @@ def generate_token() -> str:
     return secrets.token_urlsafe(18)
 
 
+def token_for_host(host: str) -> str | None:
+    """The token a server bound to `host` requires from other machines: none on loopback (nothing is exposed),
+    else `PYNEBI_TOKEN` or a generated one."""
+    if is_loopback_host(host):
+        return None
+    return os.environ.get("PYNEBI_TOKEN") or generate_token()
+
+
+def announce_token(host: str, port: int, token: str, prog: str = "nebi-cockpit") -> None:
+    """Print, on stderr, where to open the page and how API clients present the token."""
+    shown = "<this-machine-ip>" if host in ("0.0.0.0", "::", "") else host
+    print(
+        f"[{prog}] Listening on {host}:{port} (non-loopback): remote access needs the token.\n"
+        f"[{prog}] Open  http://{shown}:{port}/?token={token}\n"
+        f"[{prog}] (set PYNEBI_TOKEN to choose it; API clients send header X-Pynebi-Token)",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+_QUERY_PAIR = re.compile(r"""(^|[?&])([^=&\s"'?]+)=([^&\s]*)""")  # a value may hold raw quotes: it ends at `&` or a space
+
+
+def mask_token(text: str) -> str:
+    """`text` with the value of every `token` query parameter replaced by `***`, the rest of it untouched.
+    The name is read as the server reads it (percent-decoded), so `to%6Ben=...` is masked too."""
+
+    def mask(m: re.Match[str]) -> str:
+        lead, name, _value = m.groups()
+        return f"{lead}{name}=***" if unquote_plus(name).lower() == "token" else m.group(0)
+
+    return _QUERY_PAIR.sub(mask, text)
+
+
+class _MaskTokenFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = mask_token(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(mask_token(a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+_MASK_TOKEN_FILTER = _MaskTokenFilter()
+
+
+def mask_token_in_server_logs() -> None:
+    """Mask `token=` in uvicorn's log lines, which hold the whole request line: the access log for HTTP, the
+    error log for WebSockets. Idempotent; built into `SecurityMiddleware`, which is what reads `?token=`."""
+    for name in ("uvicorn.access", "uvicorn.error"):
+        logging.getLogger(name).addFilter(_MASK_TOKEN_FILTER)
+
+
 def _token_exempt(path: str) -> bool:
     return path in _TOKEN_EXEMPT_PATHS or path.startswith("/static/")
 
 
+def _is_local_peer(peer: str | None, headers: Mapping[str, str]) -> bool:
+    """The request comes from this machine: a loopback peer (or starlette's in-process test client) with no proxy in
+    between. A proxy on this machine connects from loopback whoever its callers are, so a request that carries one of
+    its headers is never local."""
+    if any(name in headers for name in _PROXY_HEADERS):
+        return False
+    return peer is not None and (peer == _TESTCLIENT_PEER or is_loopback_host(peer))
+
+
 class SecurityMiddleware:
-    """Pure ASGI middleware (covers WebSocket handshakes, which `BaseHTTPMiddleware` does not)."""
+    """Pure ASGI middleware (covers WebSocket handshakes, which `BaseHTTPMiddleware` does not).
+    Building it also masks `?token=` in uvicorn's logs (`mask_token_in_server_logs`)."""
 
     def __init__(self, app: ASGIApp, get_config: Callable[[], SecurityConfig]) -> None:
         self.app = app
         self.get_config = get_config
+        mask_token_in_server_logs()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         kind = scope.get("type")
@@ -232,8 +313,11 @@ class SecurityMiddleware:
             if src is not None and not cfg.origin_allowed(src, host_header, server_port, peer):
                 return "Cross-origin request refused"
 
+        remote = not _is_local_peer(peer, headers)
+        if remote and not cfg.requires_token:
+            return REMOTE_REFUSED
         needs_token = cfg.requires_token and not _token_exempt(scope.get("path", ""))
-        if needs_token and not (peer and is_loopback_host(peer)):
+        if needs_token and remote:
             qs = parse_qs((scope.get("query_string") or b"").decode("latin-1"))
             cookie_tok = None
             for part in cookies.split(";"):

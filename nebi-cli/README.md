@@ -42,6 +42,8 @@ Every reply is `{"ok", "command", "result"|"error"{code,message,hint}, "state", 
 - **Standalone daemon.** When no cockpit answers (port from `--port`, `NEBI_PORT`, `~/.config/pynebi/agent.json`, else
   :8765, falling back to a running cockpit on `PYNEBI_PORT`/:8000), `nebi up` spawns `python -m nebi_cli.daemon`:
   a cockpit app (`nebi_cockpit.app.create_app`) plus the same agent API, with its FPV page at the daemon URL.
+  It listens on loopback; `python -m nebi_cli.daemon --host <address>` serves other machines too, which then need a
+  token (`PYNEBI_TOKEN`, else generated and printed at start), as with `nebi-cockpit serve --host`.
 
 Config and caches stay where they were: `~/.config/pynebi/` (`agent.json`, `wifi.json`, identity) and `~/.cache/pynebi/`.
 

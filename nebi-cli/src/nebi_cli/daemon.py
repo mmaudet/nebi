@@ -8,6 +8,8 @@ live FPV cockpit at the same URL while an agent drives through the CLI, over the
   * standalone daemon (`nebi up` spawns it when no cockpit is running): the cockpit app + the agent API.
 
 Run directly:  python -m nebi_cli.daemon --port 8765
+`--host` beyond loopback makes other machines present a token (`PYNEBI_TOKEN`, else a generated one printed at
+start), as `nebi-cockpit serve --host` does; without a token only this machine is served.
 """
 
 from __future__ import annotations
@@ -25,8 +27,9 @@ from fastapi import APIRouter, Body, FastAPI
 
 from nebi_cli.runtime import AgentRuntime
 from nebi_cli.settings import CACHE_DIR, DEFAULT_PORT
-from nebi_cockpit.app import create_app
+from nebi_cockpit.app import configure_security, create_app
 from nebi_cockpit.extensions import ServerExtensionContext
+from nebi_cockpit.security import announce_token, token_for_host
 
 __all__ = ["AGENT_EXTENSION_NAME", "DEFAULT_PORT", "attach_agent", "create_agent_app", "main"]
 
@@ -96,13 +99,21 @@ def main() -> None:
     import uvicorn  # server-only dependency
 
     ap = argparse.ArgumentParser(prog="nebi-daemon")
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address; beyond loopback other machines need a token (PYNEBI_TOKEN, else generated)",
+    )
     ap.add_argument("--port", type=int, default=int(os.environ.get("NEBI_PORT", DEFAULT_PORT)))
     ap.add_argument("--pidfile", default=str(CACHE_DIR / "daemon.pid"))
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     app, runtime = create_agent_app(args.port)
+    token = token_for_host(args.host)  # beyond loopback, as with `nebi-cockpit serve`
+    configure_security(app, bind_host=args.host, token=token)
+    if token:
+        announce_token(args.host, args.port, token, prog="nebi-daemon")
     server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning"))
 
     def _exit() -> None:

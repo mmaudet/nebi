@@ -6,13 +6,15 @@
   * `routes_connection` / `routes_motion` / `routes_camera` / `routes_media` / `routes_system` / `routes_voice` - REST
   * `ws_routes` - `/ws/control` (dead-man joystick), `/ws/video`, `/ws/intercom`
   * `errors` - uniform JSON error bodies (`NebiError` -> status + connection summary)
-  * `security.SecurityMiddleware` - Host / Origin (CSWSH, CSRF) / token checks
+  * `security.SecurityMiddleware` - Host / Origin (CSWSH, CSRF) / token checks (other machines need a token)
   * `security.SecurityHeadersMiddleware` - CSP / X-Frame-Options (clickjacking), nosniff, no-referrer, CORP
   * `extensions` - loaded nebi extensions add routes, static files, cockpit UI modules and allowed origins
     (`GET /api/extensions` lists them for the page)
 
-Run with `nebi-cockpit serve` (or `uvicorn nebi_cockpit.app:create_app --factory`). Installed extensions plug in
-through `nebi_cockpit.extensions` (e.g. nebi-cli mounts the `nebi` agent API `/agent/*` this way).
+Run with `nebi-cockpit serve` (or `uvicorn nebi_cockpit.app:create_app --factory`). Only this machine is served unless a
+token is configured: `nebi-cockpit serve --host <address>` generates one, `PYNEBI_TOKEN` sets it for any way of starting
+the app (including `uvicorn ... --factory --host 0.0.0.0`); other machines get a 403 without it. Installed extensions
+plug in through `nebi_cockpit.extensions` (e.g. nebi-cli mounts the `nebi` agent API `/agent/*` this way).
 """
 
 from __future__ import annotations
@@ -87,7 +89,8 @@ def configure_security(app: FastAPI, *, bind_host: str = "127.0.0.1", token: str
 def create_app(
     start_simulator: bool = False, *, bind_host: str = "127.0.0.1", token: str | None = None, port: int | None = None
 ) -> FastAPI:
-    """`port`: where this app will be served (extensions read it as ``ctx.port``, e.g. for URLs they report)."""
+    """`port`: where this app will be served (extensions read it as ``ctx.port``, e.g. for URLs they report).
+    `token`: what other machines must present; `PYNEBI_TOKEN` when not given, and without one they are refused."""
     manager = NebiServerManager(start_simulator=start_simulator)
 
     @asynccontextmanager

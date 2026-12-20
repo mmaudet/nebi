@@ -46,9 +46,9 @@ their own computer:
 - **Plain HTTP.** The cockpit doesn't terminate TLS: anyone who can observe the network can read the token and the
   video. **Never expose the cockpit to untrusted networks or the internet.** For remote access, use an SSH tunnel or
   a VPN to a loopback-bound cockpit.
-- **Robot link.** The robot's local protocols are whatever its firmware provides. nebi stores its pairing identity
-  (`~/.config/pynebi/identity.json`), Wi-Fi credentials (`wifi.json`) and the media token (`media_token`) in your
-  home directory. Protect them like passwords.
+- **Robot link.** The robot's local protocols are whatever its firmware provides. nebi stores its pairing identity in
+  your home directory (`~/.config/pynebi/identity.json`). From the same directory it reads two files that only you can
+  make: `wifi.json`, with your Wi-Fi password, and `media_token`. Protect all three like passwords.
 
 Physical safety isn't a security boundary: anyone who can reach the cockpit or the agent API can make the robot
 move. Supervise it.

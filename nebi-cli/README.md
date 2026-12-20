@@ -46,7 +46,8 @@ Every reply is `{"ok", "command", "result"|"error"{code,message,hint}, "state", 
   token (`PYNEBI_TOKEN`, else generated and printed at start), as with `nebi-cockpit serve --host`.
   `nebi down` ends that process, and answers `DAEMON_STILL_RUNNING` when it has not ended within 8 s.
 
-Config and caches stay where they were: `~/.config/pynebi/` (`agent.json`, `wifi.json`, identity) and `~/.cache/pynebi/`.
+Config and caches stay where they were: `~/.config/pynebi/` (`agent.json`, identity) and `~/.cache/pynebi/`.
+`nebi setup-wifi` also reads `~/.config/pynebi/wifi.json`, which you make yourself: nothing in nebi writes it.
 
 ## Local tools (the former `nebi` CLI)
 

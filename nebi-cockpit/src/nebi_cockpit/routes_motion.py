@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from nebi.exceptions import NebiError
 from nebi_cockpit.deps import ClientDep, ManagerDep
+from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import (
     FlipBody,
     FollowModeBody,
@@ -45,13 +46,15 @@ def _require_confirmed(body: _Stunt | None, what: str) -> _Stunt:
     return body
 
 
-@motion.post("/stand")
+@motion.post("/stand", responses=error_responses("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN"))
 async def api_stand(client: ClientDep) -> dict[str, Any]:
+    """Stand up. It is refused while the charging cable locks the robot, and until the robot has reported its posture."""
     return {"ok": True, "seq": await client.motion.stand()}
 
 
 @motion.post("/sit")
 async def api_sit(client: ClientDep) -> dict[str, Any]:
+    """Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`."""
     return {"ok": True, "seq": await client.motion.sit()}
 
 
@@ -70,63 +73,87 @@ async def api_resume(client: ClientDep) -> dict[str, Any]:
     return {"ok": result["is_paused"] is False, **result}
 
 
-@motion.post("/jump")
+@motion.post("/jump", responses=error_responses("CONFIRM_REQUIRED"))
 async def api_jump(manager: ManagerDep, body: JumpBody | None = None) -> dict[str, Any]:
+    """Jump on the spot. Nothing is sent without `"confirm": true`."""
     stunt = _require_confirmed(body, "A jump")
     return {"ok": True, "seq": await manager.require_client().motion.jump(height=stunt.height)}
 
 
-@motion.post("/flip")
+@motion.post("/flip", responses=error_responses("CONFIRM_REQUIRED"))
 async def api_flip(manager: ManagerDep, body: FlipBody | None = None) -> dict[str, Any]:
+    """Flip. Nothing is sent without `"confirm": true`."""
     stunt = _require_confirmed(body, "A flip")
     return {"ok": True, "seq": await manager.require_client().motion.flip(direction=stunt.direction)}
 
 
 @motion.post("/speed_gear")
 async def api_speed_gear(body: SpeedGearBody, client: ClientDep) -> dict[str, Any]:
+    """Choose the speed gear, which says how fast the sticks drive the robot."""
     return {"ok": True, "seq": await client.motion.set_speed_gear(body.gear)}
 
 
-@motion.post("/mission")
+@motion.post(
+    "/mission",
+    responses=error_responses("UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED"),
+)
 async def api_set_mission(body: MissionBody, client: ClientDep) -> dict[str, Any]:
+    """Ask the robot for another mission. `result_code` is the robot's answer: 0 when it accepted.
+
+    Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6). For the first two, the answer also has to
+    show that the robot is in the one that was asked for."""
     return await client.motion.set_mission(body.mission_id, body.sub_mode)
 
 
 @motion.post("/dock")
 async def api_dock(client: ClientDep) -> dict[str, Any]:
+    """Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived."""
     return await client.motion.return_to_dock()
 
 
 @motion.post("/undock")
 async def api_undock(client: ClientDep) -> dict[str, Any]:
+    """Make the robot leave its charging dock. `result_code` 0 says that it accepted."""
     return await client.motion.undock()
 
 
-@motion.post("/ego")
+@motion.post("/ego", responses=error_responses("EGO_MODE_NEEDS_STANDING"))
 async def api_ego(client: ClientDep) -> dict[str, Any]:
+    """Start the robot's pet mode: `EGO_INTERACTION`, a sub-mode of the camera mission. nebi refuses it to a robot that does not
+    stand, and the robot only switches while it keeps still (assumption). `entered` says whether it switched: null when it did
+    not report its mode. `hint` says what to do when it did not."""
     return await client.motion.start_ego_mode()
 
 
 # --- AI vision tracking & follow ---
 
 
-@tracking.post("/lock_target")
+@tracking.post("/lock_target", responses=error_responses("TARGET_NOT_IN_VIEW", "SELECTION_REFUSED"))
 async def api_lock_target(body: LockTargetBody, client: ClientDep) -> dict[str, Any]:
+    """Select a target of `telemetry.targets` by the place of its box. Two targets can share an id: with `x` and `y`, the point
+    that was clicked, the nearest one is taken. Something has to keep the lock alive, see `POST /api/control/heartbeat`."""
     return await client.tracking.lock_target(body.target_id, body.x, body.y)
 
 
-@tracking.post("/lock_point")
+@tracking.post("/lock_point", responses=error_responses("SELECTION_REFUSED"))
 async def api_lock_point(body: LockPointBody, client: ClientDep) -> dict[str, Any]:
+    """Select what is at a point of the picture, as `/api/tracking/lock_target` does with a target."""
     return await client.tracking.lock_point(body.x, body.y)
 
 
 @tracking.post("/unlock")
 async def api_unlock(client: ClientDep) -> dict[str, Any]:
+    """Drop the selected target. The robot's acknowledgement comes back as it is."""
     return await client.tracking.unlock_target()
 
 
-@tracking.post("/follow_mode")
+@tracking.post(
+    "/follow_mode",
+    responses=error_responses("UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED"),
+)
 async def api_follow_mode(body: FollowModeBody, client: ClientDep) -> dict[str, Any]:
+    """Switch to Spotlight, where the camera keeps the selected target in the picture while the sticks still drive the robot, or
+    back to Manual. Follow, which drives the robot, is refused for now."""
     return await client.tracking.set_follow_mode(
         sub_mode=body.sub_mode,
         distance_m=body.distance_m,
@@ -136,11 +163,16 @@ async def api_follow_mode(body: FollowModeBody, client: ClientDep) -> dict[str, 
 
 @tracking.post("/target_type")
 async def api_target_type(body: IntValueBody, client: ClientDep) -> dict[str, Any]:
+    """Choose what the robot looks for. The cockpit's page sends 0 for people and pets, 1 for people only and 2 for pets only. In
+    the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers this command takes was not checked
+    (https://github.com/mmaudet/nebi/issues/75)."""
     return await client.tracking.switch_target_type(body.value)
 
 
 @tracking.post("/pnl_mode")
 async def api_pnl_mode(body: IntValueBody, client: ClientDep) -> dict[str, Any]:
+    """Switch the robot's positioning service: 0 for localization, 2 for mapping. Keep the robot still, because every switch seems
+    to reset its odometry (assumption). The calibration modes (1, 3 and 4) are refused with a 400."""
     try:
         return await client.tracking.set_pnl_mode(body.value)
     except ValueError as exc:
@@ -149,19 +181,22 @@ async def api_pnl_mode(body: IntValueBody, client: ClientDep) -> dict[str, Any]:
 
 @tracking.get("/pnl_mode")
 async def api_get_pnl_mode(client: ClientDep) -> dict[str, Any]:
+    """The mode of the robot's positioning service: 0 for localization, 2 for mapping, 1, 3 and 4 for calibrations."""
     return await client.tracking.get_pnl_mode()
 
 
 # --- Games ---
 
 
-@games.post("/start")
+@games.post("/start", responses=error_responses("MISSION_REJECTED"))
 async def api_game_start(body: GameStartBody, client: ClientDep) -> dict[str, Any]:
+    """Start one of the robot's games: `games` in `/api/catalog` lists them."""
     return await client.games.start_game(body.game_type)
 
 
 @games.post("/action")
 async def api_game_action(body: GameActionBody, client: ClientDep) -> dict[str, Any]:
+    """Act on the running game."""
     g = client.games
     if body.action == "pause":
         return await g.pause_game()
@@ -174,6 +209,8 @@ async def api_game_action(body: GameActionBody, client: ClientDep) -> dict[str, 
 
 @games.post("/input")
 async def api_game_input(body: GameInputBody, client: ClientDep) -> dict[str, Any]:
+    """Send one sample of a player's tilt and buttons to the running game. A controller that sends many uses the `game_input`
+    message of `/ws/control`."""
     seq = client.games.send_player_input(
         pitch_deg=body.pitch_deg,
         roll_deg=body.roll_deg,

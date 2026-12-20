@@ -21,6 +21,7 @@ from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
 from nebi_cockpit.deps import ClientDep, require_maintenance
+from nebi_cockpit.errors import error_responses
 
 _FORWARD_RESPONSE_HEADERS = ("content-length", "content-encoding", "content-range", "accept-ranges", "last-modified", "etag")
 _STREAM_CHUNK_BYTES = 65536
@@ -28,6 +29,9 @@ _STREAM_CHUNK_BYTES = 65536
 _FILENAME_RE = re.compile(r'filename="?([^";]+)"?')
 # The robot's media server sends sidecars (.thm JPEG thumbnails, .lrv low-res MP4 proxies) as application/octet-stream
 _EXT_MEDIA_TYPES = {".thm": "image/jpeg", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".lrv": "video/mp4", ".mp4": "video/mp4"}
+
+# What any reading of the album can answer, see `nebi.http.media_support`.
+_ALBUM_ERRORS = ("MEDIA_TOKEN_MISSING", "MEDIA_AUTH_REQUIRED", "MEDIA_UNREACHABLE", "MEDIA_STORAGE_BUSY", "MEDIA_HTTP_ERROR")
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -43,34 +47,41 @@ def _media_type(headers: Any) -> str:
 
 @router.get("/status")
 async def api_media_status(client: ClientDep) -> dict[str, Any]:
-    """Album reachability for UIs/agents: `state` is ok, empty, auth_error, unreachable or error (never raises)."""
+    """Can the album be read? `state` is `ok`, `empty`, `auth_error`, `unreachable` or `error`: even a refusal is a 200."""
     return await client.media.probe()
 
 
-@router.get("/stats")
+@router.get("/stats", responses=error_responses(*_ALBUM_ERRORS))
 async def api_media_stats(client: ClientDep) -> dict[str, Any]:
+    """How many photos and videos the robot holds, and the space they take."""
     return await client.media.stats()
 
 
-@router.get("/files")
+@router.get("/files", responses=error_responses(*_ALBUM_ERRORS))
 async def api_media_files(
     client: ClientDep, limit: int = 50, file_type: str | None = None, cursor: str | None = None, include_aux: bool = False
 ) -> dict[str, Any]:
+    """One page of the robot's recordings, newest first. While `has_more` is true, pass `next_cursor` as `cursor` for the next
+    page. A video carries the ids of its thumbnail and of its light version (`thumbnail_file_id`, `proxy_file_id`):
+    `include_aux` lists those files too."""
     return await client.media.list_files(limit=limit, file_type=file_type, cursor=cursor, include_aux=include_aux)
 
 
-@router.get("/files/{file_id}")
+@router.get("/files/{file_id}", responses=error_responses(*_ALBUM_ERRORS, "MEDIA_NOT_FOUND"))
 async def api_media_file(file_id: str, client: ClientDep) -> dict[str, Any]:
+    """What the robot knows about one recording."""
     return await client.media.get_file(file_id)
 
 
-@router.get("/sessions")
+@router.get("/sessions", responses=error_responses(*_ALBUM_ERRORS))
 async def api_media_sessions(client: ClientDep) -> dict[str, Any]:
+    """The recording sessions, as the robot lists them."""
     return await client.media.list_sessions()
 
 
-@router.get("/files/{file_id}/content")
+@router.get("/files/{file_id}/content", responses=error_responses(*_ALBUM_ERRORS, "MEDIA_NOT_FOUND"))
 async def api_media_content(file_id: str, request: Request, client: ClientDep) -> Response:
+    """The file itself, as it arrives from the robot. `Range` requests work, so that a player can seek."""
     stack = AsyncExitStack()
     # Errors (unreachable, 401/403, 404, ...) surface as NebiError -> structured JSON via the app handler.
     upstream = await stack.enter_async_context(
@@ -96,11 +107,17 @@ async def api_media_content(file_id: str, request: Request, client: ClientDep) -
     )
 
 
-@router.delete("/files/{file_id}", dependencies=[Depends(require_maintenance)])
+@router.delete(
+    "/files/{file_id}",
+    dependencies=[Depends(require_maintenance)],
+    responses=error_responses("MAINTENANCE_DISABLED", *_ALBUM_ERRORS, "MEDIA_NOT_FOUND"),
+)
 async def api_media_delete(file_id: str, client: ClientDep) -> dict[str, Any]:
+    """Delete a recording for good. Only with a server that was started with `--allow-maintenance`."""
     return await client.media.delete_file(file_id)
 
 
-@router.post("/format", dependencies=[Depends(require_maintenance)])
+@router.post("/format", dependencies=[Depends(require_maintenance)], responses=error_responses("MAINTENANCE_DISABLED"))
 async def api_media_format(client: ClientDep) -> dict[str, Any]:
+    """Erase the robot's storage. Only with a server that was started with `--allow-maintenance`."""
     return await client.media.format_storage()

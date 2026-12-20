@@ -76,6 +76,12 @@ erased cannot be brought back. `nebi-cockpit serve --allow-maintenance` enables 
 option: `nebi media rm` names the one file to delete, and `nebi req` asks for `--force` before a raw storage or upgrade
 request.
 
+## API
+
+Scripts can call the same routes and WebSockets as the page: [docs/cockpit-api.md](../docs/cockpit-api.md) describes them
+all, with their bodies, defaults and errors. `scripts/cockpit_api_doc.py` writes that page from the docstrings and the
+schemas.
+
 ## Layout
 
 ```

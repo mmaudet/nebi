@@ -24,6 +24,7 @@ from nebi.exceptions import NebiError
 from nebi.speaker import SpeakerBusyError
 from nebi.tts import EMOTIONS, TtsEngine, engines, get_engine, split_emoji
 from nebi_cockpit.deps import ClientDep, ManagerDep
+from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import _Body
 
 if TYPE_CHECKING:
@@ -41,13 +42,15 @@ MAX_TEXT_CHARS = 500
 
 
 class SayBody(_Body):
-    text: str = Field("", max_length=MAX_TEXT_CHARS)
-    engine: str | None = None  # default: $PYNEBI_TTS_ENGINE, else the best registered engine
-    emotion: str | None = None  # default: from an emoji in the text, else "neutral"
-    preset: str | None = None  # engine voice preset (default: the engine's first)
-    volume: float = Field(1.0, ge=0.0, le=2.0)  # gain applied to the rendered audio
-    babble: bool = False  # wordless babble (also used when the text is empty)
-    wait: bool = False  # True: reply after playback ends (with frames_sent / interrupted)
+    text: str = Field("", max_length=MAX_TEXT_CHARS, description="What to say. Without any, Nebi babbles.")
+    engine: str | None = Field(
+        None, description="The speech engine. Null: the one that `PYNEBI_TTS_ENGINE` names, or the best one."
+    )
+    emotion: str | None = Field(None, description="Null: the one of an emoji in the text, or `neutral`.")
+    preset: str | None = Field(None, description="The engine's voice. Null: its first.")
+    volume: float = Field(1.0, ge=0.0, le=2.0, description="What the sound is multiplied by.")
+    babble: bool = Field(False, description="Babble instead of speaking.")
+    wait: bool = Field(False, description="Answer once the sound was played, with `frames_sent` and `interrupted`.")
 
 
 def voice_error(code: str, message: str, hint: str = "", **details: Any) -> NebiError:
@@ -98,7 +101,7 @@ async def api_voice_status(manager: ManagerDep) -> dict[str, Any]:
     return {"connected": True, **client.intercom.speaker.status()}
 
 
-@router.post("/say")
+@router.post("/say", responses=error_responses("SPEAKER_BUSY", "UNKNOWN_ENGINE", "UNKNOWN_PRESET", "BAD_TEXT", "TTS_FAILED"))
 async def api_voice_say(body: SayBody, request: Request, client: ClientDep) -> dict[str, Any]:
     """Render `text` with a TTS engine and play it on the robot speaker (interrupts any current speech)."""
     speaker = client.intercom.speaker

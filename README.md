@@ -173,5 +173,6 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 ## More
 
 - [Agent manual](nebi-cli/src/nebi_cli/GUIDE.md) (`nebi guide`)
+- [Cockpit API](docs/cockpit-api.md): every route and WebSocket
 - [Cockpit architecture](nebi-cockpit/docs/web-architecture.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Licence](LICENSE) · [Notice](NOTICE)

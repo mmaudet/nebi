@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from nebi.domains.camera import ZOOM_MAX_X, ZOOM_MIN_X
 from nebi_cockpit.deps import ClientDep, ManagerDep
+from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import (
     EisBody,
     ProExposureBody,
@@ -27,6 +28,7 @@ camera = APIRouter(prefix="/api/camera", tags=["camera"])
 
 @video.get("/snapshot.jpg")
 async def api_video_snapshot(manager: ManagerDep) -> Response:
+    """The latest frame of the live video, as a JPEG. 503 when there is none."""
     jpg = manager.video_hub.latest_jpeg
     if jpg is None:
         raise HTTPException(status_code=503, detail="No video frame available")
@@ -35,6 +37,7 @@ async def api_video_snapshot(manager: ManagerDep) -> Response:
 
 @video.get("/mjpeg")
 async def api_video_mjpeg(manager: ManagerDep) -> StreamingResponse:
+    """The live video as MJPEG (`multipart/x-mixed-replace`), for a viewer that cannot use `/ws/video`."""
     manager.request_keyframe()
     return StreamingResponse(
         manager.video_hub.mjpeg_generator(),
@@ -45,50 +48,62 @@ async def api_video_mjpeg(manager: ManagerDep) -> StreamingResponse:
 # --- Camera ---
 
 
-@camera.post("/photo")
+@camera.post("/photo", responses=error_responses("CAMERA_PHOTO_UNSUPPORTED"))
 async def api_photo(client: ClientDep) -> dict[str, Any]:
-    """Still photos are unsupported by the robot firmware: `take_photo()` raises -> 501 with a hint."""
+    """Always refused: nebi asks for no still photo, because an older firmware ignored that request. Whether yours does was not
+    checked (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip."""
     return {"ok": True, "seq": await client.camera.take_photo()}
 
 
-@camera.post("/record/start")
+@camera.post("/record/start", responses=error_responses("RECORD_START_REJECTED", "RECORD_STATE_UNCONFIRMED"))
 async def api_rec_start(client: ClientDep) -> dict[str, Any]:
+    """Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for its reply,
+    `status` for what the camera reports."""
     return await client.camera.start_recording()
 
 
-@camera.post("/record/stop")
+@camera.post("/record/stop", responses=error_responses("RECORD_STOP_REJECTED", "RECORD_STATE_UNCONFIRMED"))
 async def api_rec_stop(client: ClientDep) -> dict[str, Any]:
+    """Stop the recording. The answer is the one of `/api/camera/record/start`."""
     return await client.camera.stop_recording()
 
 
-@camera.post("/highlight")
+@camera.post("/highlight", responses=error_responses("CAMERA_NOT_RECORDING"))
 async def api_highlight(client: ClientDep) -> dict[str, Any]:
+    """Mark this moment in the running recording."""
     return {"ok": True, "seq": await client.camera.mark_highlight()}
 
 
 @camera.post("/zoom")
 async def api_zoom(body: ZoomBody, client: ClientDep) -> dict[str, Any]:
+    """Set the digital zoom, from 1.0 to 2.0 in steps of 0.1. A value outside that range is brought back into it."""
     zoom_x = max(ZOOM_MIN_X, min(ZOOM_MAX_X, body.zoom_x))
     return {"ok": True, "seq": await client.camera.set_zoom(zoom_x), "zoom_x": zoom_x}
 
 
 @camera.post("/eis")
 async def api_eis(body: EisBody, client: ClientDep) -> dict[str, Any]:
+    """Set how strong the image stabilization is. `"enabled": false` sends level 0, and some robots keep stabilizing all the same
+    (https://github.com/Mondo-Robotics/Beni-SDK)."""
     return {"ok": True, "seq": await client.camera.set_eis(body.enabled, body.level)}
 
 
-@camera.post("/horizon_lock")
+@camera.post("/horizon_lock", responses=error_responses("CAMERA_HORIZON_LOCK_UNSUPPORTED"))
 async def api_horizon(body: ToggleBody, client: ClientDep) -> dict[str, Any]:
+    """Always refused: the robot has no horizon lock (https://github.com/Mondo-Robotics/Beni-SDK)."""
     return {"ok": True, "seq": await client.camera.set_horizon_lock(body.enabled)}
 
 
 @camera.post("/profile")
 async def api_profile(body: ProfileBody, client: ClientDep) -> dict[str, Any]:
+    """Choose the resolution and frame rate of the recordings: `camera_profiles` in `/api/catalog` lists them. The camera seems to
+    refuse while it records, or while the pre-recording is on (assumption), and the answer does not say so."""
     return {"ok": True, "seq": await client.camera.set_profile(body.profile_id)}
 
 
 @camera.post("/pro_exposure")
 async def api_pro_exp(body: ProExposureBody, client: ClientDep) -> dict[str, Any]:
+    """Set the exposure by hand, or give it back to the camera with `"pro_mode": false`."""
     return await client.camera.set_pro_exposure(
         pro_mode=body.pro_mode,
         shutter_ns=body.shutter_ns,
@@ -100,11 +115,13 @@ async def api_pro_exp(body: ProExposureBody, client: ClientDep) -> dict[str, Any
 
 @camera.post("/pre_record")
 async def api_pre_rec(body: ToggleBody, client: ClientDep) -> dict[str, Any]:
+    """Turn the camera's pre-recording on or off. nebi asks for 15 seconds of it."""
     return await client.camera.set_pre_record(body.enabled)
 
 
 @camera.post("/stream")
 async def api_stream_cfg(body: StreamConfigBody, client: ClientDep) -> dict[str, Any]:
+    """Change the live video. Only the fields that are given count."""
     cam = client.camera
     if body.streaming is True:
         await cam.start_live_stream()
@@ -121,16 +138,19 @@ async def api_stream_cfg(body: StreamConfigBody, client: ClientDep) -> dict[str,
 
 @camera.get("/trajectories")
 async def api_trajectories(client: ClientDep) -> dict[str, Any]:
+    """The trajectories that the robot can replay, each with its `id`, its `name` and its number of samples."""
     return {"trajectories": await client.camera.list_trajectory_replays()}
 
 
 @camera.post("/trajectories/play")
 async def api_trajectory_play(body: TrajectoryPlayBody, client: ClientDep) -> dict[str, Any]:
+    """Replay one of the trajectories of `/api/camera/trajectories`."""
     return {"ok": True, "seq": await client.camera.play_trajectory_replay(body.trajectory_id)}
 
 
 @camera.post("/trajectories/stop")
 async def api_trajectory_stop(client: ClientDep) -> dict[str, Any]:
+    """Stop the replay."""
     return {"ok": True, "seq": await client.camera.stop_trajectory_replay()}
 
 

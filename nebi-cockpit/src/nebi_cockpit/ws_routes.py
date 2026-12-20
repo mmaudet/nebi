@@ -190,6 +190,8 @@ router = APIRouter(tags=["websocket"])
 
 @router.websocket("/ws/video")
 async def ws_video(ws: WebSocket, manager: ManagerDep) -> None:
+    """The live video: every message is one frame, as a JPEG. The server reads nothing here. A viewer that is slow misses frames
+    rather than falling behind."""
     await ws.accept()
     manager.request_keyframe()
     q = manager.video_hub.subscribe_jpeg()
@@ -207,20 +209,32 @@ async def ws_video(ws: WebSocket, manager: ManagerDep) -> None:
 
 @router.websocket("/ws/control")
 async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
-    """Joystick/game control. Dead-man switch: sticks go neutral if no joystick message arrives for
-    `deadman_s` (default 0.5 s, `?deadman_ms=` to change) or the socket closes, so a crashed or
-    disconnected controller (browser tab, nav script) can never leave the robot driving.
+    """Drive the robot and follow its state. Every message is a JSON object with a `type`.
 
-    Neutral is applied to the latched joystick state even while the robot link is down, so nothing
-    resumes after a reconnect. A controller holding a stick must keep sending (>= 10 Hz): the motion
-    layer also expires stick axes ~0.5 s after the last update.
+    The client sends:
 
-    `{"type": "turn", "action": "start"}` makes half a turn to the left, which the page holds like a stick: it sends the
-    action "hold" at least every `deadman_s`, and every 0.5 s at most, and "stop" ends it. The server answers once, at the end,
-    with a `turn` message: `ok` and the result of `MotionController.turn_around()`, or `ok: false` with `detail` and `error`.
+    - `joystick`: the sticks, from -1 to 1. `ly` drives forward, `lx` sideways, `rx` turns the robot, `ry` tilts the camera and
+      `roll` the body. `height` is the body's, from 0 to 1. A stick that is left out is centred. `roll_mode` and
+      `gamepad_source` only set their bit of the joystick word. With `roll_mode`, the simulator tilts the body with `lx`. Mondo's
+      reference gives `lx`, `rx` and that bit other meanings (https://github.com/mmaudet/nebi/issues/72).
+    - `turn`, with an `action`: `start` makes half a turn to the left, which the client holds like a stick. It sends `hold` again
+      within the delay of the dead-man switch, and within 0.5 s at most, and `stop` ends the turn.
+    - `game_input`: the fields of `POST /api/games/input`.
+    - `heartbeat`: answers the status messages, about twice a second, to keep a lock or Spotlight alive. No other message counts
+      as an answer (`nebi_cockpit.follow_watchdog`).
 
-    A page keeps a lock / Spotlight / follow alive (`follow_watchdog`) by answering the status messages pushed here with
-    `{"type": "heartbeat"}`, about twice a second; any other message does not count as an answer."""
+    The server sends:
+
+    - `status`, about 15 times a second: the object of `GET /api/status`.
+    - `turn`, once, when a half-turn ends: `ok` and the result of `MotionController.turn_around()`, whose `stopped_reason` says
+      why it ended, or `ok: false` with `detail` and `error`.
+    - `error`: its `message` says what was wrong with a message of the client.
+
+    Dead-man switch: the sticks go neutral when no joystick message came for 0.5 s (`?deadman_ms=` changes that, from 200 to
+    5000), or when the socket closes, so a controller that crashed or lost its connection (a browser tab, a script) can never
+    leave the robot driving. A client that holds a stick must keep sending it, at 10 Hz or more: the motion layer also expires
+    the sticks about 0.5 s after their last update. Neutral is applied even while the link to the robot is down, so nothing
+    resumes after a reconnection."""
     await ws.accept()
     deadman = JoystickDeadman(manager, parse_deadman_ms(ws.query_params.get("deadman_ms")))
     turn = HeldTurn(manager, min(deadman.timeout_s, AXIS_TTL_S))  # no longer than a stick that is not sent again
@@ -305,7 +319,24 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
 
 @router.websocket("/ws/intercom")
 async def ws_intercom(ws: WebSocket, manager: ManagerDep, hub: IntercomHubDep) -> None:
-    """Full-duplex PCM intercom for the browser cockpit (see `nebi_cockpit.intercom_ws`)."""
+    """Talk with whoever is near the robot. The sound is PCM (s16le, 48 kHz, mono) both ways, in binary messages. The others are
+    JSON objects with a `type`.
+
+    The client sends:
+
+    - `start`: turns the robot's microphone on and sends its sound here.
+    - `stop`: leaves the intercom. The robot's microphone is turned off when no client is left.
+    - `talk`, with `on`: true takes the robot's speaker and interrupts a speech, and `/api/voice/say` then answers `SPEAKER_BUSY`
+      until `on` is false. One client can talk at a time.
+    - A binary message: the sound of the client's microphone, of any length. It only plays while the client talks.
+
+    The server sends:
+
+    - `hello`, first: the format of the sound (`sample_rate`, `frame_samples`, `format`).
+    - `state`, twice a second and after each message of the client: `connected`, `joined`, `talking`, and the state of the
+      intercom (`active`, `rx_frames`, `tx_frames`, `rx_age_s`, `last_ret_code`).
+    - `error`: its `message` says what was refused.
+    - A binary message: 20 ms of the robot's microphone (1920 bytes)."""
     await intercom_socket(ws, hub, lambda: manager.client)
 
 

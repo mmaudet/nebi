@@ -386,14 +386,25 @@ async def test_a_paused_robot_stays_up_and_ignores_what_would_move_it(sim, robot
     await wait_until(lambda: abs(sim.vx_mps) > 0.1)
 
 
+def send_frames(sim: MockNebiRobot, *frames: tuple[bool, bool]) -> None:
+    """The robot gets these joystick frames on its UCP link, each as (bit 59: stand/fold, bit 58: emergency stop). The first frame
+    is only a baseline: the robot never acts on it."""
+    for fold, stop in frames:
+        sim.apply_joystick_state(JoystickState(stand_up_fold=fold, estop=stop), from_ucp_wire=True)
+
+
 @pytest.mark.asyncio
-async def test_a_robot_paused_while_folded_does_not_stand_up(sim, robot) -> None:
-    await robot.motion.sit()
-    await wait_until(lambda: sim.posture_state == RobotPostureState.FOLDED)
-    await robot.motion.emergency_stop()
-    await robot.motion.stand(force=True)
-    await asyncio.sleep(0.2)
+async def test_a_stand_up_that_reaches_a_paused_robot_stands_it_up_and_ends_the_pause(sim) -> None:
+    """What an LZ100 did on 2026-12-21 (https://github.com/mmaudet/nebi/issues/93): folded and paused, it was given a stand-up,
+    stood up, and was no longer paused, though nobody had resumed it."""
+    send_frames(sim, (False, False), (True, False))
     assert sim.posture_state == RobotPostureState.FOLDED
+    send_frames(sim, (True, True))
+    assert sim.paused
+
+    send_frames(sim, (False, True))
+    assert sim.posture_state == RobotPostureState.BALANCING
+    assert not sim.paused
 
 
 @pytest.mark.asyncio

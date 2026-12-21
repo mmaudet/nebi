@@ -455,12 +455,15 @@ class MockNebiRobot:
                 self.vy_mps = 0.0
                 self.yaw_rate_rps = 0.0
                 self.posture_state = RobotPostureState.FOLDED
-        elif stand_falling and not self.paused:
-            # Real LZ110: bit-59 1->0 edge enables the chassis -> stand up (also cancels a fold).
+        elif stand_falling:
+            # Real LZ110: bit-59 1->0 edge enables the chassis -> stand up (also cancels a fold). Paused or not: a folded LZ100
+            # that was paused stood up, and was no longer paused once it balanced, though nobody had resumed
+            # (https://github.com/mmaudet/nebi/issues/93; whether the bit or the firmware ended the pause is not known).
             if self.posture_state in (RobotPostureState.FOLDED, RobotPostureState.FOLDING, RobotPostureState.CHARGING):
                 self.posture_state = RobotPostureState.BALANCING
                 self.docked = False
                 self.charging = False
+                self.paused = False
         elif not from_ucp_wire and st.posture == PostureCmd.STAND and not self.paused:
             self.posture_state = RobotPostureState.BALANCING
             self.docked = False

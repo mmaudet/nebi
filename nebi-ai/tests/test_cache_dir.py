@@ -25,6 +25,8 @@ def test_the_cache_folder_is_not_the_developers() -> None:
 
 
 async def test_a_look_saves_its_picture_outside_the_developers_cache_folder() -> None:
+    # Before the look, which saves in this folder: a broken conftest.py must not make this test fill the developer's folder.
+    assert not is_inside(settings.CACHE_DIR, DEVELOPERS_CACHE), "a look would save its picture in the developer's cache folder"
     bridge = RobotBridge(RobotTarget(sim=True))
     await bridge.start()
     try:

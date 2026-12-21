@@ -17,6 +17,8 @@ link to them and never copy from them: each fact is written here in our own word
 - [Scheduler status](scheduler-status.md): the topic that says which mode the robot is in, and whether it stands.
 - [Health codes](health-codes.md): how a fault code is built, what nebi's table adds, how a fault clears.
 - [Recordings](recordings.md): starting and stopping one, and the one that a hand gesture starts.
+- [Microphone source](microphone-source.md): which microphone the robot records the sound of its videos with, and what
+  the cockpit's buttons send.
 
 ## How a fact is written
 

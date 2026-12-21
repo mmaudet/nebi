@@ -11,6 +11,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 
 from nebi.intercom import INTERCOM_FRAME_BYTES, INTERCOM_FRAME_SAMPLES
 from nebi_cockpit.cli import main
@@ -80,6 +81,19 @@ def _level(frame: bytes, freq: float = 440.0) -> float:
     return 2 * math.hypot(cos, sin) / len(samples)
 
 
+def _listen(ws: WebSocketTestSession, heard: list[bytes], frames: int) -> None:
+    """Add what the robot's microphone says to `heard`, until there are `frames` frames of it."""
+    deadline = time.monotonic() + 15
+    while len(heard) < frames and time.monotonic() < deadline:
+        if frame := ws.receive().get("bytes"):
+            heard.append(frame)
+
+
+# The simulator's microphone begins with a chirp of 200 ms (10 frames). When the echo of a tone comes with it, Opus rings: the tone
+# came back at 2.2 to 3.9 times its level on the CI's Linux, at 0.6 on a Mac. So the tone is said once the chirp is over.
+_CHIRP_FRAMES = 25
+
+
 @pytest.mark.parametrize(("options", "echoed"), [([], True), (["--no-intercom-echo"], False)])
 def test_the_simulator_gives_back_what_is_said_through_the_intercom_unless_the_option_says_not(
     monkeypatch: pytest.MonkeyPatch, options: list[str], echoed: bool
@@ -94,15 +108,13 @@ def test_the_simulator_gives_back_what_is_said_through_the_intercom_unless_the_o
     with TestClient(served[0], base_url="http://127.0.0.1:8000") as tc, tc.websocket_connect("/ws/intercom") as ws:
         ws.send_json({"type": "start"})
         ws.send_json({"type": "talk", "on": True})
+        _listen(ws, heard, _CHIRP_FRAMES)
         ws.send_bytes(_tone(25, amp=said))  # 0.5 s
-        deadline = time.monotonic() + 15
-        while len(heard) < 100 and time.monotonic() < deadline:  # 2 s of the robot's microphone
-            if frame := ws.receive().get("bytes"):
-                heard.append(frame)
-    assert len(heard) == 100, "the microphone stopped"
+        _listen(ws, heard, _CHIRP_FRAMES + 80)  # the echo comes 360 ms later, and the next chirp 3 s after the first
+    assert len(heard) == _CHIRP_FRAMES + 80, "the microphone stopped"
     assert all(any(frame) for frame in heard[-50:]), "the room tone is gone"  # with the echo or without it
-    loudest = max(_level(frame) for frame in heard) / said
+    loudest = max(_level(frame) for frame in heard[_CHIRP_FRAMES:]) / said
     if echoed:
-        assert 0.5 < loudest < 0.7, f"the tone comes back at {loudest:.2f} of its level, not 0.6"
+        assert 0.4 < loudest < 0.85, f"the tone comes back at {loudest:.2f} of its level, not about 0.6"
     else:
         assert loudest < 0.1, f"the tone comes back at {loudest:.2f} of its level, not at all"

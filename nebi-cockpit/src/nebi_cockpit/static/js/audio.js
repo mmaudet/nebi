@@ -18,12 +18,13 @@ on("btn-audio-stop", "click", () =>
 );
 on("chk-voice-wakeup", "change", (e) => post("/api/audio/voice_wakeup", { enabled: e.target.checked }, `Voice wake-up ${e.target.checked ? "on" : "off"}`));
 on("btn-mic-scan", "click", () => post("/api/audio/mic/scan", { enabled: true }, "Scanning for wireless mics…"));
+// `kind` of /api/audio/mic/select: 0 turns all audio capture off (no button for it), 1 selects the built-in microphone, 2 a Bluetooth one.
 on("btn-mic-builtin", "click", async () => {
-  if (await post("/api/audio/mic/select", { kind: 0, mac: "" }, "Using built-in mic array"))
+  if (await post("/api/audio/mic/select", { kind: 1, mac: "" }, "Using built-in mic array"))
     setSegment($("mic-source"), (b) => b.id === "btn-mic-builtin");
 });
 on("btn-mic-ble", "click", async () => {
   const mac = $("mic-mac").value.trim() || "AA:BB:CC:11:22:33";
-  if (await post("/api/audio/mic/select", { kind: 1, mac }, `Using lav mic ${mac}`))
+  if (await post("/api/audio/mic/select", { kind: 2, mac }, `Using lav mic ${mac}`))
     setSegment($("mic-source"), (b) => b.id === "btn-mic-ble");
 });

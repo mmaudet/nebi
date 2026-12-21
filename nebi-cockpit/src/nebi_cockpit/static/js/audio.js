@@ -18,13 +18,17 @@ on("btn-audio-stop", "click", () =>
 );
 on("chk-voice-wakeup", "change", (e) => post("/api/audio/voice_wakeup", { enabled: e.target.checked }, `Voice wake-up ${e.target.checked ? "on" : "off"}`));
 on("btn-mic-scan", "click", () => post("/api/audio/mic/scan", { enabled: true }, "Scanning for wireless mics…"));
-// `kind` of /api/audio/mic/select: 0 turns all audio capture off (no button for it), 1 selects the built-in microphone, 2 a Bluetooth one.
+// The robot's microphone sources, as Mondo's protocol reference numbers them in /cmd/mic/source_select_req: 0 turns all audio
+// capture off (this tab has no button for it), 1 selects the built-in microphone, 2 a Bluetooth one, which needs its address.
+// https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mic/source_select_req
+const MIC_KIND = { builtIn: 1, bluetooth: 2 };
 on("btn-mic-builtin", "click", async () => {
-  if (await post("/api/audio/mic/select", { kind: 1, mac: "" }, "Using built-in mic array"))
+  if (await post("/api/audio/mic/select", { kind: MIC_KIND.builtIn, mac: "" }, "Using built-in mic array"))
     setSegment($("mic-source"), (b) => b.id === "btn-mic-builtin");
 });
 on("btn-mic-ble", "click", async () => {
-  const mac = $("mic-mac").value.trim() || "AA:BB:CC:11:22:33";
-  if (await post("/api/audio/mic/select", { kind: 2, mac }, `Using lav mic ${mac}`))
+  const mac = $("mic-mac").value.trim();
+  if (!mac) return toast("Type the address of the wireless microphone", "error");
+  if (await post("/api/audio/mic/select", { kind: MIC_KIND.bluetooth, mac }, `Using lav mic ${mac}`))
     setSegment($("mic-source"), (b) => b.id === "btn-mic-ble");
 });

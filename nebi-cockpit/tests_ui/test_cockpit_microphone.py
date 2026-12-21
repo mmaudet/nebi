@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 SELECT = "/api/audio/mic/select"
 MARKED = re.compile(r"\bactive\b")  # the button that the page shows as the source in use
-ADDRESS = "66:55:44:33:22:11"  # not the example address that the field starts with: the page must send what was typed
+ADDRESS = "66:55:44:33:22:11"  # the page must send what was typed, not the example that the field shows as a hint
+SHAPE_OF_AN_ADDRESS = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+ASKS_FOR_AN_ADDRESS = "Type the address of the wireless microphone"
 
 
 def press(page, button: str) -> None:
@@ -39,6 +42,27 @@ def test_the_wireless_button_selects_the_bluetooth_microphone_at_the_typed_addre
     assert [r.body for r in page_log.sent("POST", SELECT)] == [{"kind": 2, "mac": ADDRESS}]
     expect(page.locator("#btn-mic-ble")).to_have_class(MARKED)
     expect(page.locator("#btn-mic-builtin")).not_to_have_class(MARKED)
+
+
+def test_the_address_field_starts_empty_and_shows_the_shape_of_an_address(page) -> None:
+    page.click('#domain-tabs [data-tab="audio"]')
+
+    expect(page.locator("#mic-mac")).to_have_value("")
+    expect(page.locator("#mic-mac")).to_have_attribute("placeholder", SHAPE_OF_AN_ADDRESS)
+
+
+@pytest.mark.parametrize("typed", [None, "", "   "], ids=["untouched", "emptied", "blank"])
+def test_the_wireless_button_sends_nothing_when_the_field_holds_no_address(page, page_log, typed) -> None:
+    page.click('#domain-tabs [data-tab="audio"]')
+    if typed is not None:
+        page.fill("#mic-mac", typed)
+
+    page.click("#btn-mic-ble")
+
+    expect(page.locator(".toast.error")).to_have_text(ASKS_FOR_AN_ADDRESS)
+    assert page_log.sent("POST", SELECT) == []
+    expect(page.locator("#btn-mic-ble")).not_to_have_class(MARKED)
+    expect(page.locator("#btn-mic-builtin")).to_have_class(MARKED)
 
 
 def test_an_address_that_is_not_one_is_refused_and_the_wireless_button_is_not_marked(page, page_log) -> None:

@@ -23,6 +23,7 @@ Depends on: `nebi-lib[sim]`. Never imports `nebi_cli` (enforced by `../tests/tes
 cd nebi
 .venv/bin/nebi-cockpit serve --host 127.0.0.1 --port 8000          # no robot yet: connect from the menu
 .venv/bin/nebi-cockpit serve --sim                                 # built-in simulator instead of a robot
+.venv/bin/nebi-cockpit serve --sim --no-intercom-echo              # ... whose intercom does not give back what is said through it
 .venv/bin/nebi-cockpit serve --disable-extension nebi-cli          # without the `nebi` agent API
 .venv/bin/nebi-cockpit serve --no-extensions                       # without any extension
 .venv/bin/nebi-cockpit serve --allow-maintenance                   # with firmware upload, format and media delete

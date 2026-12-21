@@ -17,6 +17,7 @@ from nebi.exceptions import NebiError, NebiLinkLostError, NebiNotConnectedError,
 _CONFLICT_CODES = frozenset(
     {
         "ROBOT_CHARGING_LOCKED",
+        "ROBOT_PAUSED",  # the emergency stop holds: only Resume ends it
         "LINK_OP_CANCELLED",
         "SPEAKER_BUSY",
         "EGO_MODE_NEEDS_STANDING",

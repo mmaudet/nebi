@@ -185,16 +185,22 @@ Body:
 
 ### `POST /api/motion/stand`
 
-Stand up. It is refused while the charging cable locks the robot, and until the robot has reported its posture.
+Stand up. It is refused while the charging cable locks the robot, until the robot has reported its posture, and while
+the emergency stop holds.
 
 Errors:
 
-- 409: `ROBOT_CHARGING_LOCKED`
+- 409: `ROBOT_CHARGING_LOCKED`, `ROBOT_PAUSED`
 - 502: `POSTURE_UNKNOWN`
 
 ### `POST /api/motion/sit`
 
-Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`.
+Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`. It is refused while the emergency stop
+holds.
+
+Errors:
+
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/motion/estop`
 
@@ -204,6 +210,12 @@ reports (None: nothing), `ok` says whether it reports the pause, and if it does 
 While the robot is out of reach, the stop waits: it goes out as soon as the same robot is connected again, unless
 `/resume` takes it back first or the cockpit ends. One that is asked before the first connection, or while a connection
 is being made, goes to the robot that is then connected.
+
+While the stop holds, or waits, every request that moves the robot is refused with a 409 `ROBOT_PAUSED`, and nothing is
+sent to the robot, so that `/resume` starts nothing by itself: stand, sit, jump, flip, the missions other than Camera
+Manual (ego, pet, dock, undock, self-calibration, Spotlight), the games, the replay of a camera trajectory, and the
+sticks and the height of `/ws/control`. What ends a movement goes through: `/estop`, `/resume`, centred sticks and
+Camera Manual.
 
 ### `POST /api/motion/resume`
 
@@ -223,6 +235,7 @@ Body:
 Errors:
 
 - 400: `CONFIRM_REQUIRED`
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/motion/flip`
 
@@ -236,6 +249,7 @@ Body:
 Errors:
 
 - 400: `CONFIRM_REQUIRED`
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/motion/speed_gear`
 
@@ -250,7 +264,8 @@ Body:
 Ask the robot for another mission. `result_code` is the robot's answer: 0 when it accepted.
 
 Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6). For the first two, the answer also has
-to show that the robot is in the one that was asked for.
+to show that the robot is in the one that was asked for. While the emergency stop holds, only Camera Manual (mission 1,
+sub-mode 0) is sent: it ends what the robot does by itself.
 
 Body:
 
@@ -261,26 +276,37 @@ Body:
 Errors:
 
 - 400: `UNKNOWN_SUB_MODE`
+- 409: `ROBOT_PAUSED`
 - 501: `FOLLOW_NOT_AVAILABLE`
 - 502: `MISSION_REJECTED`, `SUB_MODE_NOT_APPLIED`
 
 ### `POST /api/motion/dock`
 
-Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived.
+Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived. It is refused
+while the emergency stop holds.
+
+Errors:
+
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/motion/undock`
 
-Make the robot leave its charging dock. `result_code` 0 says that it accepted.
+Make the robot leave its charging dock. `result_code` 0 says that it accepted. It is refused while the emergency stop
+holds.
+
+Errors:
+
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/motion/ego`
 
 Start the robot's pet mode: `EGO_INTERACTION`, a sub-mode of the camera mission. nebi refuses it to a robot that does
 not stand, and the robot only switches while it keeps still (assumption). `entered` says whether it switched: null when
-it did not report its mode. `hint` says what to do when it did not.
+it did not report its mode. `hint` says what to do when it did not. It is refused while the emergency stop holds.
 
 Errors:
 
-- 409: `EGO_MODE_NEEDS_STANDING`
+- 409: `EGO_MODE_NEEDS_STANDING`, `ROBOT_PAUSED`
 
 ## Tracking
 
@@ -319,7 +345,8 @@ Drop the selected target. The robot's acknowledgement comes back as it is.
 ### `POST /api/tracking/follow_mode`
 
 Switch to Spotlight, where the camera keeps the selected target in the picture while the sticks still drive the robot,
-or back to Manual. Follow, which drives the robot, is refused for now.
+or back to Manual. Follow, which drives the robot, is refused for now. While the emergency stop holds, only Manual is
+sent.
 
 Body:
 
@@ -330,6 +357,7 @@ Body:
 Errors:
 
 - 400: `UNKNOWN_SUB_MODE`
+- 409: `ROBOT_PAUSED`
 - 501: `FOLLOW_NOT_AVAILABLE`
 - 502: `MISSION_REJECTED`, `SUB_MODE_NOT_APPLIED`
 
@@ -360,7 +388,7 @@ Body:
 
 ### `POST /api/games/start`
 
-Start one of the robot's games: `games` in `/api/catalog` lists them.
+Start one of the robot's games: `games` in `/api/catalog` lists them. It is refused while the emergency stop holds.
 
 Body:
 
@@ -368,20 +396,26 @@ Body:
 
 Errors:
 
+- 409: `ROBOT_PAUSED`
 - 502: `MISSION_REJECTED`
 
 ### `POST /api/games/action`
 
-Act on the running game.
+Act on the running game. While the emergency stop holds, `resume` and `restart` are refused, and `pause` and `stop` are
+not.
 
 Body:
 
 - `action`: string, required. `pause`, `resume`, `restart` or `stop`. Any other word stops the game too.
 
+Errors:
+
+- 409: `ROBOT_PAUSED`
+
 ### `POST /api/games/input`
 
 Send one sample of a player's tilt and buttons to the running game. A controller that sends many uses the `game_input`
-message of `/ws/control`.
+message of `/ws/control`. It is refused while the emergency stop holds.
 
 Body:
 
@@ -390,6 +424,10 @@ Body:
 - `yaw_deg`: number, default `0.0`.
 - `jump`: boolean, default `false`.
 - `action_pressed`: boolean, default `false`.
+
+Errors:
+
+- 409: `ROBOT_PAUSED`
 
 ## Control
 
@@ -521,11 +559,15 @@ The trajectories that the robot can replay, each with its `id`, its `name` and i
 
 ### `POST /api/camera/trajectories/play`
 
-Replay one of the trajectories of `/api/camera/trajectories`.
+Replay one of the trajectories of `/api/camera/trajectories`. It is refused while the emergency stop holds.
 
 Body:
 
 - `trajectory_id`: string, required.
+
+Errors:
+
+- 409: `ROBOT_PAUSED`
 
 ### `POST /api/camera/trajectories/stop`
 
@@ -928,6 +970,10 @@ The server sends:
 - `turn`, once, when a half-turn ends: `ok` and the result of `MotionController.turn_around()`, whose `stopped_reason`
   says why it ended, or `ok: false` with `detail` and `error`.
 - `error`: its `message` says what was wrong with a message of the client.
+
+While the emergency stop holds, a stick that is not centred, another height and a `game_input` are dropped: nothing is
+sent to the robot, no answer comes back, and the socket goes on, so that the dead-man switch still works. A half-turn is
+refused with `ok: false` and the `ROBOT_PAUSED` error.
 
 Dead-man switch: the sticks go neutral when no joystick message came for 0.5 s (`?deadman_ms=` changes that, from 200 to
 5000), or when the socket closes, so a controller that crashed or lost its connection (a browser tab, a script) can

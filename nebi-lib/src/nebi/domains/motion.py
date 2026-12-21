@@ -694,7 +694,9 @@ class MotionController(DomainController):
         folded robot is refused up front with `EGO_MODE_NEEDS_STANDING` (`force=True` skips the check). A robot whose
         mean speed over the last second is above `EGO_MOVING_MPS`, forward or backward, gets a warning. After the
         request the scheduler status is watched for `confirm_timeout` s: the result carries `entered` (True/False,
-        None = no scheduler status received) and a `hint` when the robot did not switch."""
+        None = no scheduler status received) and a `hint` when the robot did not switch. While an emergency stop holds,
+        `ROBOT_PAUSED` comes first."""
+        self._refuse_while_paused("start the pet mode")  # before the checks of the posture: Resume comes first
         warnings: list[str] = []
         tel = self._get_telemetry() if self._get_telemetry is not None else None
         if tel is not None and not force:

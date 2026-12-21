@@ -267,6 +267,16 @@ async def test_a_stick_that_is_refused_again_and_again_leaves_the_stream_and_the
 
 
 @pytest.mark.asyncio
+async def test_a_stop_is_named_before_the_posture_that_would_refuse_a_move_as_well(sim, robot, seen) -> None:
+    """Folded and stopped, the robot is told what comes first: Resume. A stand-up that comes after it is a request of its own."""
+    await stopped(sim, robot, seen, folded=True)
+    for ask in (robot.motion.start_ego_mode, robot.motion.turn_around):
+        with pytest.raises(NebiError) as refused:
+            await ask()
+        assert refused.value.code == "ROBOT_PAUSED"
+
+
+@pytest.mark.asyncio
 async def test_a_stop_that_waits_for_the_robot_refuses_too(sim, robot) -> None:
     sim.simulate_link_drop(duration_sec=1.05)
     await wait_until(lambda: not robot.connected)

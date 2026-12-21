@@ -294,6 +294,24 @@ def test_an_estop_from_the_cockpit_ends_a_running_move_for_good(env) -> None:
     assert simulator.yaw_rad == pytest.approx(heading, abs=0.02)
 
 
+def test_an_estop_during_a_gesture_that_changes_the_height_ends_it_and_says_that_the_height_stays(env) -> None:
+    call, runtime, _fake, http = env
+    joystick = runtime.manager.client.motion.joystick
+    results: list[dict] = []
+    gesture = threading.Thread(target=lambda: results.append(call("body", gesture="cower", silent=True)))
+    gesture.start()
+    deadline = time.monotonic() + 5.0
+    while joystick.height > 0.2:
+        assert time.monotonic() < deadline, "the gesture did not start"
+        time.sleep(0.02)
+    assert http.post("/api/motion/estop").json()["is_paused"] is True
+    gesture.join(timeout=5.0)
+    assert not gesture.is_alive() and results[0]["ok"], results
+    assert "interrupted" in results[0]["result"]["summary"], results
+    assert any("height" in w and "Resume" in w for w in results[0]["warnings"]), results
+    assert joystick.height == pytest.approx(0.1, abs=0.02)  # restoring it is a movement, which nebi-lib refuses during the stop
+
+
 def _headings(simulator, stop: threading.Event) -> float:
     """How far the simulator turns until `stop` is set, in degrees and to the left. Its own heading wraps at 180."""
     turned, last = 0.0, simulator.yaw_rad

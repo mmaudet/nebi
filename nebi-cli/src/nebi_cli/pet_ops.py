@@ -219,7 +219,14 @@ class PetCommands(CommandGroup):
                     if reason != "done":
                         break
             finally:
-                c.motion.set_axes(roll=0.0, height=base_h if base_h is not None else DEFAULT_BODY_HEIGHT)
+                height = base_h if base_h is not None else DEFAULT_BODY_HEIGHT
+                if c.motion.may_be_paused:  # nebi-lib refuses a change of height during the stop: it stays as the gesture left it
+                    c.motion.set_axes(roll=0.0)
+                    if abs(c.motion.joystick.height - height) > 0.001:
+                        warnings.append("The emergency stop is on: the height stays where the gesture left it. "
+                                        "After Resume, `nebi height` sets it again.")
+                else:
+                    c.motion.set_axes(roll=0.0, height=height)
         if g in ("nod", "shake") and reason == "done":
             await self.rt.invoke("tilt", {"_warnings": [], "direction": "center"})
         words = GESTURE_WORDS[g]

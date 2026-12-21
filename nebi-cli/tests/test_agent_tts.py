@@ -74,6 +74,22 @@ def test_extension_engine_and_say_engine_flag(extensions, monkeypatch) -> None:
     assert [e.name for e in tts.engines()] == ["chirp"]  # unregistered with the extension
 
 
+def test_a_nod_that_goes_with_speech_is_left_out_while_the_emergency_stop_is_on(extensions, monkeypatch) -> None:
+    monkeypatch.delenv(tts.ENV_ENGINE, raising=False)
+    extensions(TtsExtension(FakeEngine()))
+    app, runtime = create_agent_app(port=0)
+    with TestClient(app) as http:
+
+        def call(cmd: str, **args):
+            return http.post("/agent/call", json={"command": cmd, "args": args}).json()
+
+        assert call("connect", sim=True)["ok"]
+        assert call("estop")["ok"]
+        r = call("say", text="Hi", to="robot", nod=True)
+        assert r["ok"] and r["result"]["spoken"] == "Hi", r  # a refused nod must not cut the speech short
+        assert runtime.manager.simulator.paused
+
+
 def test_say_argument_spec() -> None:
     args = {a.name: a for a in S.COMMANDS_BY_NAME["say"].args}
     assert "engine" in args and args["preset"].default is None

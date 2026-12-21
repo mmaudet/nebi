@@ -119,12 +119,18 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
      last fresh joystick word.
   5. Each new session starts from a hold word with the bit-59 latch re-read from disk.
 - **180° turn:** the page asks for it on `/ws/control` and holds it like a stick (`HeldTurn`), because a frozen page would keep
-  an HTTP request open. `MotionController.turn()` ends it on a stick, a stop, an E-STOP or a lost link.
+  an HTTP request open. `MotionController.turn()` ends it on a stick, a stop, an E-STOP or a lost link, and refuses to start
+  while a stop holds: the answer is `ok: false` with the `ROBOT_PAUSED` error, and the page shows its hint.
 - **Emergency stop:** `PauseSwitch` (`nebi/domains/_pause.py`) decides when joystick bit 58 may change: once for a stop,
   whatever the number of presses, and once for `resume()`. The bit keeps its value across the reconnections of a client, and a
   stop asked while the robot is out of reach, or lost with the link, goes out in the next session. The client goes on
   reconnecting as long as it waits. Between two clients, `NebiServerManager` keeps the stop, and whoever connects next sends it.
   The page shows the banner with Resume from `telemetry.is_paused`, `estop_unconfirmed` and `estop_waiting` in the status push.
+  While the stop holds, nebi-lib refuses every request that moves the robot with `ROBOT_PAUSED` (`_refuse_while_paused` in
+  `nebi/domains/_base.py`). The HTTP routes answer 409 (`_CONFLICT_CODES` in `errors.py`), and `run()` in `core.js` toasts the
+  message with its hint, which names Resume. A page holds a stick, or a game, and sends it many times a second: `JoystickDeadman`
+  and `handle_game_input` in `ws_routes.py` drop that refusal (`_ignoring_the_stop`), so that the socket, which carries the
+  dead-man switch and the status push, goes on, and the page is not flooded with errors.
 - `/ws/audio`, `/ws/h265` and `/api/audio/record_toggle` were removed (no consumers).
 - Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory --timeout-graceful-shutdown 2`. Without
   that limit, Ctrl+C waits for whoever watches the MJPEG video (`SHUTDOWN_GRACE_S` in `app.py`).

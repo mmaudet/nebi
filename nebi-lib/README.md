@@ -153,7 +153,8 @@ nebi-cockpit, 3–5 here):
 
 A timed turn (`turn()`, and `turn_around()` for 180°) sets the yaw stick again every 40 ms, for its own duration only. It ends
 at once, with the sticks centred, on an emergency stop, on `neutral()`, when somebody else pushes a stick, when the link is
-lost and when its task is cancelled, and it never resumes. The result's `stopped_reason` says which.
+lost and when its task is cancelled, and it never resumes. The result's `stopped_reason` says which. A turn asked while an
+emergency stop holds is refused (see bit 58 below).
 
 Bit 59 (stand/fold) is a latched switch. Every frame must carry its current value, and `stand()` needs a fresh posture
 report.
@@ -166,6 +167,21 @@ a session do not release a pause. A stop outlives the link: asked while the robo
 session of the same client, and a robot that comes back without the pause is stopped again. As long as a stop waits, the client
 goes on trying to reconnect after its `max_reconnect_attempts`, unless `auto_reconnect` is off. A release never goes out later
 by itself. A new client starts with the bit at 0, and knows nothing of an earlier stop.
+
+While a stop holds (`motion.may_be_paused`: a stop asked here that has not ended, even one that waits for a robot out of
+reach, or a pause that the robot reports, whoever set it), every request that moves the robot is refused with
+`NebiError("ROBOT_PAUSED")`, whose hint names Resume, and nothing is sent, so `resume()` starts nothing by itself:
+`stand()`, `sit()`, `jump()`, `flip()`, `turn()` and `turn_around()`, `set_axes()` with a stick that is not centred or
+another height, `set_mission()`, `start_ego_mode()` and `set_real_rl_control()`, `tracking.set_follow_mode()`,
+`games.start_game()`, `resume_game()`, `restart_game()` and `send_player_input()`, and `camera.play_trajectory_replay()`.
+What ends a movement goes through: `emergency_stop()`, `resume()`, `neutral()`, `set_axes()` with the sticks centred,
+`set_mission(CAMERA, MANUAL)` and `set_follow_mode(MANUAL)`. So do the requests that move nothing by themselves: the speed
+gear and the flags of `set_axes()` (they change how a centred stick is read), selecting and releasing a target, pausing
+and ending a game or a replay, and the settings of the LEDs, the sound and the camera. A client that sends sticks many
+times a second (a page, a gamepad) gets one refusal per call, and should catch that code, or stop until Resume. Standing
+up is the only request known to move a paused robot ([what happened](https://github.com/mmaudet/nebi/issues/93)); the
+refusal of the others is a precaution, and what stays allowed is an assumption too. The simulator stands a paused robot
+up and ends its pause, as that robot did.
 
 ## Development
 

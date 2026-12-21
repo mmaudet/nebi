@@ -5,7 +5,11 @@ from __future__ import annotations
 import socket
 from typing import TYPE_CHECKING, Any
 
+from nebi.exceptions import NebiError
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from nebi.transport.zenoh_ucp import ZenohTopicBus
 
 
@@ -15,14 +19,29 @@ class DomainController:
     Controllers are created once per client and survive transport rebuilds (reconnect, Wi-Fi handoff): the client
     calls `rebind()` with the new bus, so state they hold (joystick latch, LED task, game session) and references
     callers keep (`m = robot.motion`) never go stale.
+
+    `stop_holds` says whether an emergency stop holds (`MotionController.may_be_paused`): a request that moves the robot is then
+    refused with `ROBOT_PAUSED` (`_refuse_while_paused`). Without it, none is.
     """
 
-    def __init__(self, bus: ZenohTopicBus) -> None:
+    def __init__(self, bus: ZenohTopicBus, *, stop_holds: Callable[[], bool] | None = None) -> None:
         self._bus = bus
+        self._stop_holds = stop_holds or (lambda: False)
 
     def rebind(self, bus: ZenohTopicBus) -> None:
         """Point at a rebuilt bus after reconnect/handoff."""
         self._bus = bus
+
+    def _refuse_while_paused(self, refused: str) -> None:
+        """Raise `ROBOT_PAUSED` when an emergency stop holds, including one that waits for the robot. Call it before anything is
+        changed or sent: a request that is refused leaves no trace, so that Resume starts nothing."""
+        if self._stop_holds():
+            raise NebiError(
+                "ROBOT_PAUSED",
+                f"Refusing to {refused}: the emergency stop is on.",
+                stage="motion",
+                hint="Ask the person to check the robot, then to click Resume in the cockpit.",
+            )
 
     async def _request_ints(
         self, req_topic: str, rsp_topic: str, fields: tuple[str, ...], *, timeout: float, **kwargs: Any

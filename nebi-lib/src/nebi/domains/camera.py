@@ -15,6 +15,8 @@ from nebi.exceptions import NebiError, NebiRpcTimeoutError
 from nebi.types import CameraCmdType
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from nebi.transport.zenoh_ucp import ZenohTopicBus
 
 logger = logging.getLogger(__name__)
@@ -36,8 +38,8 @@ def _request_id_ms(bits: int) -> int:
 class CameraController(DomainController):
     """High-level async controller for Nebi's camera service and video transmission."""
 
-    def __init__(self, bus: ZenohTopicBus) -> None:
-        super().__init__(bus)
+    def __init__(self, bus: ZenohTopicBus, *, stop_holds: Callable[[], bool] | None = None) -> None:
+        super().__init__(bus, stop_holds=stop_holds)
         self._rec_state = False
         self._status_at = 0.0
         self._unsub_status = bus.subscribe_topic(_CAMERA_STATUS_TOPIC, self._on_camera_status)
@@ -360,6 +362,9 @@ class CameraController(DomainController):
         return items
 
     async def play_trajectory_replay(self, trajectory_id: str) -> int:
+        """Replay a trajectory of the camera. Refused with `ROBOT_PAUSED` while an emergency stop holds: nobody knows whether a
+        replay moves more than the camera."""
+        self._refuse_while_paused("replay a camera trajectory")
         raw_id = trajectory_id.encode("utf-8")
         return self._bus.publish(
             "/cmd/camera/relative_trajectory_replay",

@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Callable
 import pytest
 import pytest_asyncio
 
-from nebi import AsyncNebiClient, NebiWifiProvisionError, StuntDirection
+from nebi import AsyncNebiClient, NebiError, NebiWifiProvisionError
 from nebi.simulator import MockNebiRobot
 from nebi.telemetry import apply_topic_message
 from nebi.types import ConnectionStage, JoystickState, RobotPostureState, RobotTelemetrySnapshot
@@ -63,7 +63,8 @@ async def test_a_stop_while_driving_is_confirmed_and_holds_the_robot(sim, robot)
     await wait_until(lambda: sim.vx_mps > 0.1)
     assert (await robot.motion.emergency_stop())["is_paused"] is True
     where = sim.pos_x, sim.pos_y
-    robot.motion.set_axes(ly=0.7)  # somebody still pushes the stick
+    with pytest.raises(NebiError):  # somebody still pushes the stick: refused, see test_refusal_while_paused.py
+        robot.motion.set_axes(ly=0.7)
     await asyncio.sleep(0.5)
     assert (sim.pos_x, sim.pos_y) == where
 
@@ -365,18 +366,19 @@ async def test_a_stop_is_kept_before_anything_can_interrupt_it(sim) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_paused_robot_stays_up_and_ignores_what_would_move_it(sim, robot) -> None:
+async def test_a_paused_robot_stays_up_and_ignores_the_frames_that_would_move_it(sim, robot) -> None:
+    """Whoever sends the robot such frames, since nebi-lib no longer does while a stop holds (test_refusal_while_paused.py)."""
     await wait_until(lambda: robot.telemetry.posture_name == "BALANCING")
     height = sim.body_height_cm
     await robot.motion.emergency_stop()
     where = (sim.pos_x, sim.pos_y, sim.yaw_rad)
+    stop = robot.motion.joystick.estop  # the frames hold the bit as it is, or they would end the pause
 
-    await robot.motion.jump()
-    await robot.motion.flip(StuntDirection.BACK_FLIP)
-    assert (await robot.motion.turn_around())["stopped_reason"] == "emergency_stop"
     for _ in range(10):
-        robot.motion.set_axes(ly=1.0, rx=1.0, height=1.0)
+        moving = JoystickState(ly=1.0, rx=1.0, height=1.0, estop=stop, jump_trigger=True)
+        sim.apply_joystick_state(moving, from_ucp_wire=True)
         await asyncio.sleep(0.05)
+    assert sim.paused
     assert sim.posture_state == RobotPostureState.BALANCING
     assert (sim.pos_x, sim.pos_y, sim.yaw_rad) == pytest.approx(where, abs=1e-6)
     assert sim.body_height_cm == pytest.approx(height)
@@ -409,8 +411,10 @@ async def test_a_stand_up_that_reaches_a_paused_robot_stands_it_up_and_ends_the_
 
 @pytest.mark.asyncio
 async def test_a_stick_held_since_before_the_stop_does_not_drive_the_robot_after_resume(sim, robot) -> None:
-    await robot.motion.emergency_stop()
     robot.motion.set_axes(ly=1.0)
+    await robot.motion.emergency_stop()
+    with pytest.raises(NebiError):  # still held: refused
+        robot.motion.set_axes(ly=1.0)
     await robot.motion.resume()
     assert sim.joystick.ly == 0.0
 

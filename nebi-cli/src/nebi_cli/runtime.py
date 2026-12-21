@@ -59,7 +59,7 @@ def agent_error_from_nebi(err: NebiError) -> AgentError:
     exit_code = S.EXIT_FAILED
     if isinstance(err, (NebiNotConnectedError, NebiLinkLostError)):
         exit_code = S.EXIT_UNAVAILABLE
-    elif err.code in ("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN"):
+    elif err.code in ("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN", "ROBOT_PAUSED"):
         exit_code = S.EXIT_SAFETY
     elif isinstance(err, NebiRpcTimeoutError):
         exit_code = S.EXIT_TIMEOUT

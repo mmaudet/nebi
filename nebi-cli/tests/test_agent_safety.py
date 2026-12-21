@@ -215,7 +215,9 @@ def test_estop_pauses_the_robot_and_no_command_releases_it(env) -> None:
     assert runtime.manager.simulator.paused
     assert call("mode", mode="manual")["ok"]  # ends what the robot does by itself, such as docking, before Resume
     assert runtime.idle.blocked() == "the emergency stop is on"
-    assert call("stop")["ok"] and call("sit", no_wait=True)["ok"]  # what stills the robot or folds it is never refused
+    assert call("stop")["ok"]  # what stills the robot is never refused
+    r = call("sit", no_wait=True)  # folding is a movement: nebi-lib refuses it, as it does for any caller (issue 93)
+    assert r["error"]["code"] == "ROBOT_PAUSED" and r["exit_code"] == S.EXIT_SAFETY and "Resume" in r["error"]["hint"], r
     assert call("state")["state"]["is_paused"] is True
 
     assert http.post("/api/motion/resume").json()["is_paused"] is False

@@ -124,11 +124,15 @@ def create_app(
     token: str | None = None,
     port: int | None = None,
     allow_maintenance: bool = False,
+    sim_intercom_echo: bool = True,
 ) -> FastAPI:
     """`port`: where this app will be served (extensions read it as ``ctx.port``, e.g. for URLs they report).
     `token`: what other machines must present; `PYNEBI_TOKEN` when not given, and without one they are refused.
-    `allow_maintenance`: let this app upload a firmware, format the robot's storage and delete its recordings."""
-    manager = NebiServerManager(start_simulator=start_simulator, allow_maintenance=allow_maintenance)
+    `allow_maintenance`: let this app upload a firmware, format the robot's storage and delete its recordings.
+    `sim_intercom_echo`: whether the simulator's microphone hears what is said through its intercom, 360 ms later (the default)."""
+    manager = NebiServerManager(
+        start_simulator=start_simulator, allow_maintenance=allow_maintenance, sim_intercom_echo=sim_intercom_echo
+    )
 
     @asynccontextmanager
     async def lifespan(app_: FastAPI) -> AsyncIterator[None]:

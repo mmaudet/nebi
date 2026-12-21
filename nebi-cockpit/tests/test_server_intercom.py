@@ -5,8 +5,15 @@ from __future__ import annotations
 import array
 import json
 import math
+import time
+
+import pytest
+import uvicorn
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from nebi.intercom import INTERCOM_FRAME_BYTES, INTERCOM_FRAME_SAMPLES
+from nebi_cockpit.cli import main
 
 
 def _tone(n_frames: int, freq: float = 440.0, amp: int = 9000) -> bytes:
@@ -63,3 +70,39 @@ def test_intercom_websocket_bridge() -> None:
 
             ws.send_json({"type": "stop"})
 
+
+def _level(frame: bytes, freq: float = 440.0) -> float:
+    """The amplitude of a sine wave of `freq` in one frame of PCM."""
+    samples = array.array("h", frame)
+    angles = [2 * math.pi * freq * i / 48000 for i in range(len(samples))]
+    cos = sum(s * math.cos(a) for s, a in zip(samples, angles, strict=True))
+    sin = sum(s * math.sin(a) for s, a in zip(samples, angles, strict=True))
+    return 2 * math.hypot(cos, sin) / len(samples)
+
+
+@pytest.mark.parametrize(("options", "echoed"), [([], True), (["--no-intercom-echo"], False)])
+def test_the_simulator_gives_back_what_is_said_through_the_intercom_unless_the_option_says_not(
+    monkeypatch: pytest.MonkeyPatch, options: list[str], echoed: bool
+) -> None:
+    """By default the simulator's microphone hears its speaker 360 ms late at 0.6 of its level. A real LZ100's gave back nothing of
+    what its speaker said, in 11 tries of 12 (issue #94): a client that listens while it speaks is tested against both."""
+    served: list[FastAPI] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **_: served.append(app))
+    main(["serve", "--sim", *options])
+    said = 9000  # the amplitude of the tone
+    heard: list[bytes] = []
+    with TestClient(served[0], base_url="http://127.0.0.1:8000") as tc, tc.websocket_connect("/ws/intercom") as ws:
+        ws.send_json({"type": "start"})
+        ws.send_json({"type": "talk", "on": True})
+        ws.send_bytes(_tone(25, amp=said))  # 0.5 s
+        deadline = time.monotonic() + 15
+        while len(heard) < 100 and time.monotonic() < deadline:  # 2 s of the robot's microphone
+            if frame := ws.receive().get("bytes"):
+                heard.append(frame)
+    assert len(heard) == 100, "the microphone stopped"
+    assert all(any(frame) for frame in heard[-50:]), "the room tone is gone"  # with the echo or without it
+    loudest = max(_level(frame) for frame in heard) / said
+    if echoed:
+        assert 0.5 < loudest < 0.7, f"the tone comes back at {loudest:.2f} of its level, not 0.6"
+    else:
+        assert loudest < 0.1, f"the tone comes back at {loudest:.2f} of its level, not at all"

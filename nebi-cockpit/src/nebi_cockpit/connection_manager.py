@@ -90,9 +90,10 @@ def masked_credentials(creds: dict[str, Any] | None) -> dict[str, Any] | None:
 class NebiServerManager:
     """The cockpit's single robot link (`AsyncNebiClient`), multi-flow transitions, `MockNebiRobot` and video hub."""
 
-    def __init__(self, start_simulator: bool = False, *, allow_maintenance: bool = False) -> None:
+    def __init__(self, start_simulator: bool = False, *, allow_maintenance: bool = False, sim_intercom_echo: bool = True) -> None:
         self.start_simulator = start_simulator
         self.allow_maintenance = allow_maintenance  # see `deps.require_maintenance`
+        self.sim_intercom_echo = sim_intercom_echo  # `SimIntercom.echo` of the simulator that this manager starts
         self.simulator: MockNebiRobot | None = None
         self.client: AsyncNebiClient | None = None
         self.video_hub = VideoStreamHub(on_keyframe_needed=self.request_keyframe)
@@ -218,6 +219,7 @@ class NebiServerManager:
             from nebi.simulator import MockNebiRobot  # dev/test infrastructure: only when used
 
             self.simulator = MockNebiRobot(ucp_port=0, http_port=0, video_fps=24)
+            self.simulator.intercom.echo = self.sim_intercom_echo
             await self.simulator.start()
         return self.simulator
 

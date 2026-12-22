@@ -1,8 +1,9 @@
 """While the emergency stop holds, what moves the robot is refused with a 409 `ROBOT_PAUSED`, and nothing is sent to the robot.
 
-On a real LZ100 (2026-12-21, https://github.com/mmaudet/nebi/issues/93), Stand up alone stood a folded robot up while its pause
-was on, and the pause ended with it, though nobody had clicked Resume. nebi-lib refuses the requests (its own tests ask for each
-of them), so the routes here only have to say it, and the sticks of `/ws/control` have to be dropped without ending the socket.
+On a real LZ100 (2026-12-21, https://github.com/mmaudet/nebi/issues/93, recorded in
+https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329), Stand up alone stood a folded robot up while its pause was
+on, and the pause ended with it, though nobody had clicked Resume. nebi-lib refuses the requests (its own tests ask for each of
+them), so the routes here only have to say it, and the sticks of `/ws/control` have to be dropped without ending the socket.
 """
 
 from __future__ import annotations

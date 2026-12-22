@@ -1,9 +1,10 @@
 """While an emergency stop holds, nebi-lib refuses every request that moves the robot with `ROBOT_PAUSED`, and sends nothing.
 
-On a real LZ100 (firmware V26.11.19.01, 2026-12-21, https://github.com/mmaudet/nebi/issues/93), Stand up alone stood a folded
-robot up while its pause was on, and the pause ended with it, though nobody had resumed. The simulator does the same now (see
-test_emergency_stop.py), so a request that got through would show here: the robot would stand up, its pause would end, or it
-would receive a change of the stand bit, a stunt, a stick or a command.
+On a real LZ100 (firmware V26.11.19.01, 2026-12-21, https://github.com/mmaudet/nebi/issues/93, recorded in
+https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329), Stand up alone stood a folded robot up while its pause was
+on, and the pause ended with it, though nobody had resumed. The simulator does the same now (see test_emergency_stop.py), so a
+request that got through would show here: the robot would stand up, its pause would end, or it would receive a change of the
+stand bit, a stunt, a stick or a command.
 """
 
 from __future__ import annotations
@@ -300,7 +301,8 @@ def test_the_refusal_is_one_error_with_one_text_that_the_package_exports() -> No
 @pytest.mark.asyncio
 async def test_a_stop_asked_between_the_two_steps_of_a_stand_up_leaves_the_robot_folded(sim, robot, seen, monkeypatch) -> None:
     """Folded by the remote, a robot has its latch at 0: `stand()` raises bit 59 for a moment, then drops it. A stop that is
-    asked in between must not be followed by the drop, the 1 -> 0 edge that stood a paused LZ100 up (issue 93)."""
+    asked in between must not be followed by the drop, the 1 -> 0 edge that stood a paused LZ100 up (issue 93, recorded in
+    https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329)."""
     await wait_until(lambda: robot.motion._latch_reconciled)
     sim.posture_state = RobotPostureState.FOLDED  # the remote folded it, and nebi's latch is still 0
     assert not robot.motion.joystick.stand_up_fold

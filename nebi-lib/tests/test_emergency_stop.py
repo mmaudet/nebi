@@ -397,8 +397,9 @@ def send_frames(sim: MockNebiRobot, *frames: tuple[bool, bool]) -> None:
 
 @pytest.mark.asyncio
 async def test_a_stand_up_that_reaches_a_paused_robot_stands_it_up_and_ends_the_pause(sim) -> None:
-    """What an LZ100 did on 2026-12-21 (https://github.com/mmaudet/nebi/issues/93): folded and paused, it was given a stand-up,
-    stood up, and was no longer paused, though nobody had resumed it."""
+    """What an LZ100 did on 2026-12-21 (https://github.com/mmaudet/nebi/issues/93, recorded in
+    https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329): folded and paused, it was given a stand-up, stood up,
+    and was no longer paused, though nobody had resumed it."""
     send_frames(sim, (False, False), (True, False))
     assert sim.posture_state == RobotPostureState.FOLDED
     send_frames(sim, (True, True))

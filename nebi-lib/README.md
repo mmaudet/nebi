@@ -181,8 +181,9 @@ move nothing by themselves: the speed gear and the flags of `set_axes()` (they c
 selecting and releasing a target, pausing and ending a game or a replay, and the settings of the LEDs, the sound and the
 camera. A client that sends sticks many times a second (a page, a gamepad) gets one refusal per call, and should catch
 that error, or stop until Resume. Standing up is the only request known to move a paused robot ([what
-happened](https://github.com/mmaudet/nebi/issues/93)); the refusal of the others is a precaution, and what stays allowed
-is an assumption too. The simulator stands a paused robot up and ends its pause, as that robot did.
+happened](https://github.com/mmaudet/nebi/issues/93), and [its
+record](https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329)); the refusal of the others is a precaution, and
+what stays allowed is an assumption too. The simulator stands a paused robot up and ends its pause, as that robot did.
 
 A new request that moves the robot must call `_refuse_while_paused` (in `nebi/domains/_base.py`) itself, right before it
 sends anything, and again after every wait that comes before the send: a stop can be asked meanwhile. `stand()` and

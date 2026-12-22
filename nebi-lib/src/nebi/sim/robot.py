@@ -458,7 +458,9 @@ class MockNebiRobot:
         elif stand_falling:
             # Real LZ110: bit-59 1->0 edge enables the chassis -> stand up (also cancels a fold). Paused or not: a folded LZ100
             # that was paused stood up, and was no longer paused once it balanced, though nobody had resumed
-            # (https://github.com/mmaudet/nebi/issues/93; whether the bit or the firmware ended the pause is not known).
+            # (https://github.com/mmaudet/nebi/issues/93, recorded in
+            # https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329;
+            # whether the bit or the firmware ended the pause is not known).
             if self.posture_state in (RobotPostureState.FOLDED, RobotPostureState.FOLDING, RobotPostureState.CHARGING):
                 self.posture_state = RobotPostureState.BALANCING
                 self.docked = False

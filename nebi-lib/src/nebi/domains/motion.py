@@ -372,7 +372,8 @@ class MotionController(DomainController):
 
     async def stand(self, *, force: bool = False) -> int:
         """Stand up: drop the latched `bit 59` (1 -> 0 edge = chassis enable). Refused with `ROBOT_PAUSED` while an emergency stop
-        holds: on a real LZ100 it stood a paused robot up and ended the pause (https://github.com/mmaudet/nebi/issues/93).
+        holds: on a real LZ100 it stood a paused robot up and ended the pause (https://github.com/mmaudet/nebi/issues/93,
+        recorded in https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329).
 
         The stop is looked at again before each step, so a stop that is asked while it waits, or between the two steps below, is
         not followed by the edge: the bit then stays raised, and a folded robot has nothing to do."""

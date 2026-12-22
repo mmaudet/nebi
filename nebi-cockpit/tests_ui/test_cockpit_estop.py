@@ -105,7 +105,8 @@ def test_resume_takes_back_a_stop_that_waits_for_a_robot(cockpit, page) -> None:
 
 def test_stand_up_during_the_stop_is_refused_and_the_page_names_resume(cockpit, page, page_log) -> None:
     """On a real LZ100, Stand up stood a folded robot up during its pause and ended the pause, though nobody clicked Resume
-    (https://github.com/mmaudet/nebi/issues/93)."""
+    (https://github.com/mmaudet/nebi/issues/93, recorded in
+    https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329)."""
     page.click("#btn-sit")
     cockpit.wait_for_telemetry(lambda telemetry: telemetry["posture_name"] == "FOLDED", "the robot folded")
     press_estop(page)

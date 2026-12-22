@@ -51,8 +51,10 @@ nobody checked. The commands below run on the simulator as well as on a robot. W
      without it. The keyboard has no jump shortcut. (code, `drive.js` and `routes_motion.py` in `nebi-cockpit`;
      tickets [#17][i17] and [#18][i18])
   2. The robot is not standing (`standing` is false), is paused by the emergency stop (`is_paused` is true), or is not
-     in the camera mission, Manual or Spotlight. The reference asks for these checks before a motion command, and the
-     cockpit does not make them. (documented, [camera modes][guide]; code, `jump` in `nebi.domains.motion`)
+     in the camera mission, Manual or Spotlight. The reference asks for these checks before a motion command. The cockpit
+     makes none of them but the one for the pause: nebi-lib refuses a jump while its emergency stop holds, with
+     `ROBOT_PAUSED`, and the page says that Resume is needed. (documented, [camera modes][guide]; code, `jump` in
+     `nebi.domains.motion`)
   3. The battery is below 25 %. While that warning is on, new jumps and flips are disabled. `nebi state` shows
      `battery`, and `nebi faults` shows `0xF0010005`. (documented, [camera modes][guide]) Not checked on an LZ100.
   4. The robot took a jump or a flip a moment ago. For about 0.42 s after a jump, and 2.5 s after a flip, it takes no

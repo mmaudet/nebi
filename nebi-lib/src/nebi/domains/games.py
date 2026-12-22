@@ -10,16 +10,21 @@ from nebi.domains._mission import request_mission, require_accepted
 from nebi.types import GameAction, GameType, MissionId
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from nebi.transport.zenoh_ucp import ZenohTopicBus
 
 _GAME_INPUT_PERIOD_US = 20_000  # 50 Hz player-input stream, like the app
 
 
 class GamesController(DomainController):
-    """High-level async controller for Nebi's 5 interactive robot games."""
+    """High-level async controller for Nebi's 5 interactive robot games.
 
-    def __init__(self, bus: ZenohTopicBus) -> None:
-        super().__init__(bus)
+    While an emergency stop holds, starting, resuming and restarting a game, and a player's input, are refused with
+    `ROBOT_PAUSED`: nobody knows what a game makes a robot do. Pausing and stopping a game are not."""
+
+    def __init__(self, bus: ZenohTopicBus, *, stop_holds: Callable[[], bool] | None = None) -> None:
+        super().__init__(bus, stop_holds=stop_holds)
         self._input_seq = 0
         self._active_session_id = 1
         self._active_game = int(GameType.NONE)
@@ -30,10 +35,13 @@ class GamesController(DomainController):
         action: GameAction | int,
         timeout: float = 2.5,
     ) -> dict[str, Any]:
+        if int(action) in (int(GameAction.START), int(GameAction.RESUME), int(GameAction.RESTART)):
+            self._refuse_while_paused("play a game")
         if int(action) == int(GameAction.START):
             require_accepted(
                 await request_mission(self._bus, int(MissionId.GAME), int(game_type), timeout=timeout), "starting the game"
             )
+            self._refuse_while_paused("play a game")  # a stop can be asked while the robot answers the mission request
             self._active_session_id += 1
             self._active_game = int(game_type)
         return await self._request_ints(
@@ -79,6 +87,7 @@ class GamesController(DomainController):
         game_type: int | None = None,
     ) -> int:
         """Stream IMU tilt / motion-sense player input (`GamePlayerInput`)."""
+        self._refuse_while_paused("play a game")
         self._input_seq = (self._input_seq + 1) & 0xFFFFFFFF
         flags = (1 if jump else 0) | (2 if action_pressed else 0)
         return self._bus.publish(

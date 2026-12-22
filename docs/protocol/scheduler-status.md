@@ -50,7 +50,9 @@ The reference asks to check that the robot stands (`is_locked` 0), that it is no
 in Camera Manual or Spotlight. (documented, [camera modes][guide])
 
 The `nebi` command does the same with other data. It refuses to move the robot while its own stop holds
-(`ROBOT_PAUSED`), and unless `--force` is given, when the posture says that the robot does not stand (`NOT_STANDING`).
+(`ROBOT_PAUSED`, which nebi-lib also gives to the cockpit and to any other client, see the
+[joystick word note](joystick-word.md#the-emergency-stop-bit-58)), and unless `--force` is given, when the posture says
+that the robot does not stand (`NOT_STANDING`).
 It warns when the robot is in a mode other than Manual or ego, since the robot may then override the command. (code,
 `precheck` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py) and `require_mobile` in
 [`motion.py`](../../nebi-cli/src/nebi_cli/motion.py)) The posture comes from the robot's posture report, and not from

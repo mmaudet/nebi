@@ -32,6 +32,12 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 - A pause did not survive a reconnection: paused, link closed for 2 s, then a new nebi session whose bit starts at 0,
   and the first status already read `is_paused` 0. Whether the end of the session or the new bit released it is not
   known. (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
+- Stand up moved a paused robot and ended its pause. The robot was folded with `is_paused` true when somebody clicked
+  Stand up in the cockpit. The status showed `MOTOR_RESET` with the pause still reported, then `BALANCING` 2 s later
+  with the pause gone. Nobody clicked Resume, and the cockpit's log has no `POST /api/motion/resume`. What ended the
+  pause, the stand bit or something else in the firmware, is not known, and nobody tried another move during a pause.
+  (observed, LZ100 V26.11.19.01, 2026-12-21, cockpit at 2bc9cec, [issue 93][i93] and
+  [its record on issue 10][i10c])
 - nebi flips the bit once when a stop is asked and none holds. A second E-STOP changes nothing, and only Resume flips
   it back (the cockpit's button, or `POST /api/motion/resume`). A client keeps the bit across its own reconnections, and
   a new client starts at 0. The answer says what the robot reports (`is_paused` true, false or empty), and when it is
@@ -50,12 +56,42 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   process ends. (code, `emergency_stop` in
   [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py); ran on the simulator,
   2026-12-20; [issue 66][i66])
+- While the stop holds, nebi-lib refuses every request that moves the robot, with a `NebiRobotPausedError` (code
+  `ROBOT_PAUSED`) whose hint names Resume, and sends nothing: no change of the stand bit, no stunt, no stick. The
+  requests are standing up, folding, a jump, a flip, a turn, a stick that is not centred or another height (a value
+  that is not a number is neither), a switch to any mission or sub-mode other than Camera Manual (the pet mission with
+  its dock and undock, ego interaction, self-calibration, the RL control, Spotlight), the start of a game and its
+  input, and a trajectory replay. The cockpit's page and its HTTP API get the refusal from there, and so do the `nebi`
+  command and nebi-ai, which calls its commands. What ends a movement goes through: E-STOP, Resume, centred sticks,
+  Camera Manual and closing the session. Resume starts nothing by itself, because nothing was sent. (code,
+  `_refuse_while_paused` in [`_base.py`](../../nebi-lib/src/nebi/domains/_base.py) and the controllers that call it; ran
+  on the simulator, 2026-12-21; [issue 93][i93] and [its record on issue 10][i10c]) Only standing up is known to move a
+  paused robot. The refusal of every other request is a precaution. (assumption) Not refused, because they move nothing
+  by themselves: the speed gear and the flags of the word, which change how a centred stick is read, a target that is
+  selected or released, a game or a replay that is paused or ended, and the settings of the LEDs, the sound and the
+  camera. (assumption)
+- A stop is looked at again after every wait that comes before what a request sends. A stand-up from a folded robot
+  whose latch is at 0 (the remote folded it) raises the bit for about 100 ms and then drops it, which is the edge that
+  stood the LZ100 up: a stop that is asked between the two steps, or while the request waits for the lock of the bit,
+  refuses the drop, and the bit stays raised, which a folded robot ignores. A game's start looks again once the robot
+  has answered its mission request, which takes up to 2.5 s. (code, `_set_stand_fold_bit` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py) and `_control` in
+  [`games.py`](../../nebi-lib/src/nebi/domains/games.py); ran on the simulator, 2026-12-22; [issue 93][i93] and
+  [its record on issue 10][i10c])
+- The simulator does what that robot did. A stand-up that reaches a folded robot whose pause is on stands it up and ends
+  the pause, at once, where the robot took about 2 s from `MOTOR_RESET` to `BALANCING`. The refusal above means that
+  nebi's own clients never send that stand-up during a pause, so a test has to feed the simulator a frame itself. (code,
+  `apply_joystick_state` in [`robot.py`](../../nebi-lib/src/nebi/sim/robot.py); ran on the simulator, 2026-12-21;
+  [issue 93][i93] and [its record on issue 10][i10c])
 - The `nebi` command refuses a motion command while the stop holds, with `ROBOT_PAUSED`, except `nebi mode manual`,
-  which ends what the robot does by itself. It also refuses a `nebi up` that would replace the connection (another
-  robot, or `--reconnect`), because a new session starts with the bit at 0 and could release the pause, and `nebi down`,
-  also while the robot is out of reach, because the stop would end with the process. No command releases it. (code,
-  `precheck` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py), `_refuse_while_paused` and `shutdown` in
-  [`session_ops.py`](../../nebi-cli/src/nebi_cli/session_ops.py); ran on the simulator, 2026-12-20)
+  which ends what the robot does by itself. Since [issue 93][i93] it refuses `nebi sit` too, as nebi-lib does. It also
+  refuses a `nebi up` that would replace the connection (another robot, or `--reconnect`), because a new session starts
+  with the bit at 0 and could release the pause, and `nebi down`, also while the robot is out of reach, because the stop
+  would end with the process. No command releases it. Whoever refuses, nebi-lib (`nebi sit`) or the precheck (`nebi
+  drive`), the words are the same: the message and the hint of the `NebiRobotPausedError`, then that no command releases
+  it. (code, `precheck` and `paused_error` in [`safety_ops.py`](../../nebi-cli/src/nebi_cli/safety_ops.py),
+  `_refuse_while_paused` and `shutdown` in [`session_ops.py`](../../nebi-cli/src/nebi_cli/session_ops.py); ran on the
+  simulator, 2026-12-20 to 2026-12-22)
 - Whether the robot reads the bit as a level or reacts to its changes is not known: both fit what was measured. (code,
   the docstring of `PauseSwitch`) This is why nebi flips the bit once and leaves it alone.
 
@@ -102,6 +138,10 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 
 - Which stick turns the body, and which one moves it sideways, on an LZ100.
 - What the pause does while the robot walks, jumps or sits.
+- What ended the pause of 2026-12-21: the stand bit of Stand up, or the firmware once the robot balanced (after
+  [issue 93][i93] and [its record on issue 10][i10c]).
+- What a paused robot does with each other move, a stick, a jump, a flip, a mission, a turn or a fold. nebi refuses them
+  all during a pause, so none was tried (after [issue 93][i93] and [its record on issue 10][i10c]).
 - Whether a pause survives a reconnection that keeps bit 58 at 1 (after [issue 19][i19]).
 - Whether the robot reads bits 58 and 59 as levels or as changes.
 - Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
@@ -111,8 +151,10 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 [joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick
 [quick]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#quick-start
 [i10]: https://github.com/mmaudet/nebi/issues/10
+[i10c]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329
 [i19]: https://github.com/mmaudet/nebi/issues/19
 [i34]: https://github.com/mmaudet/nebi/issues/34
 [i66]: https://github.com/mmaudet/nebi/issues/66
 [i72]: https://github.com/mmaudet/nebi/issues/72
 [i75]: https://github.com/mmaudet/nebi/issues/75
+[i93]: https://github.com/mmaudet/nebi/issues/93

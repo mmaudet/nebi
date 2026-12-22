@@ -48,6 +48,16 @@ def test_a_robot_that_cannot_turn_says_so(cockpit, page) -> None:
     expect(page.locator(BUTTON)).to_be_enabled()
 
 
+def test_a_turn_asked_during_the_emergency_stop_is_refused_and_the_page_names_resume(page) -> None:
+    page.click("#btn-estop")
+    expect(page.locator("#estop-banner")).to_contain_text("Robot paused")
+    page.click(BUTTON)
+    refusal = page.locator(f"{TOASTS} .toast.error")
+    expect(refusal).to_contain_text("Refusing to turn")
+    expect(refusal).to_contain_text("click Resume in the cockpit")
+    expect(page.locator(BUTTON)).to_be_enabled()
+
+
 def test_a_page_that_loses_its_socket_gets_its_button_back(page) -> None:
     """The server ends the turn with the socket, and nothing starts it again when the page is back."""
     sent: list[str] = []

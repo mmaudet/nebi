@@ -36,7 +36,7 @@ export const stopTurn = () => turning && send("stop");
 export function turnEnded(answer) {
   setTurning(false);
   if (!answer) return;
-  if (!answer.ok) toast(answer.detail, "error");
+  if (!answer.ok) toast(answer.error?.hint ? `${answer.detail} — ${answer.error.hint}` : answer.detail, "error");
   else if (answer.stopped_reason === "done") toast("Turned by about 180°");
   else toast(`Turn ended after about ${Math.round(answer.estimated_deg)}°: ${ENDED_BY[answer.stopped_reason]}`, "info");
 }

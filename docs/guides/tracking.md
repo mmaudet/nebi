@@ -60,7 +60,9 @@ nebi follow spotlight               # the same until you press Ctrl+C
   a robot that somebody put in another mode, such as companion or ego, stays in it. (code, `_end_follow` in
   `nebi_cli.locomotion_ops`)
 - `--detach` returns at once. The follow then lasts only while a cockpit page is open or a script sends heartbeats.
-- A paused robot is refused: `ROBOT_PAUSED`. (code, `SafetyGate` in `nebi_cli.safety_ops`)
+- A paused robot is refused: `ROBOT_PAUSED`. (code, `SafetyGate` in `nebi_cli.safety_ops`) nebi-lib refuses the Follow and
+  Spotlight modes of a paused robot too, for the cockpit's routes as well, and lets Manual through. (code,
+  `set_follow_mode` in `nebi.domains.tracking`)
 - The camera following somebody does not prove that Spotlight is on. In Manual, with nothing selected, a standing robot
   turns its camera towards a person by itself. (observed, 2026-12-20) Check `mode` in `nebi state`, which reads
   `SPOTLIGHT`, or the chip at the top left of the video, which reads "Camera · Spotlight".

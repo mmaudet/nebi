@@ -47,15 +47,17 @@ def _require_confirmed(body: _Stunt | None, what: str) -> _Stunt:
     return body
 
 
-@motion.post("/stand", responses=error_responses("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN"))
+@motion.post("/stand", responses=error_responses("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN", "ROBOT_PAUSED"))
 async def api_stand(client: ClientDep) -> dict[str, Any]:
-    """Stand up. It is refused while the charging cable locks the robot, and until the robot has reported its posture."""
+    """Stand up. It is refused while the charging cable locks the robot, until the robot has reported its posture, and while the
+    emergency stop holds."""
     return {"ok": True, "seq": await client.motion.stand()}
 
 
-@motion.post("/sit")
+@motion.post("/sit", responses=error_responses("ROBOT_PAUSED"))
 async def api_sit(client: ClientDep) -> dict[str, Any]:
-    """Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`."""
+    """Sit down: the robot folds its legs, and stays folded until `/api/motion/stand`. It is refused while the emergency stop
+    holds."""
     return {"ok": True, "seq": await client.motion.sit()}
 
 
@@ -66,7 +68,15 @@ async def api_estop(manager: ManagerDep) -> dict[str, Any]:
 
     While the robot is out of reach, the stop waits: it goes out as soon as the same robot is connected again, unless `/resume`
     takes it back first or the cockpit ends. One that is asked before the first connection, or while a connection is being made,
-    goes to the robot that is then connected."""
+    goes to the robot that is then connected.
+
+    While the stop holds, or waits, a request that moves the robot is refused, and nothing is sent to the robot, so that
+    `/resume` starts nothing by itself. Over HTTP the answer is a 409 with the code `ROBOT_PAUSED`, for stand, sit, jump, flip,
+    a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/dock`, `/undock`, `/ego`, and
+    `/api/tracking/follow_mode` for Spotlight), the start, the resume and the restart of a game, a game's input, and the
+    replay of a camera trajectory. On `/ws/control`, a stick that is not centred, another height and a `game_input` get no
+    answer: they are dropped, and the socket goes on, so that its dead-man switch still works. A half-turn is answered with
+    `ok: false` and the same error. What ends a movement goes through: `/estop`, `/resume`, centred sticks and Camera Manual."""
     result = await manager.emergency_stop()
     return {"ok": result["is_paused"] is True, **result}
 
@@ -80,14 +90,14 @@ async def api_resume(manager: ManagerDep) -> dict[str, Any]:
     return {"ok": result["is_paused"] is False, **result}
 
 
-@motion.post("/jump", responses=error_responses("CONFIRM_REQUIRED"))
+@motion.post("/jump", responses=error_responses("CONFIRM_REQUIRED", "ROBOT_PAUSED"))
 async def api_jump(manager: ManagerDep, body: JumpBody | None = None) -> dict[str, Any]:
     """Jump on the spot. Nothing is sent without `"confirm": true`."""
     stunt = _require_confirmed(body, "A jump")
     return {"ok": True, "seq": await manager.require_client().motion.jump(height=stunt.height)}
 
 
-@motion.post("/flip", responses=error_responses("CONFIRM_REQUIRED"))
+@motion.post("/flip", responses=error_responses("CONFIRM_REQUIRED", "ROBOT_PAUSED"))
 async def api_flip(manager: ManagerDep, body: FlipBody | None = None) -> dict[str, Any]:
     """Flip. Nothing is sent without `"confirm": true`."""
     stunt = _require_confirmed(body, "A flip")
@@ -102,33 +112,38 @@ async def api_speed_gear(body: SpeedGearBody, client: ClientDep) -> dict[str, An
 
 @motion.post(
     "/mission",
-    responses=error_responses("UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED"),
+    responses=error_responses(
+        "UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED", "ROBOT_PAUSED"
+    ),
 )
 async def api_set_mission(body: MissionBody, client: ClientDep) -> dict[str, Any]:
     """Ask the robot for another mission. `result_code` is the robot's answer: 0 when it accepted.
 
     Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6). For the first two, the answer also has to
-    show that the robot is in the one that was asked for."""
+    show that the robot is in the one that was asked for. While the emergency stop holds, only Camera Manual (mission 1,
+    sub-mode 0) is sent: it ends what the robot does by itself."""
     return await client.motion.set_mission(body.mission_id, body.sub_mode)
 
 
-@motion.post("/dock")
+@motion.post("/dock", responses=error_responses("ROBOT_PAUSED"))
 async def api_dock(client: ClientDep) -> dict[str, Any]:
-    """Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived."""
+    """Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived. It is refused
+    while the emergency stop holds."""
     return await client.motion.return_to_dock()
 
 
-@motion.post("/undock")
+@motion.post("/undock", responses=error_responses("ROBOT_PAUSED"))
 async def api_undock(client: ClientDep) -> dict[str, Any]:
-    """Make the robot leave its charging dock. `result_code` 0 says that it accepted."""
+    """Make the robot leave its charging dock. `result_code` 0 says that it accepted. It is refused while the emergency stop
+    holds."""
     return await client.motion.undock()
 
 
-@motion.post("/ego", responses=error_responses("EGO_MODE_NEEDS_STANDING"))
+@motion.post("/ego", responses=error_responses("EGO_MODE_NEEDS_STANDING", "ROBOT_PAUSED"))
 async def api_ego(client: ClientDep) -> dict[str, Any]:
     """Start the robot's pet mode: `EGO_INTERACTION`, a sub-mode of the camera mission. nebi refuses it to a robot that does not
     stand, and the robot only switches while it keeps still (assumption). `entered` says whether it switched: null when it did
-    not report its mode. `hint` says what to do when it did not."""
+    not report its mode. `hint` says what to do when it did not. It is refused while the emergency stop holds."""
     return await client.motion.start_ego_mode()
 
 
@@ -156,11 +171,13 @@ async def api_unlock(client: ClientDep) -> dict[str, Any]:
 
 @tracking.post(
     "/follow_mode",
-    responses=error_responses("UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED"),
+    responses=error_responses(
+        "UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED", "ROBOT_PAUSED"
+    ),
 )
 async def api_follow_mode(body: FollowModeBody, client: ClientDep) -> dict[str, Any]:
     """Switch to Spotlight, where the camera keeps the selected target in the picture while the sticks still drive the robot, or
-    back to Manual. Follow, which drives the robot, is refused for now."""
+    back to Manual. Follow, which drives the robot, is refused for now. While the emergency stop holds, only Manual is sent."""
     return await client.tracking.set_follow_mode(
         sub_mode=body.sub_mode,
         distance_m=body.distance_m,
@@ -194,15 +211,16 @@ async def api_get_pnl_mode(client: ClientDep) -> dict[str, Any]:
 # --- Games ---
 
 
-@games.post("/start", responses=error_responses("MISSION_REJECTED"))
+@games.post("/start", responses=error_responses("MISSION_REJECTED", "ROBOT_PAUSED"))
 async def api_game_start(body: GameStartBody, client: ClientDep) -> dict[str, Any]:
-    """Start one of the robot's games: `games` in `/api/catalog` lists them."""
+    """Start one of the robot's games: `games` in `/api/catalog` lists them. It is refused while the emergency stop holds."""
     return await client.games.start_game(body.game_type)
 
 
-@games.post("/action")
+@games.post("/action", responses=error_responses("ROBOT_PAUSED"))
 async def api_game_action(body: GameActionBody, client: ClientDep) -> dict[str, Any]:
-    """Act on the running game."""
+    """Act on the running game. While the emergency stop holds, `resume` and `restart` are refused, and `pause` and `stop` are
+    not."""
     g = client.games
     if body.action == "pause":
         return await g.pause_game()
@@ -213,10 +231,10 @@ async def api_game_action(body: GameActionBody, client: ClientDep) -> dict[str, 
     return await g.stop_game()
 
 
-@games.post("/input")
+@games.post("/input", responses=error_responses("ROBOT_PAUSED"))
 async def api_game_input(body: GameInputBody, client: ClientDep) -> dict[str, Any]:
     """Send one sample of a player's tilt and buttons to the running game. A controller that sends many uses the `game_input`
-    message of `/ws/control`."""
+    message of `/ws/control`. It is refused while the emergency stop holds."""
     seq = client.games.send_player_input(
         pitch_deg=body.pitch_deg,
         roll_deg=body.roll_deg,

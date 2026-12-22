@@ -15,7 +15,7 @@ from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
 from nebi.domains._pause import PauseSwitch
 from nebi.domains.system import param_values
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiError, NebiRobotPausedError
 from nebi.latch import load_latch, save_latch
 from nebi.types import (
     CameraSubMode,
@@ -94,7 +94,7 @@ class MotionController(DomainController):
         get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None,
         get_parameters: Callable[[list[str]], Awaitable[dict[str, Any]]] | None = None,
     ) -> None:
-        super().__init__(bus)
+        super().__init__(bus, stop_holds=lambda: self.may_be_paused)
         self._get_ucp = get_ucp_session
         self._get_telemetry = get_telemetry
         self._get_parameters = get_parameters
@@ -239,7 +239,15 @@ class MotionController(DomainController):
         roll_mode: bool | None = None,
         gamepad_source: bool | None = None,
     ) -> int:
-        """Set the axes that are given, and send. A stick that is pushed ends a timed turn: whoever holds it takes over."""
+        """Set the axes that are given, and send. A stick that is pushed ends a timed turn: whoever holds it takes over.
+
+        While an emergency stop holds, a stick that is not centred, or another height, is refused with `ROBOT_PAUSED`, and
+        nothing changes or goes out. A value that is not a number is not centred, and is another height: one that is NaN packs
+        as 0.0, a crouch. Centred sticks are not refused, so that whoever holds a stick can let go."""
+        if not all(abs(v) <= STICK_EPS for v in (lx, ly, rx, ry, roll) if v is not None) or (
+            height is not None and not abs(height - self.joystick.height) <= STICK_EPS
+        ):
+            self._refuse_while_paused("move")
         if self._turn is not None:
             if any(abs(v) > STICK_EPS for v in (lx, ly, rx, ry) if v is not None):
                 self._end_turn("taken_over")
@@ -339,9 +347,13 @@ class MotionController(DomainController):
             self.send_joystick_once(self.joystick)
             await asyncio.sleep(0.025)
 
-    async def _set_stand_fold_bit(self, value: bool, posture: PostureCmd, frames: int = 6) -> int:
-        """Latch `bit 59` to `value` (and the posture hint) and push a few frames immediately."""
+    async def _set_stand_fold_bit(self, value: bool, posture: PostureCmd, frames: int = 6, *, refused: str) -> int:
+        """Latch `bit 59` to `value` (and the posture hint) and push a few frames immediately.
+
+        An emergency stop that holds refuses it (`refused` says what was asked), looked at once the lock is ours: a stop that was
+        asked while this waited for the lock, or between the two steps of `stand()`, must not be followed by the edge."""
         async with self._pulse_lock:
+            self._refuse_while_paused(refused)
             self._pulse_override = None
             self._pulse_ticks = 0
             self.joystick.stand_up_fold = value
@@ -359,7 +371,13 @@ class MotionController(DomainController):
         return bool(ts) and time.monotonic() - ts <= POSTURE_FRESH_S
 
     async def stand(self, *, force: bool = False) -> int:
-        """Stand up: drop the latched `bit 59` (1 -> 0 edge = chassis enable)."""
+        """Stand up: drop the latched `bit 59` (1 -> 0 edge = chassis enable). Refused with `ROBOT_PAUSED` while an emergency stop
+        holds: on a real LZ100 it stood a paused robot up and ended the pause (https://github.com/mmaudet/nebi/issues/93,
+        recorded in https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329).
+
+        The stop is looked at again before each step, so a stop that is asked while it waits, or between the two steps below, is
+        not followed by the edge: the bit then stays raised, and a folded robot has nothing to do."""
+        self._refuse_while_paused("stand up")
         self._end_turn("stopped")
         if not force and self._get_telemetry is not None:
             tel = self._get_telemetry()
@@ -390,22 +408,31 @@ class MotionController(DomainController):
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0
 
         async def _sequence() -> int:
+            hint_before_the_first_step: PostureCmd | None = None
             if not self.joystick.stand_up_fold:
                 # bit is already 0 (e.g. folded by the remote or at boot): raise it briefly first so the
                 # robot sees a 1 -> 0 edge. On a folded robot the rising edge is a no-op.
-                await self._set_stand_fold_bit(True, PostureCmd.STAND, frames=5)
-            return await self._set_stand_fold_bit(False, PostureCmd.HOLD)
+                hint_before_the_first_step = self.joystick.posture
+                await self._set_stand_fold_bit(True, PostureCmd.STAND, frames=5, refused="stand up")
+            try:
+                return await self._set_stand_fold_bit(False, PostureCmd.HOLD, refused="stand up")
+            except NebiRobotPausedError:  # a stop was asked since the first step: the hint that it set must not stay on the wire
+                if hint_before_the_first_step is not None:
+                    self.joystick.posture = hint_before_the_first_step
+                raise
 
         # Shielded: cancelling between the two steps would persist latch=1 and fold the robot.
         return await asyncio.shield(asyncio.ensure_future(_sequence()))
 
     async def sit(self, *, force: bool = False) -> int:
-        """Fold legs: raise and KEEP `bit 59` (0 -> 1 edge = chassis disable -> fold sequence)."""
+        """Fold legs: raise and KEEP `bit 59` (0 -> 1 edge = chassis disable -> fold sequence). Refused with `ROBOT_PAUSED` while
+        an emergency stop holds."""
+        self._refuse_while_paused("fold")
         self._end_turn("stopped")
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0
         if self.joystick.stand_up_fold and not force:
             return self.send_joystick_once()
-        return await self._set_stand_fold_bit(True, PostureCmd.FOLD)
+        return await self._set_stand_fold_bit(True, PostureCmd.FOLD, refused="fold")
 
     async def fold(self, *, force: bool = False) -> int:
         return await self.sit(force=force)
@@ -503,12 +530,17 @@ class MotionController(DomainController):
         """Trigger a jump (`bit 50` `jump_cmd`, held 10 frames at 50 Hz per official spec).
 
         Set `long_jump=True` to also assert `bit 62` (`jump_mode`) for a standing long jump (requires speed < 0.1 m/s).
-        The firmware jump height is fixed; `height` is accepted for API compatibility and ignored.
+        The firmware jump height is fixed; `height` is accepted for API compatibility and ignored. Refused with `ROBOT_PAUSED`
+        while an emergency stop holds.
         """
+        self._refuse_while_paused("jump")
         return self._trigger_pulse(ticks=10, jump_trigger=True, turn_around=bool(long_jump))
 
     async def flip(self, direction: StuntDirection | int = StuntDirection.BACK_FLIP) -> int:
-        """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames."""
+        """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames.
+
+        Refused with `ROBOT_PAUSED` while an emergency stop holds."""
+        self._refuse_while_paused("flip")
         return self._trigger_pulse(ticks=9, stunt=StuntDirection(int(direction)), jump_trigger=False, turn_around=False)
 
     async def turn(
@@ -525,10 +557,12 @@ class MotionController(DomainController):
         `stopped_reason` in the result is "done", or why the turn ended early: "emergency_stop" (any pause), "stopped"
         (`neutral()`, a posture, a jump, a flip, another mission, or `keep_going`, asked at each tick, that answered False),
         "taken_over" (another caller pushed a stick or started a turn) or "link_lost". The sticks are centred at the end, also
-        after a cancellation, but whoever took over keeps theirs. A robot that is known not to stand is refused with
-        `TURN_NEEDS_STANDING` (`force=True`: no check)."""
+        after a cancellation, but whoever took over keeps theirs. A turn that is asked for while an emergency stop holds is
+        refused with `ROBOT_PAUSED`, and a robot that is known not to stand with `TURN_NEEDS_STANDING` (`force=True`: no
+        check)."""
         if not 0 < degrees <= MAX_TURN_DEG:
             raise ValueError(f"degrees must be between 0 and {MAX_TURN_DEG:.0f}, not {degrees}")
+        self._refuse_while_paused("turn")
         tel = self._get_telemetry() if self._get_telemetry is not None else None
         standing = tel is None or not self._posture_fresh(tel) or tel.robot_state == int(RobotPostureState.BALANCING)
         if not standing and not force:
@@ -541,8 +575,6 @@ class MotionController(DomainController):
         turn = self._turn = _Turn()  # before the first wait, so that a stop ends a turn that has not started to move yet
         j = self.joystick
         j.lx = j.ly = j.rx = j.ry = 0.0  # the turn must not keep alive a stick that somebody stopped holding
-        if self.may_be_paused:
-            self._end_turn("emergency_stop")  # at once, so that it does not start by itself when the pause ends
         try:
             _, max_yaw_dps = await self.kinematics()
             rate_dps = speed * max_yaw_dps * GEAR_SCALE.get(j.speed_gear, 1.0)
@@ -631,8 +663,13 @@ class MotionController(DomainController):
         """Switch top-level `Scheduler` mission (`1=Camera, 2=Game, 3=Pet, 4=SelfCalibration, 10=Qa, 11=RealRl`).
 
         A camera sub-mode change (other than ego, whose result `start_ego_mode` reports) must show in the acknowledgement:
-        `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one."""
+        `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one.
+
+        While an emergency stop holds, only Camera Manual (mission 1, sub-mode 0) is sent, which ends what the robot does by
+        itself. Any other mission or sub-mode is refused with `ROBOT_PAUSED`."""
         mission, sub = int(mission_id), int(sub_mode)
+        if (mission, sub) != (int(MissionId.CAMERA), int(CameraSubMode.MANUAL)):
+            self._refuse_while_paused("change the mode")
         self._end_turn("stopped")
         ack = await request_mission(self._bus, mission, sub, mode_params=mode_params, timeout=timeout)
         if mission == int(MissionId.CAMERA) and sub != int(CameraSubMode.EGO_INTERACTION):
@@ -675,7 +712,9 @@ class MotionController(DomainController):
         folded robot is refused up front with `EGO_MODE_NEEDS_STANDING` (`force=True` skips the check). A robot whose
         mean speed over the last second is above `EGO_MOVING_MPS`, forward or backward, gets a warning. After the
         request the scheduler status is watched for `confirm_timeout` s: the result carries `entered` (True/False,
-        None = no scheduler status received) and a `hint` when the robot did not switch."""
+        None = no scheduler status received) and a `hint` when the robot did not switch. While an emergency stop holds,
+        `ROBOT_PAUSED` comes first."""
+        self._refuse_while_paused("start the pet mode")  # before the checks of the posture: Resume comes first
         warnings: list[str] = []
         tel = self._get_telemetry() if self._get_telemetry is not None else None
         if tel is not None and not force:
@@ -757,6 +796,7 @@ class MotionController(DomainController):
         exploration_scale: float = 0.0,
         timeout: float = 2.0,
     ) -> dict[str, Any]:
+        self._refuse_while_paused("start the RL control")
         return await self._request_ints(
             "/cmd/real_rl/control_request",
             "/cmd/real_rl/control_ack",

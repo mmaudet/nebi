@@ -19,6 +19,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from nebi.exceptions import NebiError, NebiRobotPausedError
 from nebi_cli import spec as S
 from nebi_cli.errors import AgentError
 from nebi_cli.util import num, warn_once
@@ -36,16 +37,21 @@ PEOPLE_SPEED_CAP = 0.3  # max stick deflection for drive/move with a person clos
 PEOPLE_CLOSE_M = 1.2
 PEOPLE_AHEAD = ("ahead", "front-left", "front-right")
 CARRIED_TIMEOUT_S = 1.0
+NO_COMMAND_RELEASES_IT = "No command releases it."
 NO_CARRIED_SOURCE = "no carried-state source (the robot link reports no lift/carry signal; see `nebi status` extensions)"
 
 
+def paused_error(err: NebiError) -> AgentError:
+    """A refusal for the emergency stop (`NebiRobotPausedError`, code `ROBOT_PAUSED`), as the `nebi` command gives it: nebi-lib's
+    message and hint, and that no command releases the stop. The only place where this is said, so that `nebi sit` (refused by
+    nebi-lib) and `nebi drive` (refused by the precheck) read alike."""
+    hint = f"{err.hint} {NO_COMMAND_RELEASES_IT}" if err.hint else NO_COMMAND_RELEASES_IT
+    return AgentError(err.code, err.message, hint=hint, exit_code=S.EXIT_SAFETY)
+
+
 def robot_paused(refused: str) -> AgentError:
-    return AgentError(
-        "ROBOT_PAUSED",
-        f"Refusing to {refused}: the emergency stop is on.",
-        hint="Ask the person to check the robot, then to click Resume in the cockpit. No command releases it.",
-        exit_code=S.EXIT_SAFETY,
-    )
+    """The refusal of a command that `refused` says: the precheck's, or a command that ends the link."""
+    return paused_error(NebiRobotPausedError(refused))
 
 
 class SpeedCap(NamedTuple):

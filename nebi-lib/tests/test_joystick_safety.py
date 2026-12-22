@@ -158,6 +158,10 @@ def test_neutral_word_constant_unchanged():
 def test_estop_and_neutral_zero_every_axis():
     """Regression: emergency_stop / neutral must also centre ry and roll, not just lx/ly/rx."""
     m, ucp = _controller()
+    m.set_axes(ry=0.5, roll=-0.5)
+    m.neutral()
+    st = JoystickState.unpack(ucp.words[-1])
+    assert (st.ry, st.roll) == (0.0, 0.0)
     m.set_axes(lx=0.4, ly=0.5, rx=0.6, ry=0.7, roll=0.8)
     asyncio.run(m.emergency_stop())
     for w in ucp.words[-4:]:  # the estop pulse frames
@@ -165,10 +169,6 @@ def test_estop_and_neutral_zero_every_axis():
         assert (st.lx, st.ly, st.rx, st.ry, st.roll) == (0.0, 0.0, 0.0, 0.0, 0.0)
     j = m.joystick
     assert (j.lx, j.ly, j.rx, j.ry, j.roll) == (0.0, 0.0, 0.0, 0.0, 0.0)
-    m.set_axes(ry=0.5, roll=-0.5)
-    m.neutral()
-    st = JoystickState.unpack(ucp.words[-1])
-    assert (st.ry, st.roll) == (0.0, 0.0)
 
 
 def test_joystick_stream_survives_send_errors(caplog):

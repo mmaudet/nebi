@@ -142,9 +142,9 @@ async def api_trajectories(client: ClientDep) -> dict[str, Any]:
     return {"trajectories": await client.camera.list_trajectory_replays()}
 
 
-@camera.post("/trajectories/play")
+@camera.post("/trajectories/play", responses=error_responses("ROBOT_PAUSED"))
 async def api_trajectory_play(body: TrajectoryPlayBody, client: ClientDep) -> dict[str, Any]:
-    """Replay one of the trajectories of `/api/camera/trajectories`."""
+    """Replay one of the trajectories of `/api/camera/trajectories`. It is refused while the emergency stop holds."""
     return {"ok": True, "seq": await client.camera.play_trajectory_replay(body.trajectory_id)}
 
 

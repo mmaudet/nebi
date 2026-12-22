@@ -175,10 +175,10 @@ class AsyncNebiClient:
         self.motion.session_ended()  # none has begun: a stop asked before the first one waits for it
         self.motion.on_stop_waits = self._reconnect_for_stop
         self.system.on_parameters_set = self.motion.forget_kinematics
-        self.camera = CameraController(self.bus)
-        self.tracking = TrackingController(self.bus, get_telemetry=lambda: self.telemetry)
+        self.camera = CameraController(self.bus, stop_holds=self._stop_holds)
+        self.tracking = TrackingController(self.bus, get_telemetry=lambda: self.telemetry, stop_holds=self._stop_holds)
         self.audio = AudioController(self.bus, self._get_ucp_session, intercom=self.intercom)
-        self.games = GamesController(self.bus)
+        self.games = GamesController(self.bus, stop_holds=self._stop_holds)
         self.media = MediaController(self.bus, self.media_http)
         self._domains = (self.motion, self.camera, self.tracking, self.audio, self.games, self.media, self.system)
 
@@ -220,6 +220,10 @@ class AsyncNebiClient:
 
     def _get_ucp_session(self) -> UcpEndpointSession | None:
         return self.ucp.session if self.ucp.connected else None
+
+    def _stop_holds(self) -> bool:
+        """An emergency stop holds: the controllers other than `motion` refuse what moves the robot."""
+        return self.motion.may_be_paused
 
     @property
     def eyes(self) -> SystemController:

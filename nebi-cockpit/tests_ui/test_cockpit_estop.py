@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 ESTOP = "/api/motion/estop"
 RESUME = "/api/motion/resume"
+STAND = "/api/motion/stand"
 
 
 def press_estop(page) -> dict:
@@ -100,6 +101,33 @@ def test_resume_takes_back_a_stop_that_waits_for_a_robot(cockpit, page) -> None:
     page.click("#btn-resume")
     expect(banner).to_be_hidden()
     expect(page.locator("#toast-container")).to_contain_text("No stop waits any more")
+
+
+def test_stand_up_during_the_stop_is_refused_and_the_page_names_resume(cockpit, page, page_log) -> None:
+    """On a real LZ100, Stand up stood a folded robot up during its pause and ended the pause, though nobody clicked Resume
+    (https://github.com/mmaudet/nebi/issues/93, recorded in
+    https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329)."""
+    page.click("#btn-sit")
+    cockpit.wait_for_telemetry(lambda telemetry: telemetry["posture_name"] == "FOLDED", "the robot folded")
+    press_estop(page)
+    expect(page.locator("#estop-banner")).to_contain_text("Robot paused")
+
+    with page.expect_response(f"**{STAND}") as response:
+        page.click("#btn-stand")
+    assert response.value.status == 409
+    refusal = page.locator("#toast-container .toast.error")
+    expect(refusal).to_contain_text("Refusing to stand up")
+    expect(refusal).to_contain_text("click Resume in the cockpit")
+    page_log.forget_refusals(409)  # Chromium logged it as a console error before the page showed the toast
+    telemetry = cockpit.telemetry()
+    assert telemetry["posture_name"] == "FOLDED" and is_paused(telemetry)
+    expect(page.locator("#estop-banner")).to_contain_text("Robot paused")
+
+    page.click("#btn-resume")
+    cockpit.wait_for_telemetry(is_not_paused, "the end of the pause")
+    assert cockpit.telemetry()["posture_name"] == "FOLDED"  # Resume stands nothing up
+    page.click("#btn-stand")
+    cockpit.wait_for_telemetry(lambda telemetry: telemetry["posture_name"] == "BALANCING", "the robot standing")
 
 
 def test_the_resume_button_is_far_from_estop(page) -> None:

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fake_extension import FakeExtension
+from nebi.exceptions import NebiRobotPausedError
 from nebi.simulator import MockNebiRobot
 from nebi_cli import cli, pet_ops
 from nebi_cli import spec as S
@@ -215,12 +216,28 @@ def test_estop_pauses_the_robot_and_no_command_releases_it(env) -> None:
     assert runtime.manager.simulator.paused
     assert call("mode", mode="manual")["ok"]  # ends what the robot does by itself, such as docking, before Resume
     assert runtime.idle.blocked() == "the emergency stop is on"
-    assert call("stop")["ok"] and call("sit", no_wait=True)["ok"]  # what stills the robot or folds it is never refused
+    assert call("stop")["ok"]  # what stills the robot is never refused
+    r = call("sit", no_wait=True)  # folding is a movement: nebi-lib refuses it, as it does for any caller (issue 93)
+    assert r["error"]["code"] == "ROBOT_PAUSED" and r["exit_code"] == S.EXIT_SAFETY and "Resume" in r["error"]["hint"], r
     assert call("state")["state"]["is_paused"] is True
 
     assert http.post("/api/motion/resume").json()["is_paused"] is False
     assert runtime.idle.blocked() is None
     assert call("stand")["ok"] and call("drive", direction="forward", distance=0.1)["ok"]
+
+
+def test_a_command_and_the_library_refuse_with_the_same_words(env) -> None:
+    """`nebi drive` is refused by the command line, `nebi sit` by nebi-lib: one refusal, one text, whoever gives it."""
+    call, _runtime, _fake, _http = env
+    assert call("estop")["result"]["is_paused"] is True
+    drive = call("drive", direction="forward", distance=0.1)["error"]
+    sit = call("sit", no_wait=True)["error"]
+    assert (drive["code"], sit["code"]) == ("ROBOT_PAUSED", "ROBOT_PAUSED")
+    assert drive["message"] == NebiRobotPausedError("move").message
+    assert sit["message"] == NebiRobotPausedError("fold").message
+    assert drive["hint"] == sit["hint"]
+    assert drive["hint"].startswith(NebiRobotPausedError("move").hint), "the hint of nebi-lib comes first"
+    assert drive["hint"].endswith("No command releases it.")
 
 
 def test_an_estop_that_the_robot_does_not_confirm_warns(env, monkeypatch) -> None:
@@ -290,6 +307,24 @@ def test_an_estop_from_the_cockpit_ends_a_running_move_for_good(env) -> None:
     heading = simulator.yaw_rad
     time.sleep(0.5)
     assert simulator.yaw_rad == pytest.approx(heading, abs=0.02)
+
+
+def test_an_estop_during_a_gesture_that_changes_the_height_ends_it_and_says_that_the_height_stays(env) -> None:
+    call, runtime, _fake, http = env
+    joystick = runtime.manager.client.motion.joystick
+    results: list[dict] = []
+    gesture = threading.Thread(target=lambda: results.append(call("body", gesture="cower", silent=True)))
+    gesture.start()
+    deadline = time.monotonic() + 5.0
+    while joystick.height > 0.2:
+        assert time.monotonic() < deadline, "the gesture did not start"
+        time.sleep(0.02)
+    assert http.post("/api/motion/estop").json()["is_paused"] is True
+    gesture.join(timeout=5.0)
+    assert not gesture.is_alive() and results[0]["ok"], results
+    assert "interrupted" in results[0]["result"]["summary"], results
+    assert any("height" in w and "Resume" in w for w in results[0]["warnings"]), results
+    assert joystick.height == pytest.approx(0.1, abs=0.02)  # restoring it is a movement, which nebi-lib refuses during the stop
 
 
 def _headings(simulator, stop: threading.Event) -> float:

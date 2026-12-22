@@ -24,6 +24,7 @@ from collections.abc import Coroutine
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from nebi.exceptions import NebiRobotPausedError
 from nebi.speaker import SpeakerBusyError, SpeakerTurn
 from nebi.tts import SpeechAudio, TtsEngine, get_engine, split_emoji
 from nebi_cli.activity import ActivityTracker
@@ -267,16 +268,19 @@ class VoiceCommands(CommandGroup):
             for t_beat, strength in utt.beats:
                 if not live():
                     return
-                if strength < 0.6 or motion.lock.locked() or rc.telemetry.posture_name not in STANDING:
+                if strength < 0.6 or motion.lock.locked() or rc.telemetry.posture_name not in STANDING or rc.motion.may_be_paused:
                     continue
                 delay = t_start + t_beat - 0.04 - time.monotonic()
                 if delay > 0:
                     await asyncio.sleep(delay)
-                rc.motion.set_axes(ry=-0.35)
-                await asyncio.sleep(0.07)
-                rc.motion.set_axes(ry=0.35)
-                await asyncio.sleep(0.07)
-                rc.motion.set_axes(ry=0.0)
+                try:
+                    rc.motion.set_axes(ry=-0.35)
+                    await asyncio.sleep(0.07)
+                    rc.motion.set_axes(ry=0.35)
+                    await asyncio.sleep(0.07)
+                    rc.motion.set_axes(ry=0.0)
+                except NebiRobotPausedError:  # a stop began since the check: nebi-lib refuses the nod, and the speech goes on
+                    return
 
         if to in ("robot", "both") and c is not None:
             tasks.append(asyncio.create_task(robot_stream(c)))

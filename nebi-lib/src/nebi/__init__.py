@@ -37,6 +37,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "NebiIdentityError": "nebi.exceptions",
     "NebiLinkLostError": "nebi.exceptions",
     "NebiNotConnectedError": "nebi.exceptions",
+    "NebiRobotPausedError": "nebi.exceptions",
     "NebiRpcTimeoutError": "nebi.exceptions",
     "NebiWifiProvisionError": "nebi.exceptions",
     "BleFrame": "nebi.ble",
@@ -138,6 +139,7 @@ __all__ = [
     "NebiIdentityError",
     "NebiLinkLostError",
     "NebiNotConnectedError",
+    "NebiRobotPausedError",
     "NebiRpcTimeoutError",
     "NebiWifiProvisionError",
     "NetworkInterfaceInfo",
@@ -203,6 +205,7 @@ if TYPE_CHECKING:  # static analysers see the real symbols
         NebiIdentityError,
         NebiLinkLostError,
         NebiNotConnectedError,
+        NebiRobotPausedError,
         NebiRpcTimeoutError,
         NebiWifiProvisionError,
     )

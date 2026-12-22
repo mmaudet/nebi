@@ -49,8 +49,14 @@ TRACKING_START_S = 0.5
 class TrackingController(DomainController):
     """High-level async controller for Nebi's AI target tracking & follow autonomy."""
 
-    def __init__(self, bus: ZenohTopicBus, get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None) -> None:
-        super().__init__(bus)
+    def __init__(
+        self,
+        bus: ZenohTopicBus,
+        get_telemetry: Callable[[], RobotTelemetrySnapshot] | None = None,
+        *,
+        stop_holds: Callable[[], bool] | None = None,
+    ) -> None:
+        super().__init__(bus, stop_holds=stop_holds)
         self._get_telemetry = get_telemetry or RobotTelemetrySnapshot
         self._asked_at = 0.0  # when the last selection or release was sent, then when the robot answered it
         self._selected = False  # it was a selection, and the robot did not refuse it
@@ -201,11 +207,17 @@ class TrackingController(DomainController):
         Follow's 9-byte `mode_params` (kept for its return; Spotlight and Manual ignore the arguments below):
         `[0]=0 (trailing) | 1 (parallel)`, `[1..4]=f32 distance_m`, `[5..6]=i16 angle_deg`, `[7]=orbit_direction`,
         `[8]=routing`. `orbit_speed` is accepted for backward compatibility and ignored.
+
+        While an emergency stop holds, only `MANUAL` goes through, which is how a stop ends Spotlight. Any other sub-mode is
+        refused with `ROBOT_PAUSED`.
+
         Note: `/cmd/tracking/param_update_req` `param_id=1` is reference human height (0.1–3.0 m) and `param_id=2`
         is the UWB follow switch (0.0/1.0) — use `set_reference_height()` / `set_uwb_follow()` for those.
         """
         del orbit_speed
         sub = int(sub_mode)  # a retired CameraSubMode.FOLLOW_* name raises here
+        if sub != int(CameraSubMode.MANUAL):
+            self._refuse_while_paused("change the mode")
         mode_params = b""
         if sub == int(CameraSubMode.SPOTLIGHT):
             mode_params = bytes(9)

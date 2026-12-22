@@ -6,17 +6,19 @@ Origin/Host checks for every socket live in `nebi_cockpit.security.SecurityMiddl
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from nebi.client import AsyncNebiClient
 from nebi.domains.motion import AXIS_TTL_S, STICK_EPS
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiError, NebiRobotPausedError
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cockpit.connection_manager import NebiServerManager
 from nebi_cockpit.deps import IntercomHubDep, ManagerDep
@@ -79,6 +81,16 @@ def _is_neutral(axes: dict[str, Any]) -> bool:
     return all(abs(axes[k]) <= STICK_EPS for k in STICK_KEYS)
 
 
+@contextlib.contextmanager
+def _dropping_the_stop_refusal() -> Iterator[None]:
+    """nebi-lib refuses a stick, a height and a game's input with `NebiRobotPausedError` while the emergency stop holds. A page
+    that holds a stick, or a game, sends them many times a second: the refusal is dropped, with no answer, so that it neither
+    floods the page nor ends the socket, whose dead-man switch keeps the sticks safe. The page already shows that the robot is
+    paused, and names Resume. Every other error goes on."""
+    with contextlib.suppress(NebiRobotPausedError):
+        yield
+
+
 def apply_neutral(client: AsyncNebiClient | None) -> bool:
     """Zero lx/ly/rx/ry/roll in the client's latched joystick state, connected or not.
     Returns True once the neutral is really applied (False = retry)."""
@@ -138,13 +150,15 @@ class JoystickDeadman:
                 self.neutral()
             if client is not None and client.connected:
                 # keep height / roll_mode / gamepad flags current
-                client.motion.set_axes(**axes)
+                with _dropping_the_stop_refusal():
+                    client.motion.set_axes(**axes)
             return
         if client is None or not client.connected:
             return  # never latch a non-neutral stick while the link is down
         self.moving = True
         self._driven = client
-        client.motion.set_axes(**axes)
+        with _dropping_the_stop_refusal():
+            client.motion.set_axes(**axes)
 
 
 class HeldTurn:
@@ -230,6 +244,10 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
       why it ended, or `ok: false` with `detail` and `error`.
     - `error`: its `message` says what was wrong with a message of the client.
 
+    While the emergency stop holds, a stick that is not centred, another height and a `game_input` are dropped: nothing is sent
+    to the robot, no answer comes back, and the socket goes on, so that the dead-man switch still works. A half-turn is refused
+    with `ok: false` and the `ROBOT_PAUSED` error.
+
     Dead-man switch: the sticks go neutral when no joystick message came for 0.5 s (`?deadman_ms=` changes that, from 200 to
     5000), or when the socket closes, so a controller that crashed or lost its connection (a browser tab, a script) can never
     leave the robot driving. A client that holds a stick must keep sending it, at 10 Hz or more: the motion layer also expires
@@ -269,13 +287,14 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
         if client is None or not client.connected:
             return
         try:
-            client.games.send_player_input(
-                pitch_deg=_num(msg, "pitch_deg", 0.0, -90.0, 90.0),
-                roll_deg=_num(msg, "roll_deg", 0.0, -90.0, 90.0),
-                yaw_deg=_num(msg, "yaw_deg", 0.0, -180.0, 180.0),
-                jump=bool(msg.get("jump", False)),
-                action_pressed=bool(msg.get("action_pressed", False)),
-            )
+            with _dropping_the_stop_refusal():
+                client.games.send_player_input(
+                    pitch_deg=_num(msg, "pitch_deg", 0.0, -90.0, 90.0),
+                    roll_deg=_num(msg, "roll_deg", 0.0, -90.0, 90.0),
+                    yaw_deg=_num(msg, "yaw_deg", 0.0, -180.0, 180.0),
+                    jump=bool(msg.get("jump", False)),
+                    action_pressed=bool(msg.get("action_pressed", False)),
+                )
         except BadInput as exc:
             await ws.send_text(_error_text(str(exc)))
 

@@ -41,6 +41,7 @@ class GamesController(DomainController):
             require_accepted(
                 await request_mission(self._bus, int(MissionId.GAME), int(game_type), timeout=timeout), "starting the game"
             )
+            self._refuse_while_paused("play a game")  # a stop can be asked while the robot answers the mission request
             self._active_session_id += 1
             self._active_game = int(game_type)
         return await self._request_ints(

@@ -15,7 +15,7 @@ from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
 from nebi.domains._pause import PauseSwitch
 from nebi.domains.system import param_values
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiError, NebiRobotPausedError
 from nebi.latch import load_latch, save_latch
 from nebi.types import (
     CameraSubMode,
@@ -346,9 +346,13 @@ class MotionController(DomainController):
             self.send_joystick_once(self.joystick)
             await asyncio.sleep(0.025)
 
-    async def _set_stand_fold_bit(self, value: bool, posture: PostureCmd, frames: int = 6) -> int:
-        """Latch `bit 59` to `value` (and the posture hint) and push a few frames immediately."""
+    async def _set_stand_fold_bit(self, value: bool, posture: PostureCmd, frames: int = 6, *, refused: str) -> int:
+        """Latch `bit 59` to `value` (and the posture hint) and push a few frames immediately.
+
+        An emergency stop that holds refuses it (`refused` says what was asked), looked at once the lock is ours: a stop that was
+        asked while this waited for the lock, or between the two steps of `stand()`, must not be followed by the edge."""
         async with self._pulse_lock:
+            self._refuse_while_paused(refused)
             self._pulse_override = None
             self._pulse_ticks = 0
             self.joystick.stand_up_fold = value
@@ -367,7 +371,10 @@ class MotionController(DomainController):
 
     async def stand(self, *, force: bool = False) -> int:
         """Stand up: drop the latched `bit 59` (1 -> 0 edge = chassis enable). Refused with `ROBOT_PAUSED` while an emergency stop
-        holds: on a real LZ100 it stood a paused robot up and ended the pause (https://github.com/mmaudet/nebi/issues/93)."""
+        holds: on a real LZ100 it stood a paused robot up and ended the pause (https://github.com/mmaudet/nebi/issues/93).
+
+        The stop is looked at again before each step, so a stop that is asked while it waits, or between the two steps below, is
+        not followed by the edge: the bit then stays raised, and a folded robot has nothing to do."""
         self._refuse_while_paused("stand up")
         self._end_turn("stopped")
         if not force and self._get_telemetry is not None:
@@ -399,11 +406,18 @@ class MotionController(DomainController):
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0
 
         async def _sequence() -> int:
+            hint_before_the_first_step: PostureCmd | None = None
             if not self.joystick.stand_up_fold:
                 # bit is already 0 (e.g. folded by the remote or at boot): raise it briefly first so the
                 # robot sees a 1 -> 0 edge. On a folded robot the rising edge is a no-op.
-                await self._set_stand_fold_bit(True, PostureCmd.STAND, frames=5)
-            return await self._set_stand_fold_bit(False, PostureCmd.HOLD)
+                hint_before_the_first_step = self.joystick.posture
+                await self._set_stand_fold_bit(True, PostureCmd.STAND, frames=5, refused="stand up")
+            try:
+                return await self._set_stand_fold_bit(False, PostureCmd.HOLD, refused="stand up")
+            except NebiRobotPausedError:  # a stop was asked since the first step: the hint that it set must not stay on the wire
+                if hint_before_the_first_step is not None:
+                    self.joystick.posture = hint_before_the_first_step
+                raise
 
         # Shielded: cancelling between the two steps would persist latch=1 and fold the robot.
         return await asyncio.shield(asyncio.ensure_future(_sequence()))
@@ -416,7 +430,7 @@ class MotionController(DomainController):
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0
         if self.joystick.stand_up_fold and not force:
             return self.send_joystick_once()
-        return await self._set_stand_fold_bit(True, PostureCmd.FOLD)
+        return await self._set_stand_fold_bit(True, PostureCmd.FOLD, refused="fold")
 
     async def fold(self, *, force: bool = False) -> int:
         return await self.sit(force=force)

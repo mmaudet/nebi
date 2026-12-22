@@ -211,8 +211,24 @@ async def test_a_stop_while_the_yaw_rate_is_being_read_cancels_the_turn(sim, rob
 
 
 @pytest.mark.asyncio
+async def test_a_stop_asked_while_the_yaw_rate_is_being_read_sends_no_stick(sim, robot, yaw_rate_is_read) -> None:
+    """The look at the stop that refuses a turn comes before this wait, so the turn is registered first: a stop ends it, and it
+    sends no stick once the wait is over."""
+    turn = asyncio.create_task(robot.motion.turn(720))
+    await asyncio.sleep(0.05)
+    assert (await robot.motion.emergency_stop())["is_paused"] is True
+    yaw_rate_is_read.set()
+    result = await asyncio.wait_for(turn, timeout=1.0)
+    assert (result["stopped_reason"], result["estimated_deg"]) == ("emergency_stop", 0.0)
+    await asyncio.sleep(0.2)
+    assert abs(sim.yaw_rate_rps) < 0.01
+    assert robot.motion.joystick.rx == 0.0
+
+
+@pytest.mark.asyncio
 async def test_a_turn_does_not_start_by_itself_when_a_pause_ends(sim, robot, yaw_rate_is_read) -> None:
-    """A turn that is asked during a stop is refused (test_refusal_while_paused.py): this one is under way when the pause begins."""
+    """A turn that is asked during a stop is refused (test_refusal_while_paused.py): this one is under way when the pause
+    begins."""
     await asyncio.sleep(0.6)  # what the robot says in the first moments of a session does not count yet
     turn = asyncio.create_task(robot.motion.turn(720))
     for paused in (True, False):  # with the robot's remote, or the phone app

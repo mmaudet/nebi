@@ -19,11 +19,22 @@ import pytest
 import pytest_asyncio
 
 import nebi
+import nebi.domains.games as games
 import nebi.sim.robot as sim_robot
 from nebi import AsyncNebiClient
 from nebi.exceptions import NebiError, NebiRobotPausedError, NebiRpcTimeoutError
 from nebi.simulator import MockNebiRobot
-from nebi.types import CameraSubMode, GameType, JoystickState, MissionId, PetSubMode, RobotPostureState, SpeedGear, StuntDirection
+from nebi.types import (
+    CameraSubMode,
+    GameType,
+    JoystickState,
+    MissionId,
+    PetSubMode,
+    PostureCmd,
+    RobotPostureState,
+    SpeedGear,
+    StuntDirection,
+)
 
 # What the robot is sent to make it do something by itself, as opposed to the sticks and the stand bit of the joystick word.
 COMMANDS = (
@@ -284,6 +295,84 @@ def test_the_refusal_is_one_error_with_one_text_that_the_package_exports() -> No
     assert "Resume" in err.hint
     assert nebi.NebiRobotPausedError is NebiRobotPausedError
     assert "NebiRobotPausedError" in nebi.__all__
+
+
+@pytest.mark.asyncio
+async def test_a_stop_asked_between_the_two_steps_of_a_stand_up_leaves_the_robot_folded(sim, robot, seen, monkeypatch) -> None:
+    """Folded by the remote, a robot has its latch at 0: `stand()` raises bit 59 for a moment, then drops it. A stop that is
+    asked in between must not be followed by the drop, the 1 -> 0 edge that stood a paused LZ100 up (issue 93)."""
+    await wait_until(lambda: robot.motion._latch_reconciled)
+    sim.posture_state = RobotPostureState.FOLDED  # the remote folded it, and nebi's latch is still 0
+    assert not robot.motion.joystick.stand_up_fold
+    seen.forget()
+    steps: list[bool] = []
+    step = robot.motion._set_stand_fold_bit
+
+    async def stop_after_the_first(value: bool, *args: Any, **kwargs: Any) -> int:
+        steps.append(value)
+        if len(steps) == 2:  # the raised bit has gone out, the drop is next
+            assert (await robot.motion.emergency_stop())["is_paused"] is True
+        return await step(value, *args, **kwargs)
+
+    monkeypatch.setattr(robot.motion, "_set_stand_fold_bit", stop_after_the_first)
+    with pytest.raises(NebiError) as refused:
+        await robot.motion.stand(force=True)
+    assert refused.value.code == "ROBOT_PAUSED"
+    assert steps == [True, False]  # the second one was asked for, and refused
+    await asyncio.sleep(0.3)
+    raised = next(i for i, frame in enumerate(seen.frames) if frame.stand_up_fold)
+    assert all(frame.stand_up_fold for frame in seen.frames[raised:]), "the bit was dropped again: that is a stand-up"
+    assert sim.posture_state == RobotPostureState.FOLDED
+    assert sim.paused
+    assert robot.motion.joystick.posture == PostureCmd.HOLD, "the hint of the first step is still on the wire"
+
+
+WAIT_FOR_THE_BIT = [
+    ("stand up", True, lambda r: r.motion.stand(force=True)),
+    ("fold", False, lambda r: r.motion.sit()),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "folded", "ask"), WAIT_FOR_THE_BIT, ids=[name for name, _, _ in WAIT_FOR_THE_BIT])
+async def test_a_stop_asked_while_a_request_waits_to_set_the_stand_bit_is_not_followed_by_its_edge(
+    sim, robot, seen, name, folded, ask
+) -> None:
+    if folded:
+        await robot.motion.sit()
+        await wait_until(lambda: sim.posture_state == RobotPostureState.FOLDED)
+    seen.forget()
+    async with robot.motion._pulse_lock:  # somebody else is setting the bit
+        waiting = asyncio.ensure_future(ask(robot))
+        await asyncio.sleep(0.05)  # it has looked at the stop already, and waits for the bit
+        before = await stopped(sim, robot, seen)
+    with pytest.raises(NebiError) as refused:
+        await waiting
+    assert refused.value.code == "ROBOT_PAUSED"
+    await asyncio.sleep(0.3)
+    seen.assert_nothing_reached_the_robot(sim, stand_bit=before.stand_up_fold, height=before.height)
+    assert sim.posture_state == (RobotPostureState.FOLDED if folded else RobotPostureState.BALANCING)
+    assert robot.motion.joystick.posture == before.posture, "a refused request leaves the posture hint as it found it"
+
+
+@pytest.mark.asyncio
+async def test_a_stop_asked_while_a_game_waits_for_its_mission_is_not_followed_by_its_start(
+    sim, robot, seen, monkeypatch
+) -> None:
+    ask = games.request_mission
+
+    async def stop_while_the_robot_answers(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        answer = asyncio.ensure_future(ask(*args, **kwargs))
+        await asyncio.sleep(0)  # the request is out, and its answer is awaited
+        assert (await robot.motion.emergency_stop())["is_paused"] is True
+        return await answer
+
+    monkeypatch.setattr(games, "request_mission", stop_while_the_robot_answers)
+    with pytest.raises(NebiError) as refused:
+        await robot.games.start_game(GameType.MOTION_SENSE)
+    assert refused.value.code == "ROBOT_PAUSED"
+    await asyncio.sleep(0.2)
+    assert "/cmd/game/control_req" not in seen.commands, "the start of the game reached the robot"
 
 
 @pytest.mark.asyncio

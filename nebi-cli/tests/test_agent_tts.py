@@ -6,6 +6,8 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from nebi import tts
+from nebi.domains.motion import MotionController
+from nebi.exceptions import NebiLinkLostError
 from nebi_cli import spec as S
 from nebi_cli.daemon import create_agent_app
 from nebi_cli.extensions import AgentExtensionContext, SpeechAudio
@@ -88,6 +90,26 @@ def test_a_nod_that_goes_with_speech_is_left_out_while_the_emergency_stop_is_on(
         r = call("say", text="Hi", to="robot", nod=True)
         assert r["ok"] and r["result"]["spoken"] == "Hi", r  # a refused nod must not cut the speech short
         assert runtime.manager.simulator.paused
+
+
+def test_a_nod_that_fails_for_another_reason_than_the_stop_is_not_hidden(extensions, monkeypatch) -> None:
+    monkeypatch.delenv(tts.ENV_ENGINE, raising=False)
+    extensions(TtsExtension(FakeEngine()))
+    app, _runtime = create_agent_app(port=0)
+
+    def broken(self, **axes):
+        raise NebiLinkLostError("LINK_LOST", "The link to the robot is lost.")
+
+    with TestClient(app) as http:
+
+        def call(cmd: str, **args):
+            return http.post("/agent/call", json={"command": cmd, "args": args}).json()
+
+        assert call("connect", sim=True)["ok"]
+        assert call("stand")["ok"]
+        monkeypatch.setattr(MotionController, "set_axes", broken)
+        r = call("say", text="Hi", to="robot", nod=True)
+        assert not r["ok"] and r["error"]["code"] == "LINK_LOST", r  # only the refusal for a stop is dropped
 
 
 def test_say_argument_spec() -> None:

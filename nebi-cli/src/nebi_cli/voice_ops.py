@@ -24,7 +24,7 @@ from collections.abc import Coroutine
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiRobotPausedError
 from nebi.speaker import SpeakerBusyError, SpeakerTurn
 from nebi.tts import SpeechAudio, TtsEngine, get_engine, split_emoji
 from nebi_cli.activity import ActivityTracker
@@ -279,7 +279,7 @@ class VoiceCommands(CommandGroup):
                     rc.motion.set_axes(ry=0.35)
                     await asyncio.sleep(0.07)
                     rc.motion.set_axes(ry=0.0)
-                except NebiError:  # an emergency stop began since the check: nebi-lib refuses a nod, and the speech goes on
+                except NebiRobotPausedError:  # a stop began since the check: nebi-lib refuses the nod, and the speech goes on
                     return
 
         if to in ("robot", "both") and c is not None:

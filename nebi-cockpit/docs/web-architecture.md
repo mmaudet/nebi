@@ -126,11 +126,12 @@ Nebi mic ─▶ robot audio service (only after op_req 0 = START_RECORD) ─▶ 
   stop asked while the robot is out of reach, or lost with the link, goes out in the next session. The client goes on
   reconnecting as long as it waits. Between two clients, `NebiServerManager` keeps the stop, and whoever connects next sends it.
   The page shows the banner with Resume from `telemetry.is_paused`, `estop_unconfirmed` and `estop_waiting` in the status push.
-  While the stop holds, nebi-lib refuses every request that moves the robot with `ROBOT_PAUSED` (`_refuse_while_paused` in
-  `nebi/domains/_base.py`). The HTTP routes answer 409 (`_CONFLICT_CODES` in `errors.py`), and `run()` in `core.js` toasts the
-  message with its hint, which names Resume. A page holds a stick, or a game, and sends it many times a second: `JoystickDeadman`
-  and `handle_game_input` in `ws_routes.py` drop that refusal (`_ignoring_the_stop`), so that the socket, which carries the
-  dead-man switch and the status push, goes on, and the page is not flooded with errors.
+  While the stop holds, nebi-lib refuses every request that moves the robot with `NebiRobotPausedError`, code `ROBOT_PAUSED`
+  (`_refuse_while_paused` in `nebi/domains/_base.py`). The HTTP routes answer 409 (`_CONFLICT_CODES` in `errors.py`), and
+  `run()` in `core.js` toasts the message with its hint, which names Resume. A page holds a stick, or a game, and sends it many
+  times a second: `JoystickDeadman` and `handle_game_input` in `ws_routes.py` drop that refusal and no other error
+  (`_dropping_the_stop_refusal`), so that the socket, which carries the dead-man switch and the status push, goes on, and the
+  page is not flooded with errors. The half-turn is not dropped: `HeldTurn` answers it with `ok: false` and the error.
 - `/ws/audio`, `/ws/h265` and `/api/audio/record_toggle` were removed (no consumers).
 - Run with uvicorn directly via `uvicorn nebi_cockpit.app:create_app --factory --timeout-graceful-shutdown 2`. Without
   that limit, Ctrl+C waits for whoever watches the MJPEG video (`SHUTDOWN_GRACE_S` in `app.py`).

@@ -40,7 +40,7 @@ from nebi_cli.motion import MotionGate
 from nebi_cli.perceive_ops import PerceiveCommands
 from nebi_cli.pet_ops import PetCommands
 from nebi_cli.registry import CommandGroup, Handler, collect_handlers
-from nebi_cli.safety_ops import SafetyGate
+from nebi_cli.safety_ops import SafetyGate, paused_error
 from nebi_cli.session_ops import SessionCommands
 from nebi_cli.settings import DAEMON_LOG, DEFAULT_PORT
 from nebi_cli.system_ops import SystemCommands
@@ -56,10 +56,12 @@ logger = logging.getLogger(__name__)
 
 def agent_error_from_nebi(err: NebiError) -> AgentError:
     """Map a robot/transport NebiError to an AgentError with an exit code and an actionable hint."""
+    if err.code == "ROBOT_PAUSED":  # nebi-lib refused a request that moves the robot: the text of every refusal, whoever gives it
+        return paused_error(err)
     exit_code = S.EXIT_FAILED
     if isinstance(err, (NebiNotConnectedError, NebiLinkLostError)):
         exit_code = S.EXIT_UNAVAILABLE
-    elif err.code in ("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN", "ROBOT_PAUSED"):
+    elif err.code in ("ROBOT_CHARGING_LOCKED", "POSTURE_UNKNOWN"):
         exit_code = S.EXIT_SAFETY
     elif isinstance(err, NebiRpcTimeoutError):
         exit_code = S.EXIT_TIMEOUT

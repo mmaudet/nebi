@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fake_extension import FakeExtension
+from nebi.exceptions import NebiRobotPausedError
 from nebi.simulator import MockNebiRobot
 from nebi_cli import cli, pet_ops
 from nebi_cli import spec as S
@@ -223,6 +224,20 @@ def test_estop_pauses_the_robot_and_no_command_releases_it(env) -> None:
     assert http.post("/api/motion/resume").json()["is_paused"] is False
     assert runtime.idle.blocked() is None
     assert call("stand")["ok"] and call("drive", direction="forward", distance=0.1)["ok"]
+
+
+def test_a_command_and_the_library_refuse_with_the_same_words(env) -> None:
+    """`nebi drive` is refused by the command line, `nebi sit` by nebi-lib: one refusal, one text, whoever gives it."""
+    call, _runtime, _fake, _http = env
+    assert call("estop")["result"]["is_paused"] is True
+    drive = call("drive", direction="forward", distance=0.1)["error"]
+    sit = call("sit", no_wait=True)["error"]
+    assert (drive["code"], sit["code"]) == ("ROBOT_PAUSED", "ROBOT_PAUSED")
+    assert drive["message"] == NebiRobotPausedError("move").message
+    assert sit["message"] == NebiRobotPausedError("fold").message
+    assert drive["hint"] == sit["hint"]
+    assert drive["hint"].startswith(NebiRobotPausedError("move").hint), "the hint of nebi-lib comes first"
+    assert drive["hint"].endswith("No command releases it.")
 
 
 def test_an_estop_that_the_robot_does_not_confirm_warns(env, monkeypatch) -> None:

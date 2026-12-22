@@ -46,6 +46,9 @@ release.
   `.github/dependabot.yml` asks for one pull request a week for the lock and one for the GitHub Actions (#7, #8).
 - nebi-lib: a probe of target selection and Spotlight for a real robot, in `nebi-lib/tests/robot`. It is skipped unless
   `NEBI_ROBOT_HOST` is set (#12).
+- nebi-cockpit: `serve --no-intercom-echo` starts the simulator without the echo of its intercom: its microphone no
+  longer gives back, 360 ms later, what is said through its speaker, also for a simulator connected later from the
+  page. The echo stays the default, and the room tone and the chirp every 3 s are there in both cases (#94).
 
 ### Changed
 
@@ -72,6 +75,18 @@ release.
   `nebi estop` does the same while a cockpit or a `nebi up` runs; otherwise it has to connect first, and fails if it
   cannot. `nebi down` is refused as long as a stop waits, since it would end with the process. Tried on the simulator
   only (#66).
+- nebi-lib: while an emergency stop holds, every request of its controllers that moves the robot is refused with
+  `NebiRobotPausedError` (code `ROBOT_PAUSED`), whose hint names Resume: standing up, folding, a jump, a flip, a turn, a
+  stick that is not centred, another height, a mission or sub-mode other than Camera Manual, the start of a game and a
+  replay. A request made during the stop sends nothing, and one that the stop interrupts sends nothing more. What ends a
+  movement goes through. The page, the HTTP API (a 409), `nebi` and nebi-ai get that refusal, and `/ws/control` drops a
+  refused stick without an answer; `nebi pub` and `nebi req`, which go around the controllers, do not. On an LZ100,
+  Stand up stood a folded robot up during its pause and ended the pause (observed, #10), and the simulator now does the
+  same. Standing up is the only request known to move a paused robot: the other refusals are a precaution, tried on the
+  simulator only (#93).
+- nebi-cli: `nebi sit` is refused during an emergency stop, where it was allowed. `nebi say --nod` sends no nod during a
+  stop, and the speech goes on. A gesture of `nebi body` that a stop interrupts does not set the height back: it stays
+  where the gesture left it, and the answer says so (#93).
 - nebi-cli: `nebi stop` also releases the target, and ends Spotlight and a `nebi follow`, whoever started them. Its
   answer says so in `releasing_target`. A robot that docks, or that is in companion or ego mode, goes on, and only loses
   a target that nebi selected (#73).
@@ -135,6 +150,14 @@ release.
 - nebi-cli: the tests no longer play on the computer's speakers (#51).
 - nebi-lib: the simulator's restart test no longer fails when one more video access unit arrives than it waits for
   (#88).
+- nebi-cockpit: the microphone buttons of the Sound tab select the source that they name. "Built-in array" turned the
+  sound of the recordings off, and "Wireless lav mic" selected the built-in microphone whatever address was typed. The
+  address field starts empty, and the wireless button sends nothing without an address. What the robot does with each
+  value is what Mondo's reference says, and was not seen on a robot (`docs/protocol/microphone-source.md`). Tried on the
+  simulator only (#67).
+- nebi-ai: its tests no longer save pictures of the simulator in `~/.cache/pynebi/snapshots`, where `nebi look` keeps
+  the real robot's. They use a folder of their own, removed when the run ends. nebi-ai is frozen (ADR 0001): the change
+  is in its tests only, as an exception (#89).
 
 ### Security
 
@@ -150,3 +173,5 @@ release.
   refuses the commands that it does not know (#25).
 - Every lower bound of a dependency starts at a version without a published advisory. With the old one of protobuf,
   5.29.3, nebi could not send any message (#5).
+- CI: `scripts/audit.sh` lets through pillow's advisory CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), a crash in ImageMath,
+  which nebi does not call, until a fixed pillow is out. Every other advisory still fails the job (#97).

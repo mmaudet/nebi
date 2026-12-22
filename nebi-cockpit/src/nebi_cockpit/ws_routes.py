@@ -18,7 +18,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from nebi.client import AsyncNebiClient
 from nebi.domains.motion import AXIS_TTL_S, STICK_EPS
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiError, NebiRobotPausedError
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cockpit.connection_manager import NebiServerManager
 from nebi_cockpit.deps import IntercomHubDep, ManagerDep
@@ -82,15 +82,13 @@ def _is_neutral(axes: dict[str, Any]) -> bool:
 
 
 @contextlib.contextmanager
-def _ignoring_the_stop() -> Iterator[None]:
-    """nebi-lib refuses a stick, a height and a game's input with `ROBOT_PAUSED` while the emergency stop holds. A page that
-    holds a stick, or a game, sends them many times a second: the refusal is dropped, so that it neither floods the page nor ends
-    the socket, whose dead-man switch keeps the sticks safe. The page already shows that the robot is paused, and names Resume."""
-    try:
+def _dropping_the_stop_refusal() -> Iterator[None]:
+    """nebi-lib refuses a stick, a height and a game's input with `NebiRobotPausedError` while the emergency stop holds. A page
+    that holds a stick, or a game, sends them many times a second: the refusal is dropped, with no answer, so that it neither
+    floods the page nor ends the socket, whose dead-man switch keeps the sticks safe. The page already shows that the robot is
+    paused, and names Resume. Every other error goes on."""
+    with contextlib.suppress(NebiRobotPausedError):
         yield
-    except NebiError as exc:
-        if exc.code != "ROBOT_PAUSED":
-            raise
 
 
 def apply_neutral(client: AsyncNebiClient | None) -> bool:
@@ -152,14 +150,14 @@ class JoystickDeadman:
                 self.neutral()
             if client is not None and client.connected:
                 # keep height / roll_mode / gamepad flags current
-                with _ignoring_the_stop():
+                with _dropping_the_stop_refusal():
                     client.motion.set_axes(**axes)
             return
         if client is None or not client.connected:
             return  # never latch a non-neutral stick while the link is down
         self.moving = True
         self._driven = client
-        with _ignoring_the_stop():
+        with _dropping_the_stop_refusal():
             client.motion.set_axes(**axes)
 
 
@@ -289,7 +287,7 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
         if client is None or not client.connected:
             return
         try:
-            with _ignoring_the_stop():
+            with _dropping_the_stop_refusal():
                 client.games.send_player_input(
                     pitch_deg=_num(msg, "pitch_deg", 0.0, -90.0, 90.0),
                     roll_deg=_num(msg, "roll_deg", 0.0, -90.0, 90.0),

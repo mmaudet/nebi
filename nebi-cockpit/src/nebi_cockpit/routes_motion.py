@@ -70,10 +70,13 @@ async def api_estop(manager: ManagerDep) -> dict[str, Any]:
     takes it back first or the cockpit ends. One that is asked before the first connection, or while a connection is being made,
     goes to the robot that is then connected.
 
-    While the stop holds, or waits, every request that moves the robot is refused with a 409 `ROBOT_PAUSED`, and nothing is sent
-    to the robot, so that `/resume` starts nothing by itself: stand, sit, jump, flip, the missions other than Camera Manual (ego,
-    pet, dock, undock, self-calibration, Spotlight), the games, the replay of a camera trajectory, and the sticks and the height
-    of `/ws/control`. What ends a movement goes through: `/estop`, `/resume`, centred sticks and Camera Manual."""
+    While the stop holds, or waits, a request that moves the robot is refused, and nothing is sent to the robot, so that
+    `/resume` starts nothing by itself. Over HTTP the answer is a 409 with the code `ROBOT_PAUSED`, for stand, sit, jump, flip,
+    a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/dock`, `/undock`, `/ego`, and
+    `/api/tracking/follow_mode` for Spotlight), the start, the resume and the restart of a game, a game's input, and the
+    replay of a camera trajectory. On `/ws/control`, a stick that is not centred, another height and a `game_input` get no
+    answer: they are dropped, and the socket goes on, so that its dead-man switch still works. A half-turn is answered with
+    `ok: false` and the same error. What ends a movement goes through: `/estop`, `/resume`, centred sticks and Camera Manual."""
     result = await manager.emergency_stop()
     return {"ok": result["is_paused"] is True, **result}
 

@@ -242,9 +242,10 @@ class MotionController(DomainController):
         """Set the axes that are given, and send. A stick that is pushed ends a timed turn: whoever holds it takes over.
 
         While an emergency stop holds, a stick that is not centred, or another height, is refused with `ROBOT_PAUSED`, and
-        nothing changes or goes out. Centred sticks are not, so that whoever holds a stick can let go."""
-        if any(abs(v) > STICK_EPS for v in (lx, ly, rx, ry, roll) if v is not None) or (
-            height is not None and abs(height - self.joystick.height) > STICK_EPS
+        nothing changes or goes out. A value that is not a number is not centred, and is another height: one that is NaN packs
+        as 0.0, a crouch. Centred sticks are not refused, so that whoever holds a stick can let go."""
+        if not all(abs(v) <= STICK_EPS for v in (lx, ly, rx, ry, roll) if v is not None) or (
+            height is not None and not abs(height - self.joystick.height) <= STICK_EPS
         ):
             self._refuse_while_paused("move")
         if self._turn is not None:

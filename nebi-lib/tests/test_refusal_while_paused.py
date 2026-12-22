@@ -375,6 +375,29 @@ async def test_a_stop_asked_while_a_game_waits_for_its_mission_is_not_followed_b
     assert "/cmd/game/control_req" not in seen.commands, "the start of the game reached the robot"
 
 
+NOT_NUMBERS = [
+    {"height": float("nan")},
+    {"height": float("inf")},
+    {"ly": float("nan")},
+    {"roll": float("inf")},
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("axes", NOT_NUMBERS, ids=lambda axes: "{}={}".format(*next(iter(axes.items()))))
+async def test_a_value_that_is_not_a_number_is_neither_a_centred_stick_nor_the_height_that_the_robot_has(
+    sim, robot, seen, axes
+) -> None:
+    """A height that is NaN packs as 0.0, a crouch."""
+    before = await stopped(sim, robot, seen)
+    with pytest.raises(NebiError) as refused:
+        robot.motion.set_axes(**axes)
+    assert refused.value.code == "ROBOT_PAUSED"
+    await asyncio.sleep(0.2)
+    seen.assert_nothing_reached_the_robot(sim, stand_bit=before.stand_up_fold, height=before.height)
+    assert robot.motion.joystick.height == pytest.approx(before.height)
+
+
 @pytest.mark.asyncio
 async def test_a_stop_that_waits_for_the_robot_refuses_too(sim, robot) -> None:
     sim.simulate_link_drop(duration_sec=1.05)

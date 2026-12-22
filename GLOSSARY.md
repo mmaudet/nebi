@@ -94,12 +94,17 @@ called STANDING_UP), 2 JOINT_POS_CTRL and 3 BALANCING (standing). Other values o
 **Pause**:
 What the emergency stop does: the sticks are centred, and the robot stays paused until somebody resumes it. Bit 58 of
 the joystick word asks for it, and `is_paused` in `/status/scheduler/status` reports it. `resume()`, which is the
-cockpit's Resume button, releases it, and a second press does not. Meanwhile, the commands of `nebi` that move the robot
-are refused with `ROBOT_PAUSED`. A new client starts with the bit at 0, which may release the pause too. So a stop
-outlives the link: asked while the robot is out of reach, or gone when the robot is back, it goes out in the next
-session. The client keeps it, and `NebiServerManager` does between two clients (`domains/_pause.py`,
-`domains/motion.py`, `nebi-cockpit/src/nebi_cockpit/connection_manager.py`, `nebi-cli/src/nebi_cli/safety_ops.py`,
-`docs/protocol/joystick-word.md`).
+cockpit's Resume button, releases it, and a second press does not. Meanwhile, the controllers of nebi-lib refuse every
+request that moves the robot with `NebiRobotPausedError` (code `ROBOT_PAUSED`), whoever asks: the page, the HTTP API,
+`nebi` or nebi-ai. A request made during the stop sends nothing. What ends a movement goes through. `nebi pub` and
+`nebi req` go around the controllers, and only some of their topics need `--force`, `/cmd/rc/joystick` among them.
+Standing up is the only request known to move a paused robot: on an LZ100, it stood a folded robot up and ended its
+pause (observed, #10). A new client starts with the bit at 0, which may release the pause too. So a stop outlives the
+link: asked while the robot is out of reach, or gone when the robot is back, it goes out in the next session. The client
+keeps it, and `NebiServerManager` does between two clients (`domains/_pause.py`, `domains/_base.py`
+`_refuse_while_paused`, `domains/motion.py`, `domains/games.py`, `domains/camera.py`, `domains/tracking.py`,
+`exceptions.py`, `nebi-cockpit/src/nebi_cockpit/connection_manager.py`, `nebi-cli/src/nebi_cli/safety_ops.py`,
+`nebi-cli/src/nebi_cli/system_ops.py`, `docs/protocol/joystick-word.md`).
 
 **Target**:
 A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id and a box in image

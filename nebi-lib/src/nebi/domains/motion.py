@@ -536,8 +536,9 @@ class MotionController(DomainController):
         return self._trigger_pulse(ticks=10, jump_trigger=True, turn_around=bool(long_jump))
 
     async def flip(self, direction: StuntDirection | int = StuntDirection.BACK_FLIP) -> int:
-        """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames. Refused with
-        `ROBOT_PAUSED` while an emergency stop holds."""
+        """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames.
+
+        Refused with `ROBOT_PAUSED` while an emergency stop holds."""
         self._refuse_while_paused("flip")
         return self._trigger_pulse(ticks=9, stunt=StuntDirection(int(direction)), jump_trigger=False, turn_around=False)
 
@@ -555,8 +556,9 @@ class MotionController(DomainController):
         `stopped_reason` in the result is "done", or why the turn ended early: "emergency_stop" (any pause), "stopped"
         (`neutral()`, a posture, a jump, a flip, another mission, or `keep_going`, asked at each tick, that answered False),
         "taken_over" (another caller pushed a stick or started a turn) or "link_lost". The sticks are centred at the end, also
-        after a cancellation, but whoever took over keeps theirs. A turn that is asked for while an emergency stop holds is refused
-        with `ROBOT_PAUSED`, and a robot that is known not to stand with `TURN_NEEDS_STANDING` (`force=True`: no check)."""
+        after a cancellation, but whoever took over keeps theirs. A turn that is asked for while an emergency stop holds is
+        refused with `ROBOT_PAUSED`, and a robot that is known not to stand with `TURN_NEEDS_STANDING` (`force=True`: no
+        check)."""
         if not 0 < degrees <= MAX_TURN_DEG:
             raise ValueError(f"degrees must be between 0 and {MAX_TURN_DEG:.0f}, not {degrees}")
         self._refuse_while_paused("turn")
@@ -663,7 +665,7 @@ class MotionController(DomainController):
         `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one.
 
         While an emergency stop holds, only Camera Manual (mission 1, sub-mode 0) is sent, which ends what the robot does by
-        itself. Any other mission is refused with `ROBOT_PAUSED`."""
+        itself. Any other mission or sub-mode is refused with `ROBOT_PAUSED`."""
         mission, sub = int(mission_id), int(sub_mode)
         if (mission, sub) != (int(MissionId.CAMERA), int(CameraSubMode.MANUAL)):
             self._refuse_while_paused("change the mode")

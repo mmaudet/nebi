@@ -5,7 +5,7 @@ from __future__ import annotations
 import socket
 from typing import TYPE_CHECKING, Any
 
-from nebi.exceptions import NebiError
+from nebi.exceptions import NebiRobotPausedError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,7 +21,9 @@ class DomainController:
     callers keep (`m = robot.motion`) never go stale.
 
     `stop_holds` says whether an emergency stop holds (`MotionController.may_be_paused`): a request that moves the robot is then
-    refused with `ROBOT_PAUSED` (`_refuse_while_paused`). Without it, none is.
+    refused with `ROBOT_PAUSED` (`_refuse_while_paused`). Without it, none is. A new request that moves the robot must call
+    `_refuse_while_paused` itself, and again after every wait that comes before what it sends, since a stop can be asked
+    meanwhile.
     """
 
     def __init__(self, bus: ZenohTopicBus, *, stop_holds: Callable[[], bool] | None = None) -> None:
@@ -33,15 +35,11 @@ class DomainController:
         self._bus = bus
 
     def _refuse_while_paused(self, refused: str) -> None:
-        """Raise `ROBOT_PAUSED` when an emergency stop holds, including one that waits for the robot. Call it before anything is
-        changed or sent: a request that is refused leaves no trace, so that Resume starts nothing."""
+        """Raise `NebiRobotPausedError` when an emergency stop holds, including one that waits for the robot. Call it right before
+        anything is changed or sent, with no wait in between: a request that is refused leaves no trace, so that Resume starts
+        nothing."""
         if self._stop_holds():
-            raise NebiError(
-                "ROBOT_PAUSED",
-                f"Refusing to {refused}: the emergency stop is on.",
-                stage="motion",
-                hint="Ask the person to check the robot, then to click Resume in the cockpit.",
-            )
+            raise NebiRobotPausedError(refused)
 
     async def _request_ints(
         self, req_topic: str, rsp_topic: str, fields: tuple[str, ...], *, timeout: float, **kwargs: Any

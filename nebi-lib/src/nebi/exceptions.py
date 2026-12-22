@@ -96,6 +96,23 @@ class NebiFollowUnavailableError(NebiError):
         )
 
 
+class NebiRobotPausedError(NebiError):
+    """Raised for a request that moves the robot while an emergency stop holds (code `ROBOT_PAUSED`).
+
+    `refused` says what was asked, as a verb phrase ("stand up", "fold", "move"). The message and the hint are written here
+    and nowhere else: the cockpit gives them as they are, and the `nebi` command adds that no command releases the stop. Only
+    a person releases it, with Resume.
+    """
+
+    def __init__(self, refused: str) -> None:
+        super().__init__(
+            "ROBOT_PAUSED",
+            f"Refusing to {refused}: the emergency stop is on.",
+            stage="motion",
+            hint="Ask the person to check the robot, then to click Resume in the cockpit.",
+        )
+
+
 class NebiDiscoveryError(NebiError):
     """Raised when robot discovery or network interface binding fails."""
 

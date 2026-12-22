@@ -18,9 +18,10 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+import nebi
 import nebi.sim.robot as sim_robot
 from nebi import AsyncNebiClient
-from nebi.exceptions import NebiError, NebiRpcTimeoutError
+from nebi.exceptions import NebiError, NebiRobotPausedError, NebiRpcTimeoutError
 from nebi.simulator import MockNebiRobot
 from nebi.types import CameraSubMode, GameType, JoystickState, MissionId, PetSubMode, RobotPostureState, SpeedGear, StuntDirection
 
@@ -163,7 +164,7 @@ async def test_a_request_that_moves_the_robot_is_refused_and_sends_nothing_while
     before = await stopped(sim, robot, seen, folded=move.folded)
     posture = sim.posture_state
 
-    with pytest.raises(NebiError) as refused:
+    with pytest.raises(NebiRobotPausedError) as refused:
         await asked(robot, move.ask)
     assert refused.value.code == "ROBOT_PAUSED"
     assert "Resume" in refused.value.hint
@@ -203,7 +204,7 @@ async def test_the_other_requests_that_start_a_movement_are_refused_too_and_go_a
     mission = (sim.mission_id, sim.sub_mode)
 
     for name, (ask, _command) in OTHER_REQUESTS.items():
-        with pytest.raises(NebiError) as refused:
+        with pytest.raises(NebiRobotPausedError) as refused:
             await asked(robot, ask)
         assert refused.value.code == "ROBOT_PAUSED", name
         assert "Resume" in refused.value.hint, name
@@ -274,6 +275,15 @@ async def test_a_stop_is_named_before_the_posture_that_would_refuse_a_move_as_we
         with pytest.raises(NebiError) as refused:
             await ask()
         assert refused.value.code == "ROBOT_PAUSED"
+
+
+def test_the_refusal_is_one_error_with_one_text_that_the_package_exports() -> None:
+    err = NebiRobotPausedError("fold")
+    assert isinstance(err, NebiError)
+    assert (err.code, err.message) == ("ROBOT_PAUSED", "Refusing to fold: the emergency stop is on.")
+    assert "Resume" in err.hint
+    assert nebi.NebiRobotPausedError is NebiRobotPausedError
+    assert "NebiRobotPausedError" in nebi.__all__
 
 
 @pytest.mark.asyncio

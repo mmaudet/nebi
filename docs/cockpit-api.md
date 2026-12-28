@@ -40,10 +40,9 @@ Everything the cockpit page shows. `/ws/control` pushes the same object about 15
 
 - `connected`, and `connection`: the link, with its stage, its last error and the robot's address.
 - `telemetry`: what the robot reports. Null when no robot was connected. Two of its fields come from the robot's
-  scheduler status, and `docs/protocol/scheduler-status.md` says what is known of them. `ego_active` is true or false:
-  whether the robot's own interaction is on, apart from the mission. `obstacle_avoidance_flags` is a number, as the
-  robot sends it: nebi does not read its bits. Each is null, and not false or 0, while the robot's status does not carry
-  it.
+  scheduler status. `ego_active` is true or false: whether the robot's own interaction is on, apart from the mission.
+  `obstacle_avoidance_flags` is a number, as the robot sends it: nebi does not read its bits. Each is null, and not
+  false or 0, when the latest status does not carry it, and while no status of the session has come.
 - `video`: the frames decoded so far, and their size.
 - `control`: what keeps a lock or Spotlight alive, see `POST /api/control/heartbeat`.
 - `maintenance`: whether the server was started with `--allow-maintenance`.

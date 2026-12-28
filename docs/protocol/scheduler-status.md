@@ -35,22 +35,23 @@ About ten times a second, with a robot standing and one person in view. (observe
   [gesture](recordings.md), have no established cause. Nobody checked whether this flag has a part in them.
 - nebi keeps `ego_active` as `telemetry.ego_active`, true or false, and empty when a status does not carry the field,
   as it does for `is_paused`. `GET /api/status` has it in `telemetry`, the cockpit shows it as "Ego Mode" in the Robot
-  status of the System tab, and `nebi state` shows it as `ego_active`. (code, `_on_status_scheduler_status` in
+  status of the System tab, and `nebi state` shows it as `ego_active`, like the `state` that every reply carries, the
+  one of `nebi status` too. (code, `_on_status_scheduler_status` in
   [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `status_dict` in
   [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py), `renderStatusGrid` in
   [`telemetry.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/telemetry.js) and `compact_state` in
   [`views.py`](../../nebi-cli/src/nebi_cli/views.py); [issue 102][i102])
 - The notes of [open_ineb][ineb], read on a rooted robot, say that the robot accepts the follow that the motion command
   132 or 133 starts, on `/cmd/motion/play_cmd`, only with `ego_active` at 1, standing, and with a person locked a moment
-  before. Nobody checked this here: it is why the flag is shown, and the second part of [issue 102][i102] is meant to try
-  it. The repository has no licence, so nothing is copied from it. (assumption; section 5 of the notes)
+  before. Nobody checked this here: it is why the flag is shown, and the second part of [issue 102][i102] is meant to
+  try it. The repository has no licence, so nothing is copied from it. (assumption; section 5 of the notes)
 - `obstacle_avoidance_flags` is one byte of flags. Bit 0 says that obstacle avoidance was requested, bit 1 that it is in
   effect and bit 2 that the user's control interfered. Bit 3 says that the four-state representation is supported, which
   the reference does not explain, and bits 4 to 7 read 0. (documented, [scheduler status][sched])
 - nebi keeps the flags as the number that the robot sends, in `telemetry.obstacle_avoidance_flags`, and reads none of
-  its bits. It is empty when a status does not carry the field, and 0 is a reading. `GET /api/status` has it in
-  `telemetry`, the cockpit shows it as "Obstacle flags", and `nebi state` shows it as `obstacle_avoidance_flags`. (code,
-  same functions as for `ego_active`; [issue 102][i102])
+  its bits. It is empty when a status does not carry the field, and 0 is a reading. It is shown where `ego_active` is:
+  in `telemetry` of `GET /api/status`, in the cockpit as "Obstacle flags", and as `obstacle_avoidance_flags` in the
+  `state` of `nebi state` and of every other reply. (code, same functions as for `ego_active`; [issue 102][i102])
 
 ## The fields nebi does not read
 

@@ -8,6 +8,12 @@
 > V26.11.19.01; upstream says it was tested on an LZ110 on firmware V26.10.28. See
 > [ADR 0001](docs/adr/0001-maintained-fork.md) and the [upstream log](docs/upstream.md).
 
+> [!WARNING]
+> **This fork has checked nebi on firmware V26.11.19.01 only, and V26.12 cannot be undone, according to
+> [open_ineb](https://github.com/k5njm/open_ineb).** Decide before the Mondo app updates your robot. If yours already
+> runs V26.12, the [checklist](docs/guides/lz100-v26-12-checklist.md) says what to check and where to report. What
+> open_ineb says, and that nobody checked it, is in the [protocol note](docs/protocol/firmware-v26-12.md).
+
 **Control your Beni robot from your computer: a web cockpit, a JSON command line for scripts and AI agents, a Python
 SDK, and a cute robot voice.** Everything talks to the robot directly over your local network. No cloud, no phone app.
 
@@ -21,8 +27,9 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 
 > [!NOTE]
 > **Work in progress.** Not everything may work on your robot. The protocol was worked out independently, firmware
-> updates can change it, and some features are only tested in the simulator or on one robot (LZ110, firmware
-> V26.10.28). If something does nothing or fails, check [Limitations](#limitations) and please open an issue.
+> updates can change it, and some features are only tested in the simulator or on one robot (upstream's test: an LZ110
+> on firmware V26.10.28; this fork's: an LZ100 on V26.11.19.01). If something does nothing or fails, check
+> [Limitations](#limitations) and please open an issue.
 
 ## What you can do
 
@@ -175,13 +182,16 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 
 - Choreographed firmware motions (dances) and still photos can't be triggered from outside the official app on
   current firmware. Record a clip instead, or grab a frame from the live video.
-- Tested on the LZ110 with firmware V26.10.28. Other models and firmware versions may differ.
+- Upstream tested it on the LZ110 with firmware V26.10.28, and this fork on the LZ100 with firmware V26.11.19.01. Other
+  models and firmware versions may differ.
 
 ## Documentation
 
 - [Pairing the robot and joining your Wi-Fi](docs/guides/pairing-and-wifi.md): from the box to a connected cockpit
 - [Tracking a person](docs/guides/tracking.md): select someone, use Spotlight, and stop it
 - [The LZ100 on firmware V26.11](docs/guides/lz100-v26-11.md): what this robot does differently, and what was checked
+- [Checking nebi on firmware V26.12](docs/guides/lz100-v26-12-checklist.md): for an owner whose robot already runs it,
+  what to check and where to report
 - [Troubleshooting](docs/guides/troubleshooting.md): by symptom, with the cause, the fix and the source
 - [Protocol notes](docs/protocol/README.md): what the robot sends and expects, with what was checked on a robot
 

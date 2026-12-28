@@ -10,7 +10,7 @@ import socket as _socket
 import time
 from collections.abc import Callable
 from enum import IntEnum
-from typing import Any
+from typing import Any, TypeVar
 
 from nebi.catalog.faults import RECOVERY_HINTS
 from nebi.catalog.registry import CATALOG
@@ -33,6 +33,8 @@ _OTA_STAGES = {0: "idle", 1: "verifying", 2: "installing", 3: "completed", 4: "f
 TopicDecoder = Callable[[RobotTelemetrySnapshot, Any], None]
 TOPIC_DECODERS: dict[str, TopicDecoder] = {}
 
+_T = TypeVar("_T")
+
 
 def topic_decoder(topic: str) -> Callable[[TopicDecoder], TopicDecoder]:
     """Register `fn(snapshot, data)` as the decoder for `topic` (replaces an existing one)."""
@@ -49,6 +51,11 @@ def _enum_name(enum_cls: type[IntEnum], value: int, unknown_prefix: str) -> str:
         return enum_cls(value).name
     except ValueError:
         return f"{unknown_prefix}_{value}"
+
+
+def _reported(data: Any, field: str, as_type: Callable[[Any], _T]) -> _T | None:
+    """An optional field of a status as `as_type` reads it, or None when the status leaves it out: not reported is not 0."""
+    return as_type(getattr(data, field)) if data.HasField(field) else None
 
 
 _SUBMODE_ENUMS: dict[int, tuple[type[IntEnum], str]] = {
@@ -99,7 +106,9 @@ def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
     t.mission_id = int(d.current_mode)
     t.sub_mode = int(d.sub_mode)
     t.is_locked = bool(int(getattr(d, "is_locked", 0)))
-    t.is_paused = bool(d.is_paused) if d.HasField("is_paused") else None
+    t.is_paused = _reported(d, "is_paused", bool)
+    t.ego_active = _reported(d, "ego_active", bool)
+    t.obstacle_avoidance_flags = _reported(d, "obstacle_avoidance_flags", int)
     t.mission_name = _enum_name(MissionId, t.mission_id, "MISSION")
     t.sub_mode_name = _submode_label(t.mission_id, t.sub_mode)
 

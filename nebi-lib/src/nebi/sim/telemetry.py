@@ -80,6 +80,7 @@ def publish_slow_telemetry(robot: MockNebiRobot) -> None:
         ego_active=1 if (robot.mission_id == int(MissionId.CAMERA) and robot.sub_mode == int(CameraSubMode.EGO_INTERACTION)) else 0,
         is_locked=0 if robot.posture_state == RobotPostureState.BALANCING else 1,  # "not standing"
         is_paused=1 if robot.paused else 0,
+        obstacle_avoidance_flags=robot.obstacle_avoidance_flags,
     )
     robot.bus.publish(
         "/status/camera/status",

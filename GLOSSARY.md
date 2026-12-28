@@ -106,6 +106,17 @@ keeps it, and `NebiServerManager` does between two clients (`domains/_pause.py`,
 `exceptions.py`, `nebi-cockpit/src/nebi_cockpit/connection_manager.py`, `nebi-cli/src/nebi_cli/safety_ops.py`,
 `nebi-cli/src/nebi_cli/system_ops.py`, `docs/protocol/joystick-word.md`).
 
+**Ego flag**:
+`ego_active` in `/status/scheduler/status`: whether the robot's own interaction is on, apart from the mission (0 no, 1
+yes, in Mondo's reference). nebi keeps it as `ego_active` of the telemetry snapshot, true or false, and empty (None,
+null in the API, `--` on the page) while the latest status leaves it out or no status of the session has come. An LZ100
+read it at 1 in Camera Manual (observed, #10); what it reads otherwise, and whether the firmware sends a 0 or leaves the
+field out, was not checked. It is not the camera sub-mode 6, `EGO_INTERACTION`, that `nebi mode ego` and the cockpit's
+Pet mode button request: nebi confirms that request from the mission and the sub-mode of the status, and never reads the
+flag for it. Only the simulator ties the two, by reporting the flag at 1 in sub-mode 6 (`types.py`
+`RobotTelemetrySnapshot`, `telemetry.py`, `domains/motion.py` `start_ego_mode`, `sim/telemetry.py`,
+`docs/protocol/scheduler-status.md`).
+
 **Target**:
 A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id and a box in image
 coordinates from 0 to 1. `lock_target` takes the id of one of them and selects it by the position of its box, and

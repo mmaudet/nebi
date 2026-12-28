@@ -49,6 +49,12 @@ release.
 - nebi-cockpit: `serve --no-intercom-echo` starts the simulator without the echo of its intercom: its microphone no
   longer gives back, 360 ms later, what is said through its speaker, also for a simulator connected later from the
   page. The echo stays the default, and the room tone and the chirp every 3 s are there in both cases (#94).
+- nebi-lib, nebi-cockpit and nebi-cli: the telemetry keeps `ego_active` and `obstacle_avoidance_flags` of the robot's
+  scheduler status, and shows them: in `telemetry` of `/api/status`, in the Robot status of the cockpit's System tab
+  ("Ego active" and "Obstacle flags"), and in the `state` of `nebi state` and of every other reply. A field that a
+  status leaves out, or that the end of a session empties, is null (`--` on the page). The flags are the number that the
+  robot sends, and nothing reads their bits. The simulator reports 0 for them, or the number that a test sets (#102,
+  first part).
 
 ### Changed
 

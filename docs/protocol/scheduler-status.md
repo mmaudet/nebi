@@ -26,19 +26,44 @@ About ten times a second, with a robot standing and one person in view. (observe
   [issue 10][i10]) nebi keeps "nothing reported yet" apart from "not paused": until the robot sends the field,
   `is_paused` is empty. (code, `_on_status_scheduler_status` in
   [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py))
+- `ego_active` and `obstacle_avoidance_flags` are fields 8 and 9 of the schema. Nothing read them until
+  [issue 102][i102]. (code, `SchedulerStatusData` in
+  [`scheduler_status.proto`](../../nebi-lib/proto/md/protocol/status/scheduler_status.proto))
+- `ego_active` says whether the robot's autonomous interaction is on, apart from the mission: 0 no, 1 yes. (documented,
+  [scheduler status][sched]) It read 1 throughout the eye checks, in Camera Manual. (observed, LZ100 V26.11.19.01,
+  2026-12-19 and 2026-12-20, [comment 2 of issue 10][c2]) The jumps that nobody asked for, and the recordings of the
+  [gesture](recordings.md), have no established cause. Nobody checked whether this flag has a part in them.
+- nebi keeps `ego_active` as `telemetry.ego_active`, true or false. It is empty when the latest status does not carry
+  the field, and again when the session ends, as for `is_paused`: the page then shows `--`, and the API and `nebi state`
+  show null. `GET /api/status` has it in `telemetry`, the cockpit shows it as "Ego active" in the Robot status of the
+  System tab, and `nebi state` shows it as `ego_active`, like the `state` that every reply carries, the one of
+  `nebi status` too. (code, `_on_status_scheduler_status` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `_teardown_session_only` in
+  [`client.py`](../../nebi-lib/src/nebi/client.py), `status_dict` in
+  [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py), `renderStatusGrid` in
+  [`telemetry.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/telemetry.js) and `compact_state` in
+  [`views.py`](../../nebi-cli/src/nebi_cli/views.py); [issue 102][i102])
+- The notes of [open_ineb][ineb] say that the robot starts its own follow when it gets motion 132 (behind) or 133
+  (beside) on `/cmd/motion/play_cmd`, only with `ego_active` at 1 and a person locked a moment before, and that this
+  happens standing, with no driving input. The project is for rooted robots. Nobody checked any of it here: it is why
+  the flag is shown, and the second part of [issue 102][i102] is meant to try it. The repository has no licence, so
+  nothing is copied from it. (assumption; the follow, `ego_active` and the locked person: [section 5][ineb5];
+  standing: [section 1][ineb1]; rooted: the [README][ineb-readme])
+- `obstacle_avoidance_flags` is one byte of flags. Bit 0 says that obstacle avoidance was requested, bit 1 that it is in
+  effect and bit 2 that the user's control interfered. Bit 3 says that the four-state representation is supported, which
+  the reference does not explain, and bits 4 to 7 read 0. (documented, [scheduler status][sched])
+- nebi keeps the flags as the number that the robot sends, in `telemetry.obstacle_avoidance_flags`, and reads none of
+  its bits. It is empty like `ego_active` (`--` on the page, null in the API and in `nebi state`), and 0 is a reading.
+  It is shown where `ego_active` is: in `telemetry` of `GET /api/status`, in the cockpit as "Obstacle flags", and as
+  `obstacle_avoidance_flags` in the `state` of `nebi state` and of every other reply. (code, same functions as for
+  `ego_active`; [issue 102][i102])
 
 ## The fields nebi does not read
 
 - `request_source`: who asked for the mode, 0 a client, 1 the remote controller, 2 the voice, 3 the robot's own
   behaviour, 4 safety handling. (documented, [scheduler status][sched])
-- `ego_active`: whether the robot's autonomous interaction is on, apart from the mission. (documented,
-  [scheduler status][sched]) It read 1 throughout the eye checks, in Camera Manual. (observed, LZ100 V26.11.19.01,
-  2026-12-19 and 2026-12-20, [comment 2 of issue 10][c2]) The jumps that nobody asked for, and the recordings of the
-  [gesture](recordings.md), have no established cause. Nobody checked whether this flag has a part in them.
 - `sub_mode_state`: 14 bytes of extra state. In Follow, its first byte tells trailing from parallel. (documented,
   [scheduler status][sched] and [mission request][req])
-- `obstacle_avoidance_flags`: whether obstacle avoidance was requested, whether it is in effect, and whether the user's
-  control interfered. (documented, [scheduler status][sched])
 - `timestamp_ns`: the robot's own clock, in nanoseconds. (documented, [scheduler status][sched]) It counts from the
   robot's start: 135.8 s on a robot that had just started. (observed, LZ100 V26.11.19.01, 2026-12-20,
   [issue 54][i54]) Dating the eye frames on this clock instead of the host's made no difference to the eyes. (observed,
@@ -63,11 +88,25 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 - nebi also takes `is_locked` from `/status/function/status`, a topic that the reference does not list. What it says on
   an LZ100 was not recorded. (code, `_on_status_function_status` in
   [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 75][i75])
+- The simulator sets `ego_active` to 1 only in camera sub-mode 6, the ego interaction, and to 0 otherwise, where an
+  LZ100 read 1 in Camera Manual. It reports 0 for `obstacle_avoidance_flags`, or the number that a test sets, and models
+  none of the bits that the reference documents. So a test on the simulator says nothing about what either field reads
+  on a robot. No ticket yet. (code, `publish_slow_telemetry` in
+  [`sim/telemetry.py`](../../nebi-lib/src/nebi/sim/telemetry.py); observed, LZ100 V26.11.19.01, 2026-12-19 and
+  2026-12-20, [comment 2 of issue 10][c2]; documented, [scheduler status][sched])
 
 ## Not checked
 
 - What the scheduler status holds while nobody is in view.
 - What `request_source` reads when the robot starts a mode by itself.
+- Whether the firmware sends `ego_active` at 0 or leaves the field out when the flag is off, what it reads outside
+  Camera Manual, and what it reads in sub-mode 6: only a 1 was seen. The page shows `--` for a field that a status
+  leaves out, and off for a 0.
+- What an LZ100 reports in `obstacle_avoidance_flags`, if it sends the field at all, bit by bit, and whether bit 0
+  follows the `nav_flag` that nebi sends in the joystick word, where its speed gear sits (see the
+  [joystick word note](joystick-word.md#where-nebi-differs)).
+- Whether a follow, by camera sub-mode 2 or by motion 132 or 133, needs `ego_active` at 1, as the notes of open_ineb say
+  of the motions ([issue 102][i102]).
 
 [sched]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/scheduler/status
 [req]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request
@@ -75,4 +114,9 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [i54]: https://github.com/mmaudet/nebi/issues/54
 [i75]: https://github.com/mmaudet/nebi/issues/75
+[i102]: https://github.com/mmaudet/nebi/issues/102
 [c2]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7883837037
+[ineb]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md
+[ineb1]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#1-the-core-architecture-ego-mode--cmdmotionplay_cmd
+[ineb5]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#5-follow--tracking-mode-triggers-speed-obstacle-avoidance--stair-climbing
+[ineb-readme]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/README.md

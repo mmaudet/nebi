@@ -210,11 +210,25 @@ function renderHmsEvents(events) {
     : `<li><span class="tl-detail">No fault events since the cockpit connected.</span></li>`;
 }
 
+// A flag that the robot reports reads on or off; "--" when its status leaves it out (null), which is not off.
+const onOff = (flag) => (flag === true ? "on" : flag === false ? "off" : "--");
+
 export function renderStatusGrid(t) {
   const lnk = t.link || {};
+  // [label, value, optional hint: the tooltip shows the value, then the hint]
   const items = [
     ["Posture", t.posture_name],
     ["Mission", `${t.mission_name} · ${t.sub_mode_name}`],
+    [
+      "Ego active",
+      onOff(t.ego_active),
+      "ego_active: whether the robot's own interaction is on, apart from the mission. An LZ100 read it at 1 in Camera Manual.",
+    ],
+    [
+      "Obstacle flags",
+      t.obstacle_avoidance_flags ?? "--",
+      "obstacle_avoidance_flags, as the robot sends it. Its bits are not decoded here.",
+    ],
     ["Battery", `${t.battery_soc}% · ${(t.voltage_mv / 1000).toFixed(1)} V`],
     ["Power", t.docked ? "Docked" : t.charging && t.is_locked ? "Charging (Motion Locked)" : t.charging ? "Charging" : "On battery"],
     ["Body height", `${t.height_cm} cm`],
@@ -231,7 +245,10 @@ export function renderStatusGrid(t) {
     ["Firmware", t.firmware_version],
   ];
   $("status-grid").innerHTML = items
-    .map(([k, v]) => `<div class="kv" title="${esc(v)}"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
+    .map(
+      ([label, value, hint]) =>
+        `<div class="kv" title="${esc(hint ? `${value}\n${hint}` : value)}"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`,
+    )
     .join("");
 }
 

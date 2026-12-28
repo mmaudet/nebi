@@ -134,6 +134,7 @@ class MockNebiRobot:
         self.mission_id: int = int(MissionId.CAMERA)
         self.sub_mode: int = int(CameraSubMode.MANUAL)
         self.speed_gear: int = int(SpeedGear.STANDARD)
+        self.obstacle_avoidance_flags: int = 0  # the number it reports: no bit is modelled, nobody checked them on an LZ100
 
         # Battery & dock
         self.dock_x: float = 3.8

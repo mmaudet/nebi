@@ -19,6 +19,8 @@ link to them and never copy from them: each fact is written here in our own word
 - [Recordings](recordings.md): starting and stopping one, and the one that a hand gesture starts.
 - [Microphone source](microphone-source.md): which microphone the robot records the sound of its videos with, and what
   the cockpit's buttons send.
+- [Firmware V26.12](firmware-v26-12.md): what open_ineb says of its release, the Mondo app it needs and the
+  anti-rollback fuses it burns, and that nobody checked it.
 
 ## How a fact is written
 

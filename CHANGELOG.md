@@ -55,6 +55,10 @@ release.
   status leaves out, or that the end of a session empties, is null (`--` on the page). The flags are the number that the
   robot sends, and nothing reads their bits. The simulator reports 0 for them, or the number that a test sets (#102,
   first part).
+- A warning in the README and a section in the guide on the LZ100: this fork has checked nebi on firmware V26.11.19.01
+  only, and according to open_ineb V26.12 cannot be undone. `docs/guides/lz100-v26-12-checklist.md` is the checklist
+  for an owner whose robot runs V26.12: the command for the pairing, the connection, the telemetry, the eyes and the
+  voice, and where to report (#99).
 
 ### Changed
 

@@ -215,11 +215,15 @@ const onOff = (flag) => (flag === true ? "on" : flag === false ? "off" : "--");
 
 export function renderStatusGrid(t) {
   const lnk = t.link || {};
-  // [label, value, optional explanation: the tooltip shows the value, then the explanation]
+  // [label, value, optional hint: the tooltip shows the value, then the hint]
   const items = [
     ["Posture", t.posture_name],
     ["Mission", `${t.mission_name} · ${t.sub_mode_name}`],
-    ["Ego Mode", onOff(t.ego_active), "ego_active: whether the robot's own interaction is on, apart from the mission."],
+    [
+      "Ego active",
+      onOff(t.ego_active),
+      "ego_active: whether the robot's own interaction is on, apart from the mission. An LZ100 read it at 1 in Camera Manual.",
+    ],
     [
       "Obstacle flags",
       t.obstacle_avoidance_flags ?? "--",

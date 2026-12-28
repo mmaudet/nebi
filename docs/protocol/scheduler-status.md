@@ -83,11 +83,12 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 - nebi also takes `is_locked` from `/status/function/status`, a topic that the reference does not list. What it says on
   an LZ100 was not recorded. (code, `_on_status_function_status` in
   [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 75][i75])
-- The simulator sets `ego_active` to 1 only in camera sub-mode 6, the ego interaction, and to 0 otherwise. An LZ100 read
-  1 in Camera Manual, so a test on the simulator says nothing about what the flag reads on a robot. It reports 0 for
-  `obstacle_avoidance_flags`, or the number that a test sets, and models none of its bits. (code,
-  `publish_slow_telemetry` in [`sim/telemetry.py`](../../nebi-lib/src/nebi/sim/telemetry.py); observed, same source as
-  above)
+- The simulator sets `ego_active` to 1 only in camera sub-mode 6, the ego interaction, and to 0 otherwise, where an
+  LZ100 read 1 in Camera Manual. It reports 0 for `obstacle_avoidance_flags`, or the number that a test sets, and models
+  none of the bits that the reference documents. So a test on the simulator says nothing about what either field reads
+  on a robot. No ticket yet. (code, `publish_slow_telemetry` in
+  [`sim/telemetry.py`](../../nebi-lib/src/nebi/sim/telemetry.py); observed, LZ100 V26.11.19.01, 2026-12-19 and
+  2026-12-20, [comment 2 of issue 10][c2]; documented, [scheduler status][sched])
 
 ## Not checked
 

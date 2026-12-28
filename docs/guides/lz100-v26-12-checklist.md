@@ -1,9 +1,10 @@
 # Checking nebi on firmware V26.12
 
 This fork has checked nebi on firmware V26.11.19.01 only, and according to open_ineb a robot that is updated to V26.12
-cannot go back to V26.11 ([Firmware V26.12](lz100-v26-11.md#firmware-v2612)). This page is for an owner whose robot
-already runs V26.12, and it is no reason to update one. It gives a check for each part of nebi that V26.12 could
-break, with the command that runs it, what to look for and what it does to the robot. Reports go to [issue 99][i99].
+cannot go back to V26.11. (assumption; nobody checked it, see the [protocol note](../protocol/firmware-v26-12.md)) This
+page is for an owner whose robot already runs V26.12, and it is no reason to update one. It gives a check for each part
+of nebi that V26.12 could break, with the command that runs it, what to look for and what it does to the robot. Reports
+go to [issue 99][i99].
 
 Every step needs the robot, and every command prints JSON. What a command prints is read from nebi's code: nobody has
 run these steps on V26.12, so a result below is what nebi expects, and a result that differs is what to report. Start
@@ -38,10 +39,11 @@ nebi up --host 192.0.2.10               # use the lan_ip printed above
   the robot over your network. Your computer's Wi-Fi drops meanwhile, which is expected
   ([The four steps](pairing-and-wifi.md#the-four-steps)). **Expect:** `"ok": true`, then under `provision` a `lan_ip`
   and `md_ts_active` true, and a `lan_ping` with an `rtt_ms`.
-- `nebi up` opens the session that steps 3 to 5 use. **Expect:** `"ok": true`, and under `result`: `connected` true,
-  `stage` `connected` and `md_ts_active` true. A false `md_ts_active` means that the session is not encrypted.
-- **Robot:** nothing is asked to move or to speak. But connecting can stand a seated robot up, when Mondo's app or
-  another client left the robot with a stand/fold value other than the one that nebi starts from.
+- `nebi up` opens the connection that steps 3 to 5 use. **Expect:** `"ok": true`, and under `result`: `connected` true,
+  `stage` `connected` and `md_ts_active` true. A false `md_ts_active` means that the connection is not encrypted.
+- **Robot:** nothing is asked to move or to speak. But a robot can stand up when nebi connects. The robot keeps the last
+  value of the stand/fold latch that it received, from the Mondo app too, and nebi starts from the last value it sent to
+  that robot, or from 0 when it has none saved. So on a first run, a robot that the Mondo app left folded can stand up.
 - **Source:** `_run_setup_wifi` in `nebi_cli.tools`; `pair_ble_and_provision_home_wifi` in `nebi.onboarding`;
   `connect` in `nebi_cli.session_ops`; `_negotiate_security` in `nebi.client`; the module note of `nebi.latch`.
 
@@ -105,7 +107,7 @@ nebi info
 nebi down
 ```
 
-`nebi info` prints what you report, and `nebi down` ends the session. Neither moves the robot or makes it speak.
+`nebi info` prints what you report, and `nebi down` ends the connection. Neither moves the robot or makes it speak.
 Comment on [issue 99][i99] with:
 
 - the robot's model, LZ100 or LZ110, since the `model` field of `nebi info` is fixed text, and its exact firmware
@@ -118,8 +120,9 @@ Comment on [issue 99][i99] with:
   the voice, with the robot seated or standing.
 
 Leave out what names your robot and your home: the serial number (`nebi info` and `nebi state --full` print it), the
-hotspot's name and the Bluetooth address (`nebi pair-ble` and `nebi setup-wifi` print them), your Wi-Fi's name and your
-addresses. Quote the fields named above and not whole replies, and never paste `identity.json`
+hotspot's name and the Bluetooth address (`nebi pair-ble` and `nebi setup-wifi` print them), your Wi-Fi's name, your
+addresses, and the `identity_path` that `nebi pair-ble` prints, which is a path in your home folder. Quote the fields
+named above and not whole replies, and never paste `identity.json`
 ([What nebi keeps](pairing-and-wifi.md#what-nebi-keeps)).
 
 Source: `info` in `nebi_cli.perceive_ops`; `get_version` in `nebi.domains.system`; `RobotTelemetrySnapshot` in

@@ -56,9 +56,9 @@ release.
   robot sends, and nothing reads their bits. The simulator reports 0 for them, or the number that a test sets (#102,
   first part).
 - A warning in the README and a section in the guide on the LZ100: this fork has checked nebi on firmware V26.11.19.01
-  only, and according to open_ineb V26.12 cannot be undone. `docs/guides/lz100-v26-12-checklist.md` is the checklist
-  for an owner whose robot runs V26.12: the command for the pairing, the connection, the telemetry, the eyes and the
-  voice, and where to report (#99).
+  only, and according to open_ineb V26.12 cannot be undone. `docs/protocol/firmware-v26-12.md` is the protocol note with
+  what open_ineb says and that nobody checked it, and `docs/guides/lz100-v26-12-checklist.md` the checklist for an owner
+  whose robot runs V26.12, with where to report (#99).
 
 ### Changed
 
@@ -114,6 +114,8 @@ release.
   #19).
 - nebi-cli: `nebi pair-ble` and `nebi setup-wifi` print `password_set` instead of the password of the robot's hotspot,
   which `--show-secrets` prints (#26).
+- README: the two lines that name the robot that nebi was tested on say that the LZ110 with firmware V26.10.28 was
+  upstream's test, and name this fork's, an LZ100 with firmware V26.11.19.01 (#99).
 
 ### Removed
 

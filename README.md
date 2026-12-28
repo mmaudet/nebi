@@ -9,12 +9,10 @@
 > [ADR 0001](docs/adr/0001-maintained-fork.md) and the [upstream log](docs/upstream.md).
 
 > [!WARNING]
-> **This fork has checked nebi on firmware V26.11.19.01 only, and according to open_ineb, V26.12 cannot be undone.**
-> The notes of [open_ineb](https://github.com/k5njm/open_ineb) say that V26.12 burns anti-rollback eFuses, so a robot
-> updated to it cannot go back to V26.11 ([its firmware changelog](https://github.com/k5njm/open_ineb/blob/130d29426655444ac4c2ff62bc1082a67c46be28/docs/firmware_changelog.md)).
-> Nothing here checked that, nor whether pairing, the connection, the telemetry, the eyes and the voice work on V26.12.
-> Decide before the Mondo app updates your robot. If yours already runs V26.12, the
-> [checklist](docs/guides/lz100-v26-12-checklist.md) says what to check and where to report.
+> **This fork has checked nebi on firmware V26.11.19.01 only, and V26.12 cannot be undone, according to
+> [open_ineb](https://github.com/k5njm/open_ineb).** Decide before the Mondo app updates your robot. If yours already
+> runs V26.12, the [checklist](docs/guides/lz100-v26-12-checklist.md) says what to check and where to report. What
+> open_ineb says, and that nobody checked it, is in the [protocol note](docs/protocol/firmware-v26-12.md).
 
 **Control your Beni robot from your computer: a web cockpit, a JSON command line for scripts and AI agents, a Python
 SDK, and a cute robot voice.** Everything talks to the robot directly over your local network. No cloud, no phone app.
@@ -29,8 +27,9 @@ SDK, and a cute robot voice.** Everything talks to the robot directly over your 
 
 > [!NOTE]
 > **Work in progress.** Not everything may work on your robot. The protocol was worked out independently, firmware
-> updates can change it, and some features are only tested in the simulator or on one robot (LZ110, firmware
-> V26.10.28). If something does nothing or fails, check [Limitations](#limitations) and please open an issue.
+> updates can change it, and some features are only tested in the simulator or on one robot (upstream's test: an LZ110
+> on firmware V26.10.28; this fork's: an LZ100 on V26.11.19.01). If something does nothing or fails, check
+> [Limitations](#limitations) and please open an issue.
 
 ## What you can do
 
@@ -183,7 +182,8 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 
 - Choreographed firmware motions (dances) and still photos can't be triggered from outside the official app on
   current firmware. Record a clip instead, or grab a frame from the live video.
-- Tested on the LZ110 with firmware V26.10.28. Other models and firmware versions may differ.
+- Upstream tested it on the LZ110 with firmware V26.10.28, and this fork on the LZ100 with firmware V26.11.19.01. Other
+  models and firmware versions may differ.
 
 ## Documentation
 

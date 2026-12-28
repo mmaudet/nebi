@@ -709,9 +709,11 @@ class AsyncNebiClient:
         await self.media_http.close()
         await self.ota_http.close()
         self._transports_closed = True
-        # posture/lift/pause telemetry from the old session must not be trusted by the next one
+        # posture/lift/pause telemetry from the old session must not be trusted by the next one, nor the scheduler's other fields
         self.telemetry.robot_state_ts = 0.0
         self.telemetry.is_paused = None
+        self.telemetry.ego_active = None
+        self.telemetry.obstacle_avoidance_flags = None
         self.motion.session_ended()
 
     def _reconnect_for_stop(self) -> None:

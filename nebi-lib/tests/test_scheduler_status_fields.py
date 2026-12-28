@@ -119,3 +119,24 @@ def test_the_obstacle_avoidance_flags_are_the_number_the_robot_sends_whole(sent:
     message.data.obstacle_avoidance_flags = sent
     apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
     assert telemetry.obstacle_avoidance_flags == sent
+
+
+@pytest.mark.asyncio
+async def test_a_session_that_ends_leaves_both_fields_unknown_like_the_pause(sim) -> None:
+    """What the last status said is not what the robot does now: until the next session's first status, nothing is reported."""
+    robot = AsyncNebiClient(**sim.client_kwargs())
+    await robot.connect()
+    try:
+        assert (await robot.motion.start_ego_mode())["entered"] is True
+        sim.obstacle_avoidance_flags = 0b0101
+        await wait_until(
+            lambda: robot.telemetry.ego_active is True
+            and robot.telemetry.obstacle_avoidance_flags == 0b0101
+            and robot.telemetry.is_paused is False
+        )
+    finally:
+        await robot.close()
+
+    assert robot.telemetry.is_paused is None
+    assert robot.telemetry.ego_active is None
+    assert robot.telemetry.obstacle_avoidance_flags is None

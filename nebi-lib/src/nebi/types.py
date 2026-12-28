@@ -546,6 +546,7 @@ class RobotTelemetrySnapshot:
     sub_mode_name: str = "MANUAL"
     is_locked: bool = False
     is_paused: bool | None = None  # the emergency stop's pause; None until the robot reports it (it may never do so)
+    ego_active: bool | None = None  # the robot's own interaction is on, apart from the mission; None while a status leaves it out
 
     # Battery / PMU
     battery_soc: int = 88

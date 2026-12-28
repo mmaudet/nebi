@@ -33,11 +33,13 @@ About ten times a second, with a robot standing and one person in view. (observe
   [scheduler status][sched]) It read 1 throughout the eye checks, in Camera Manual. (observed, LZ100 V26.11.19.01,
   2026-12-19 and 2026-12-20, [comment 2 of issue 10][c2]) The jumps that nobody asked for, and the recordings of the
   [gesture](recordings.md), have no established cause. Nobody checked whether this flag has a part in them.
-- nebi keeps `ego_active` as `telemetry.ego_active`, true or false, and empty when a status does not carry the field,
-  as it does for `is_paused`. `GET /api/status` has it in `telemetry`, the cockpit shows it as "Ego Mode" in the Robot
-  status of the System tab, and `nebi state` shows it as `ego_active`, like the `state` that every reply carries, the
-  one of `nebi status` too. (code, `_on_status_scheduler_status` in
-  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `status_dict` in
+- nebi keeps `ego_active` as `telemetry.ego_active`, true or false. It is empty when the latest status does not carry
+  the field, and again when the session ends, as for `is_paused`: the page then shows `--`, and the API and `nebi state`
+  show null. `GET /api/status` has it in `telemetry`, the cockpit shows it as "Ego active" in the Robot status of the
+  System tab, and `nebi state` shows it as `ego_active`, like the `state` that every reply carries, the one of
+  `nebi status` too. (code, `_on_status_scheduler_status` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `_teardown_session_only` in
+  [`client.py`](../../nebi-lib/src/nebi/client.py), `status_dict` in
   [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py), `renderStatusGrid` in
   [`telemetry.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/telemetry.js) and `compact_state` in
   [`views.py`](../../nebi-cli/src/nebi_cli/views.py); [issue 102][i102])
@@ -51,9 +53,10 @@ About ten times a second, with a robot standing and one person in view. (observe
   effect and bit 2 that the user's control interfered. Bit 3 says that the four-state representation is supported, which
   the reference does not explain, and bits 4 to 7 read 0. (documented, [scheduler status][sched])
 - nebi keeps the flags as the number that the robot sends, in `telemetry.obstacle_avoidance_flags`, and reads none of
-  its bits. It is empty when a status does not carry the field, and 0 is a reading. It is shown where `ego_active` is:
-  in `telemetry` of `GET /api/status`, in the cockpit as "Obstacle flags", and as `obstacle_avoidance_flags` in the
-  `state` of `nebi state` and of every other reply. (code, same functions as for `ego_active`; [issue 102][i102])
+  its bits. It is empty like `ego_active` (`--` on the page, null in the API and in `nebi state`), and 0 is a reading.
+  It is shown where `ego_active` is: in `telemetry` of `GET /api/status`, in the cockpit as "Obstacle flags", and as
+  `obstacle_avoidance_flags` in the `state` of `nebi state` and of every other reply. (code, same functions as for
+  `ego_active`; [issue 102][i102])
 
 ## The fields nebi does not read
 
@@ -96,10 +99,11 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 
 - What the scheduler status holds while nobody is in view.
 - What `request_source` reads when the robot starts a mode by itself.
-- What `ego_active` reads on an LZ100 when it is not in Camera Manual, and what it reads in sub-mode 6. Only a 1 is
-  recorded.
-- What an LZ100 reports in `obstacle_avoidance_flags`, bit by bit, and whether bit 0 follows the `nav_flag` that nebi
-  sends in the joystick word, where its speed gear sits (see the
+- Whether the firmware sends `ego_active` at 0 or leaves the field out when the flag is off, what it reads outside
+  Camera Manual, and what it reads in sub-mode 6: only a 1 was seen. The page shows `--` for a field that a status
+  leaves out, and off for a 0.
+- What an LZ100 reports in `obstacle_avoidance_flags`, if it sends the field at all, bit by bit, and whether bit 0
+  follows the `nav_flag` that nebi sends in the joystick word, where its speed gear sits (see the
   [joystick word note](joystick-word.md#where-nebi-differs)).
 - Whether a follow, by camera sub-mode 2 or by motion 132 or 133, needs `ego_active` at 1, as the notes of open_ineb say
   of the motions ([issue 102][i102]).

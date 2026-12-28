@@ -41,10 +41,12 @@ About ten times a second, with a robot standing and one person in view. (observe
   [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py), `renderStatusGrid` in
   [`telemetry.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/telemetry.js) and `compact_state` in
   [`views.py`](../../nebi-cli/src/nebi_cli/views.py); [issue 102][i102])
-- The notes of [open_ineb][ineb], read on a rooted robot, say that the robot accepts the follow that the motion command
-  132 or 133 starts, on `/cmd/motion/play_cmd`, only with `ego_active` at 1, standing, and with a person locked a moment
-  before. Nobody checked this here: it is why the flag is shown, and the second part of [issue 102][i102] is meant to
-  try it. The repository has no licence, so nothing is copied from it. (assumption; section 5 of the notes)
+- The notes of [open_ineb][ineb] say that the robot starts its own follow when it gets motion 132 (behind) or 133
+  (beside) on `/cmd/motion/play_cmd`, only with `ego_active` at 1 and a person locked a moment before, and that this
+  happens standing, with no driving input. The project is for rooted robots. Nobody checked any of it here: it is why
+  the flag is shown, and the second part of [issue 102][i102] is meant to try it. The repository has no licence, so
+  nothing is copied from it. (assumption; the follow, `ego_active` and the locked person: [section 5][ineb5];
+  standing: [section 1][ineb1]; rooted: the [README][ineb-readme])
 - `obstacle_avoidance_flags` is one byte of flags. Bit 0 says that obstacle avoidance was requested, bit 1 that it is in
   effect and bit 2 that the user's control interfered. Bit 3 says that the four-state representation is supported, which
   the reference does not explain, and bits 4 to 7 read 0. (documented, [scheduler status][sched])
@@ -99,8 +101,8 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 - What an LZ100 reports in `obstacle_avoidance_flags`, bit by bit, and whether bit 0 follows the `nav_flag` that nebi
   sends in the joystick word, where its speed gear sits (see the
   [joystick word note](joystick-word.md#where-nebi-differs)).
-- Whether a follow, by camera sub-mode 2 or by motion 132, needs `ego_active` at 1, as the notes of open_ineb say of the
-  second ([issue 102][i102]).
+- Whether a follow, by camera sub-mode 2 or by motion 132 or 133, needs `ego_active` at 1, as the notes of open_ineb say
+  of the motions ([issue 102][i102]).
 
 [sched]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/scheduler/status
 [req]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request
@@ -110,4 +112,7 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i102]: https://github.com/mmaudet/nebi/issues/102
 [c2]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7883837037
-[ineb]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#5-follow--tracking-mode-triggers-speed-obstacle-avoidance--stair-climbing
+[ineb]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md
+[ineb1]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#1-the-core-architecture-ego-mode--cmdmotionplay_cmd
+[ineb5]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#5-follow--tracking-mode-triggers-speed-obstacle-avoidance--stair-climbing
+[ineb-readme]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/README.md

@@ -1,9 +1,10 @@
-"""`nebi state` and `nebi status` show `ego_active` and `obstacle_avoidance_flags` of the robot's scheduler status (https://github.com/mmaudet/nebi/issues/102).
+"""`nebi state` and `nebi status` show `ego_active` and `obstacle_avoidance_flags` of the robot's scheduler status.
 
-Every reply carries the compact `state`, and it has both fields. `nebi status` prints it next to the daemon's own status, which has
-no telemetry, and `nebi state --full`, the whole telemetry, has the fields too. The flags are the number that the robot sends:
-nothing reads their bits. The robot is the simulator, which reports `ego_active` 1 in the ego interaction (camera sub-mode 6) and 0
-otherwise, and the flags that a test tells it to report.
+See https://github.com/mmaudet/nebi/issues/102. Every reply carries the compact `state`, and it has both fields.
+`nebi status` prints it next to the daemon's own status, which has no telemetry, and `nebi state --full`, the whole
+telemetry, has the fields too. The flags are the number that the robot sends: nothing reads their bits. The robot is the
+simulator, which reports `ego_active` 1 in the ego interaction (camera sub-mode 6) and 0 otherwise, and the flags that a
+test tells it to report.
 """
 
 from __future__ import annotations
@@ -62,12 +63,12 @@ def test_state_shows_ego_active_and_the_obstacle_avoidance_flags_as_the_robot_re
 def test_status_shows_them_too_in_the_state_that_its_reply_carries(daemon: tuple[Call, AgentRuntime]) -> None:
     call, runtime = daemon
 
-    def both() -> tuple[object, object]:
+    def ego_and_flags() -> tuple[object, object]:
         state = call("status")["state"]
         return state["ego_active"], state["obstacle_avoidance_flags"]
 
-    wait_until(lambda: both() == (False, 0))
+    wait_until(lambda: ego_and_flags() == (False, 0))
 
     assert call("mode", mode="ego")["ok"]
     runtime.manager.simulator.obstacle_avoidance_flags = 0b0101
-    wait_until(lambda: both() == (True, 5))
+    wait_until(lambda: ego_and_flags() == (True, 5))

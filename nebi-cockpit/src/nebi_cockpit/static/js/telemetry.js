@@ -245,7 +245,10 @@ export function renderStatusGrid(t) {
     ["Firmware", t.firmware_version],
   ];
   $("status-grid").innerHTML = items
-    .map(([k, v, why]) => `<div class="kv" title="${esc(why ? `${v}\n${why}` : v)}"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`)
+    .map(
+      ([label, value, hint]) =>
+        `<div class="kv" title="${esc(hint ? `${value}\n${hint}` : value)}"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`,
+    )
     .join("");
 }
 

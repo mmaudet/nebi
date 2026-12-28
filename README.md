@@ -8,6 +8,14 @@
 > V26.11.19.01; upstream says it was tested on an LZ110 on firmware V26.10.28. See
 > [ADR 0001](docs/adr/0001-maintained-fork.md) and the [upstream log](docs/upstream.md).
 
+> [!WARNING]
+> **This fork has checked nebi on firmware V26.11.19.01 only, and according to open_ineb, V26.12 cannot be undone.**
+> The notes of [open_ineb](https://github.com/k5njm/open_ineb) say that V26.12 burns anti-rollback eFuses, so a robot
+> updated to it cannot go back to V26.11 ([its firmware changelog](https://github.com/k5njm/open_ineb/blob/130d29426655444ac4c2ff62bc1082a67c46be28/docs/firmware_changelog.md)).
+> Nothing here checked that, nor whether pairing, the connection, the telemetry, the eyes and the voice work on V26.12.
+> Decide before the Mondo app updates your robot. If yours already runs V26.12, the
+> [checklist](docs/guides/lz100-v26-12-checklist.md) says what to check and where to report.
+
 **Control your Beni robot from your computer: a web cockpit, a JSON command line for scripts and AI agents, a Python
 SDK, and a cute robot voice.** Everything talks to the robot directly over your local network. No cloud, no phone app.
 
@@ -182,6 +190,8 @@ Add your own commands, cockpit panels, voices or sensors with an extension: see 
 - [Pairing the robot and joining your Wi-Fi](docs/guides/pairing-and-wifi.md): from the box to a connected cockpit
 - [Tracking a person](docs/guides/tracking.md): select someone, use Spotlight, and stop it
 - [The LZ100 on firmware V26.11](docs/guides/lz100-v26-11.md): what this robot does differently, and what was checked
+- [Checking nebi on firmware V26.12](docs/guides/lz100-v26-12-checklist.md): for an owner whose robot already runs it,
+  what to check and where to report
 - [Troubleshooting](docs/guides/troubleshooting.md): by symptom, with the cause, the fix and the source
 - [Protocol notes](docs/protocol/README.md): what the robot sends and expects, with what was checked on a robot
 

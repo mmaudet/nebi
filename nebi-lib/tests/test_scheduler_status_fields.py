@@ -83,3 +83,39 @@ def test_a_status_without_ego_active_does_not_say_that_the_robot_is_not_in_ego_m
     message.data.ClearField("ego_active")  # the telemetry says what the latest status says, as it does for the pause
     apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
     assert telemetry.ego_active is None
+
+
+@pytest.mark.asyncio
+async def test_the_telemetry_keeps_the_obstacle_avoidance_flags_as_the_number_the_robot_sends(sim, robot) -> None:
+    await wait_until(lambda: robot.telemetry.obstacle_avoidance_flags == 0)  # the simulator sets no flag
+
+    sim.obstacle_avoidance_flags = 0b1011  # what the robot would send: nebi keeps the number, and decodes none of its bits
+    await wait_until(lambda: robot.telemetry.obstacle_avoidance_flags == 0b1011)
+
+    sim.obstacle_avoidance_flags = 0
+    await wait_until(lambda: robot.telemetry.obstacle_avoidance_flags == 0)
+
+
+def test_a_status_without_the_obstacle_avoidance_flags_leaves_them_unknown_and_zero_is_a_reading() -> None:
+    telemetry = RobotTelemetrySnapshot()
+    assert telemetry.obstacle_avoidance_flags is None, "nothing was reported yet"
+    message = scheduler_status()
+    apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
+    assert telemetry.obstacle_avoidance_flags is None
+
+    message.data.obstacle_avoidance_flags = 0
+    apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
+    assert telemetry.obstacle_avoidance_flags == 0 and telemetry.obstacle_avoidance_flags is not None
+
+    message.data.ClearField("obstacle_avoidance_flags")
+    apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
+    assert telemetry.obstacle_avoidance_flags is None
+
+
+@pytest.mark.parametrize("sent", [0b0001, 0b0101, 0b1111, 0b1111_0011, 0xFF])
+def test_the_obstacle_avoidance_flags_are_the_number_the_robot_sends_whole(sent: int) -> None:
+    telemetry = RobotTelemetrySnapshot()
+    message = scheduler_status()
+    message.data.obstacle_avoidance_flags = sent
+    apply_topic_message(telemetry, SCHEDULER_STATUS, message.data)
+    assert telemetry.obstacle_avoidance_flags == sent

@@ -101,6 +101,7 @@ def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
     t.is_locked = bool(int(getattr(d, "is_locked", 0)))
     t.is_paused = bool(d.is_paused) if d.HasField("is_paused") else None
     t.ego_active = bool(d.ego_active) if d.HasField("ego_active") else None
+    t.obstacle_avoidance_flags = int(d.obstacle_avoidance_flags) if d.HasField("obstacle_avoidance_flags") else None
     t.mission_name = _enum_name(MissionId, t.mission_id, "MISSION")
     t.sub_mode_name = _submode_label(t.mission_id, t.sub_mode)
 

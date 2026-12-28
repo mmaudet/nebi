@@ -547,6 +547,7 @@ class RobotTelemetrySnapshot:
     is_locked: bool = False
     is_paused: bool | None = None  # the emergency stop's pause; None until the robot reports it (it may never do so)
     ego_active: bool | None = None  # the robot's own interaction is on, apart from the mission; None while a status leaves it out
+    obstacle_avoidance_flags: int | None = None  # as the robot sends it, bits not decoded; None while a status leaves it out
 
     # Battery / PMU
     battery_soc: int = 88

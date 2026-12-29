@@ -324,7 +324,7 @@ class PetCommands(CommandGroup):
         faces, rec = await self._faces_in_view()
         db = await asyncio.to_thread(_load_json, FACES_FILE, {})
 
-        def match_all() -> list[dict[str, Any]]:
+        def match_and_estimate_gaze() -> list[dict[str, Any]]:
             seen = []
             for f in faces:
                 best, score = None, 0.0
@@ -340,7 +340,7 @@ class PetCommands(CommandGroup):
                              "looking_at_robot": gaze.looking})
             return seen
 
-        seen = await asyncio.to_thread(match_all)
+        seen = await asyncio.to_thread(match_and_estimate_gaze)
         names = [s["name"] or "someone unknown" for s in seen]
         summary = "no faces in view" if not seen else "sees " + ", ".join(_describe_face(n, s) for n, s in zip(names, seen, strict=True))
         hint = "Introduce an unknown face with `nebi meet <name>`." if any(s["name"] is None for s in seen) else None

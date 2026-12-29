@@ -186,22 +186,22 @@ def _clamp(value: float, limit: float) -> float:
 def estimate_head_gaze(detection: FaceDetection, limits: LookingLimits = DEFAULT_LOOKING_LIMITS) -> HeadGaze:
     """The yaw and the pitch of the head of one face, and whether it looks at the robot under `limits`."""
     points = detection.points
-    rx, ry = points.right_eye
-    lx, ly = points.left_eye
-    nx, ny = points.nose_tip
+    right_eye_x, right_eye_y = points.right_eye
+    left_eye_x, left_eye_y = points.left_eye
+    nose_x, nose_y = points.nose_tip
     mouth_right_y = points.right_mouth_corner[1]
     mouth_left_y = points.left_mouth_corner[1]
 
-    eye_mid_x = 0.5 * (rx + lx)
-    eye_mid_y = 0.5 * (ry + ly)
+    eye_mid_x = 0.5 * (right_eye_x + left_eye_x)
+    eye_mid_y = 0.5 * (right_eye_y + left_eye_y)
     mouth_mid_y = 0.5 * (mouth_right_y + mouth_left_y)
-    eye_dist = max(MIN_EYE_DISTANCE_PX, math.hypot(lx - rx, ly - ry))
+    eye_dist = max(MIN_EYE_DISTANCE_PX, math.hypot(left_eye_x - right_eye_x, left_eye_y - right_eye_y))
     eye_to_mouth = max(MIN_EYE_TO_MOUTH_PX, mouth_mid_y - eye_mid_y)
 
-    nose_dx_norm = (nx - eye_mid_x) / eye_dist
+    nose_dx_norm = (nose_x - eye_mid_x) / eye_dist
     yaw_deg = _clamp(nose_dx_norm * YAW_DEG_PER_EYE_DISTANCE, YAW_LIMIT_DEG)
 
-    nose_v_ratio = (ny - eye_mid_y) / eye_to_mouth
+    nose_v_ratio = (nose_y - eye_mid_y) / eye_to_mouth
     pitch_deg = _clamp((NEUTRAL_NOSE_RATIO - nose_v_ratio) * PITCH_DEG_PER_RATIO, PITCH_LIMIT_DEG)
 
     looking = abs(yaw_deg) <= limits.max_yaw_deg and pitch_deg <= limits.max_pitch_deg and detection.score >= limits.min_score

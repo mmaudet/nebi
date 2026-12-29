@@ -68,13 +68,16 @@ def test_a_face_turned_right_has_a_positive_yaw_and_does_not_look_at_the_robot()
 
 def test_a_small_turn_still_looks_at_the_robot() -> None:
     # nose 20 px off the middle: 20 / 100 * 92 = 18.4, under the 22 degrees
-    assert gaze_of(nose_at(130.0, 144.0)).yaw_deg == pytest.approx(-18.4)
-    assert gaze_of(nose_at(130.0, 144.0)).looking is True
-    assert gaze_of(nose_at(170.0, 144.0)).yaw_deg == pytest.approx(18.4)
-    assert gaze_of(nose_at(170.0, 144.0)).looking is True
+    to_the_left = gaze_of(nose_at(130.0, 144.0))
+    assert to_the_left.yaw_deg == pytest.approx(-18.4)
+    assert to_the_left.looking is True
+    to_the_right = gaze_of(nose_at(170.0, 144.0))
+    assert to_the_right.yaw_deg == pytest.approx(18.4)
+    assert to_the_right.looking is True
     # 25 px: 25 / 100 * 92 = 23, over the 22 degrees
-    assert gaze_of(nose_at(175.0, 144.0)).yaw_deg == pytest.approx(23.0)
-    assert gaze_of(nose_at(175.0, 144.0)).looking is False
+    too_far = gaze_of(nose_at(175.0, 144.0))
+    assert too_far.yaw_deg == pytest.approx(23.0)
+    assert too_far.looking is False
 
 
 def test_a_head_tilted_down_at_the_robot_has_a_negative_pitch_and_still_looks() -> None:

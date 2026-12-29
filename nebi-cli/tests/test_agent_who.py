@@ -68,7 +68,9 @@ class FakeRecognizer:
         return row
 
     def feature(self, row: Any) -> Any:
-        return np.array([ALICE_FEATURE if row[0] == 250 else STRANGER_FEATURE], dtype=np.float32)
+        """Alice's feature for the face of ROW_MIDDLE, a stranger's for any other face."""
+        is_alice = np.array_equal(row, np.asarray(ROW_MIDDLE, dtype=np.float32))
+        return np.array([ALICE_FEATURE if is_alice else STRANGER_FEATURE], dtype=np.float32)
 
     def match(self, a: Any, b: Any, flag: int) -> float:
         return float(np.dot(a.ravel(), b.ravel()))  # the cosine of two features of length 1

@@ -59,6 +59,7 @@ __all__ = [
     "LOOKING_MAX_PITCH_DEG",
     "LOOKING_MAX_YAW_DEG",
     "LOOKING_MIN_SCORE",
+    "FaceDetection",
     "FacePoints",
     "HeadGaze",
     "estimate_head_gaze",
@@ -110,21 +111,37 @@ class FacePoints:
     right_mouth_corner: Point
     left_mouth_corner: Point
 
+
+# A row of what OpenCV's `FaceDetectorYN.detect` returns for a face holds 15 numbers: the box (x, y, width, height), the x and y
+# of the right eye, the left eye, the tip of the nose, the right corner of the mouth and the left corner of the mouth, in that
+# order, then the score. The order is the one that OpenCV documents in modules/objdetect/include/opencv2/objdetect/face.hpp
+# (https://github.com/opencv/opencv). `FaceDetection.from_yunet_row` is the one place that reads it.
+_YUNET_ROW_LENGTH = 15
+
+
+@dataclass(frozen=True)
+class FaceDetection:
+    """One face that YuNet finds, as far as the head gaze needs it: its five points and its score, from 0 to 1."""
+
+    points: FacePoints
+    score: float
+
     @classmethod
-    def from_yunet_row(cls, row: Sequence[float]) -> FacePoints:
-        """The points of one row of what OpenCV's `FaceDetectorYN.detect` returns for a face. A row holds 15 numbers: the box
-        (x, y, width, height), the x and y of the right eye, the left eye, the tip of the nose, the right corner of the mouth
-        and the left corner of the mouth, in that order, then the score. The order is the one that OpenCV documents in
-        modules/objdetect/include/opencv2/objdetect/face.hpp (https://github.com/opencv/opencv)."""
-        if len(row) < 14:
-            raise ValueError(f"a row of YuNet holds 15 numbers, with the five points at 4 to 13: this one holds {len(row)}")
-        return cls(
+    def from_yunet_row(cls, row: Sequence[float]) -> FaceDetection:
+        """The points and the score of one row of what OpenCV's `FaceDetectorYN.detect` returns for a face."""
+        if len(row) < _YUNET_ROW_LENGTH:
+            raise ValueError(
+                f"a row of YuNet holds {_YUNET_ROW_LENGTH} numbers, with the five points at 4 to 13 and the score at 14: "
+                f"this one holds {len(row)}"
+            )
+        points = FacePoints(
             right_eye=(float(row[4]), float(row[5])),
             left_eye=(float(row[6]), float(row[7])),
             nose_tip=(float(row[8]), float(row[9])),
             right_mouth_corner=(float(row[10]), float(row[11])),
             left_mouth_corner=(float(row[12]), float(row[13])),
         )
+        return cls(points=points, score=float(row[14]))
 
 
 @dataclass(frozen=True)
@@ -141,8 +158,7 @@ def _clamp(value: float, limit: float) -> float:
 
 
 def estimate_head_gaze(
-    points: FacePoints,
-    score: float,
+    detection: FaceDetection,
     *,
     max_yaw_deg: float = LOOKING_MAX_YAW_DEG,
     max_pitch_deg: float = LOOKING_MAX_PITCH_DEG,
@@ -150,9 +166,10 @@ def estimate_head_gaze(
 ) -> HeadGaze:
     """The yaw and the pitch of the head of one face, and whether it looks at the robot.
 
-    `score` is YuNet's score for the face. `max_yaw_deg`, `max_pitch_deg` and `min_score` decide when the face looks: they are
-    what to change to calibrate it. The pitch limit is signed (up is positive), so a negative one asks for a head tilted down.
+    `max_yaw_deg`, `max_pitch_deg` and `min_score` decide when the face looks: they are what to change to calibrate it. The
+    pitch limit is signed (up is positive), so a negative one asks for a head tilted down.
     """
+    points = detection.points
     rx, ry = points.right_eye
     lx, ly = points.left_eye
     nx, ny = points.nose_tip
@@ -171,5 +188,5 @@ def estimate_head_gaze(
     nose_v_ratio = (ny - eye_mid_y) / eye_to_mouth
     pitch_deg = _clamp((NEUTRAL_NOSE_RATIO - nose_v_ratio) * PITCH_DEG_PER_RATIO, PITCH_LIMIT_DEG)
 
-    looking = abs(yaw_deg) <= max_yaw_deg and pitch_deg <= max_pitch_deg and score >= min_score
+    looking = abs(yaw_deg) <= max_yaw_deg and pitch_deg <= max_pitch_deg and detection.score >= min_score
     return HeadGaze(yaw_deg=yaw_deg, pitch_deg=pitch_deg, looking=looking)

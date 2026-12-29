@@ -20,7 +20,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from nebi_cli.head_gaze import FacePoints, estimate_head_gaze
+from nebi_cli.head_gaze import FaceDetection, FacePoints, HeadGaze, estimate_head_gaze
 
 SCORE = 0.9  # above the 0.56 that a face needs, unless a test is about the score
 
@@ -37,8 +37,13 @@ def nose_at(x: float, y: float) -> FacePoints:
     return replace(STRAIGHT, nose_tip=(x, y))
 
 
+def gaze_of(points: FacePoints, score: float = SCORE, **limits: float) -> HeadGaze:
+    """The head gaze of a face with these points and this score, under limits of looking given by keyword."""
+    return estimate_head_gaze(FaceDetection(points, score), **limits)
+
+
 def test_a_face_turned_to_the_camera_looks_at_the_robot() -> None:
-    gaze = estimate_head_gaze(STRAIGHT, SCORE)
+    gaze = gaze_of(STRAIGHT)
     assert gaze.yaw_deg == pytest.approx(0.0)
     assert gaze.pitch_deg == pytest.approx(0.0)
     assert gaze.looking is True
@@ -46,7 +51,7 @@ def test_a_face_turned_to_the_camera_looks_at_the_robot() -> None:
 
 def test_a_face_turned_left_has_a_negative_yaw_and_does_not_look_at_the_robot() -> None:
     # nose 50 px left of the middle: -50 / 100 * 92 = -46
-    gaze = estimate_head_gaze(nose_at(100.0, 144.0), SCORE)
+    gaze = gaze_of(nose_at(100.0, 144.0))
     assert gaze.yaw_deg == pytest.approx(-46.0)
     assert gaze.pitch_deg == pytest.approx(0.0)
     assert gaze.looking is False
@@ -54,7 +59,7 @@ def test_a_face_turned_left_has_a_negative_yaw_and_does_not_look_at_the_robot() 
 
 def test_a_face_turned_right_has_a_positive_yaw_and_does_not_look_at_the_robot() -> None:
     # nose 50 px right of the middle: 50 / 100 * 92 = 46
-    gaze = estimate_head_gaze(nose_at(200.0, 144.0), SCORE)
+    gaze = gaze_of(nose_at(200.0, 144.0))
     assert gaze.yaw_deg == pytest.approx(46.0)
     assert gaze.pitch_deg == pytest.approx(0.0)
     assert gaze.looking is False
@@ -62,80 +67,80 @@ def test_a_face_turned_right_has_a_positive_yaw_and_does_not_look_at_the_robot()
 
 def test_a_small_turn_still_looks_at_the_robot() -> None:
     # nose 20 px off the middle: 20 / 100 * 92 = 18.4, under the 22 degrees
-    assert estimate_head_gaze(nose_at(130.0, 144.0), SCORE).yaw_deg == pytest.approx(-18.4)
-    assert estimate_head_gaze(nose_at(130.0, 144.0), SCORE).looking is True
-    assert estimate_head_gaze(nose_at(170.0, 144.0), SCORE).yaw_deg == pytest.approx(18.4)
-    assert estimate_head_gaze(nose_at(170.0, 144.0), SCORE).looking is True
+    assert gaze_of(nose_at(130.0, 144.0)).yaw_deg == pytest.approx(-18.4)
+    assert gaze_of(nose_at(130.0, 144.0)).looking is True
+    assert gaze_of(nose_at(170.0, 144.0)).yaw_deg == pytest.approx(18.4)
+    assert gaze_of(nose_at(170.0, 144.0)).looking is True
     # 25 px: 25 / 100 * 92 = 23, over the 22 degrees
-    assert estimate_head_gaze(nose_at(175.0, 144.0), SCORE).yaw_deg == pytest.approx(23.0)
-    assert estimate_head_gaze(nose_at(175.0, 144.0), SCORE).looking is False
+    assert gaze_of(nose_at(175.0, 144.0)).yaw_deg == pytest.approx(23.0)
+    assert gaze_of(nose_at(175.0, 144.0)).looking is False
 
 
 def test_a_head_tilted_down_at_the_robot_has_a_negative_pitch_and_still_looks() -> None:
     # nose 52 px under the eyes: 52 / 80 = 0.65 of the way down, (0.55 - 0.65) * 95 = -9.5
-    gaze = estimate_head_gaze(nose_at(150.0, 152.0), SCORE)
+    gaze = gaze_of(nose_at(150.0, 152.0))
     assert gaze.yaw_deg == pytest.approx(0.0)
     assert gaze.pitch_deg == pytest.approx(-9.5)
     assert gaze.looking is True
     # 68 / 80 = 0.85 of the way down, (0.55 - 0.85) * 95 = -28.5: the pitch has no lower bound for looking
-    steep = estimate_head_gaze(nose_at(150.0, 168.0), SCORE)
+    steep = gaze_of(nose_at(150.0, 168.0))
     assert steep.pitch_deg == pytest.approx(-28.5)
     assert steep.looking is True
 
 
 def test_a_head_tilted_up_looks_at_the_robot_up_to_26_degrees() -> None:
     # 24 / 80 = 0.30 of the way down, (0.55 - 0.30) * 95 = 23.75, under the 26 degrees
-    gentle = estimate_head_gaze(nose_at(150.0, 124.0), SCORE)
+    gentle = gaze_of(nose_at(150.0, 124.0))
     assert gentle.pitch_deg == pytest.approx(23.75)
     assert gentle.looking is True
     # 20 / 80 = 0.25 of the way down, (0.55 - 0.25) * 95 = 28.5, over the 26 degrees
-    high = estimate_head_gaze(nose_at(150.0, 120.0), SCORE)
+    high = gaze_of(nose_at(150.0, 120.0))
     assert high.pitch_deg == pytest.approx(28.5)
     assert high.looking is False
 
 
 def test_the_angles_stop_at_75_and_55_degrees() -> None:
     # nose 100 px off the middle: 100 / 100 * 92 = +-92, held at +-75
-    assert estimate_head_gaze(nose_at(250.0, 144.0), SCORE).yaw_deg == pytest.approx(75.0)
-    assert estimate_head_gaze(nose_at(50.0, 144.0), SCORE).yaw_deg == pytest.approx(-75.0)
+    assert gaze_of(nose_at(250.0, 144.0)).yaw_deg == pytest.approx(75.0)
+    assert gaze_of(nose_at(50.0, 144.0)).yaw_deg == pytest.approx(-75.0)
     # nose 100 px under the eyes: 1.25 of the way down, (0.55 - 1.25) * 95 = -66.5, held at -55
-    assert estimate_head_gaze(nose_at(150.0, 200.0), SCORE).pitch_deg == pytest.approx(-55.0)
+    assert gaze_of(nose_at(150.0, 200.0)).pitch_deg == pytest.approx(-55.0)
     # nose 40 px over the eyes: -0.5 of the way down, (0.55 + 0.5) * 95 = 99.75, held at 55
-    assert estimate_head_gaze(nose_at(150.0, 60.0), SCORE).pitch_deg == pytest.approx(55.0)
+    assert gaze_of(nose_at(150.0, 60.0)).pitch_deg == pytest.approx(55.0)
 
 
 def test_a_face_that_scores_under_the_limit_does_not_look_at_the_robot() -> None:
-    assert estimate_head_gaze(STRAIGHT, 0.56).looking is True
-    assert estimate_head_gaze(STRAIGHT, 0.55).looking is False
+    assert gaze_of(STRAIGHT, 0.56).looking is True
+    assert gaze_of(STRAIGHT, 0.55).looking is False
 
 
 def test_the_limits_of_looking_can_be_set() -> None:
     # yaw 46: it looks only with a limit of 46 or more
     turned = nose_at(200.0, 144.0)
-    assert estimate_head_gaze(turned, SCORE).looking is False
-    assert estimate_head_gaze(turned, SCORE, max_yaw_deg=50.0).looking is True
-    assert estimate_head_gaze(turned, SCORE, max_yaw_deg=45.0).looking is False
+    assert gaze_of(turned).looking is False
+    assert gaze_of(turned, max_yaw_deg=50.0).looking is True
+    assert gaze_of(turned, max_yaw_deg=45.0).looking is False
     # yaw 23 exactly (25 / 100 * 92): a limit of the same number still lets it look, a smaller one does not
     edge = nose_at(175.0, 144.0)
-    assert estimate_head_gaze(edge, SCORE, max_yaw_deg=23.0).looking is True
-    assert estimate_head_gaze(edge, SCORE, max_yaw_deg=22.9).looking is False
+    assert gaze_of(edge, max_yaw_deg=23.0).looking is True
+    assert gaze_of(edge, max_yaw_deg=22.9).looking is False
     # pitch -9.5: a limit under it asks for a head tilted down by more than that
     down = nose_at(150.0, 152.0)
-    assert estimate_head_gaze(down, SCORE, max_pitch_deg=-9.0).looking is True
-    assert estimate_head_gaze(down, SCORE, max_pitch_deg=-10.0).looking is False
+    assert gaze_of(down, max_pitch_deg=-9.0).looking is True
+    assert gaze_of(down, max_pitch_deg=-10.0).looking is False
     # up 28.5 looks with a limit of 30
     up = nose_at(150.0, 120.0)
-    assert estimate_head_gaze(up, SCORE, max_pitch_deg=30.0).looking is True
+    assert gaze_of(up, max_pitch_deg=30.0).looking is True
     # a limit equal to the pitch of the head still lets it look, and a hair under it does not (the limit is read from the
     # answer, since 0.55 and 0.65 are not exact in binary and the hand-worked -9.5 sits a few bits off)
-    own = estimate_head_gaze(down, SCORE).pitch_deg
-    assert estimate_head_gaze(down, SCORE, max_pitch_deg=own).looking is True
-    assert estimate_head_gaze(down, SCORE, max_pitch_deg=own - 0.001).looking is False
+    own = gaze_of(down).pitch_deg
+    assert gaze_of(down, max_pitch_deg=own).looking is True
+    assert gaze_of(down, max_pitch_deg=own - 0.001).looking is False
     # score
-    assert estimate_head_gaze(STRAIGHT, 0.5, min_score=0.5).looking is True
-    assert estimate_head_gaze(STRAIGHT, 0.95, min_score=0.96).looking is False
+    assert gaze_of(STRAIGHT, 0.5, min_score=0.5).looking is True
+    assert gaze_of(STRAIGHT, 0.95, min_score=0.96).looking is False
     # the limits change what looks and never the angles
-    assert estimate_head_gaze(turned, SCORE, max_yaw_deg=50.0).yaw_deg == pytest.approx(46.0)
+    assert gaze_of(turned, max_yaw_deg=50.0).yaw_deg == pytest.approx(46.0)
 
 
 def test_the_order_of_the_eyes_and_of_the_corners_of_the_mouth_does_not_matter() -> None:
@@ -147,10 +152,10 @@ def test_the_order_of_the_eyes_and_of_the_corners_of_the_mouth_does_not_matter()
         right_mouth_corner=turned_and_down.left_mouth_corner,
         left_mouth_corner=turned_and_down.right_mouth_corner,
     )
-    gaze = estimate_head_gaze(swapped, SCORE)
+    gaze = gaze_of(swapped)
     assert gaze.yaw_deg == pytest.approx(46.0)
     assert gaze.pitch_deg == pytest.approx(-9.5)
-    assert gaze == estimate_head_gaze(turned_and_down, SCORE)
+    assert gaze == gaze_of(turned_and_down)
 
 
 def test_the_distance_between_the_eyes_is_the_real_one_when_the_head_is_rolled() -> None:
@@ -164,7 +169,7 @@ def test_the_distance_between_the_eyes_is_the_real_one_when_the_head_is_rolled()
         right_mouth_corner=(120.0, 180.0),
         left_mouth_corner=(180.0, 180.0),
     )
-    gaze = estimate_head_gaze(rolled, SCORE)
+    gaze = gaze_of(rolled)
     assert gaze.yaw_deg == pytest.approx(23.0)
     assert gaze.pitch_deg == pytest.approx(0.0)
 
@@ -179,26 +184,31 @@ def test_points_that_fall_together_do_not_divide_by_zero() -> None:
         right_mouth_corner=(100.0, 100.0),
         left_mouth_corner=(100.0, 100.0),
     )
-    gaze = estimate_head_gaze(points, SCORE)
+    gaze = gaze_of(points)
     assert gaze.yaw_deg == pytest.approx(46.0)
     assert gaze.pitch_deg == pytest.approx(4.75)
 
 
-def test_a_yunet_row_gives_its_five_points_in_the_order_that_opencv_documents() -> None:
+def test_a_yunet_row_gives_its_five_points_and_its_score_in_the_order_that_opencv_documents() -> None:
     # box x, y, width, height; right eye; left eye; tip of the nose; right corner of the mouth; left corner of the mouth; score
-    row = [10, 20, 100, 120, 31, 32, 61, 62, 41, 42, 33, 34, 59, 60, 0.9]
-    expected = FacePoints(
-        right_eye=(31.0, 32.0),
-        left_eye=(61.0, 62.0),
-        nose_tip=(41.0, 42.0),
-        right_mouth_corner=(33.0, 34.0),
-        left_mouth_corner=(59.0, 60.0),
+    row = [10, 20, 100, 120, 31, 32, 61, 62, 41, 42, 33, 34, 59, 60, 0.875]  # 0.875 = 7/8, exact in float32 too
+    expected = FaceDetection(
+        points=FacePoints(
+            right_eye=(31.0, 32.0),
+            left_eye=(61.0, 62.0),
+            nose_tip=(41.0, 42.0),
+            right_mouth_corner=(33.0, 34.0),
+            left_mouth_corner=(59.0, 60.0),
+        ),
+        score=0.875,
     )
-    assert FacePoints.from_yunet_row(row) == expected
+    assert FaceDetection.from_yunet_row(row) == expected
     # what OpenCV returns is a row of float32
-    assert FacePoints.from_yunet_row(np.array(row, dtype=np.float32)) == expected
+    assert FaceDetection.from_yunet_row(np.array(row, dtype=np.float32)) == expected
 
 
-def test_a_yunet_row_that_stops_before_the_points_end_is_refused() -> None:
-    with pytest.raises(ValueError, match="holds 15 numbers"):
-        FacePoints.from_yunet_row([10, 20, 100, 120, 31, 32, 61, 62, 41, 42, 33, 34, 59])
+@pytest.mark.parametrize("numbers", [0, 13, 14], ids=["empty", "stops inside the points", "stops before the score"])
+def test_a_yunet_row_that_stops_before_the_score_is_refused(numbers: int) -> None:
+    row = [10, 20, 100, 120, 31, 32, 61, 62, 41, 42, 33, 34, 59, 60, 0.875]
+    with pytest.raises(ValueError, match=rf"holds 15 numbers.*this one holds {numbers}$"):
+        FaceDetection.from_yunet_row(row[:numbers])

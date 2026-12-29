@@ -26,7 +26,7 @@ from nebi.domains.motion import STICK_EPS
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg
-from nebi_cli.head_gaze import FacePoints, estimate_head_gaze
+from nebi_cli.head_gaze import FaceDetection, estimate_head_gaze
 from nebi_cli.motion import done_after
 from nebi_cli.perceive_ops import fresh_frame
 from nebi_cli.registry import Args, CommandGroup, command
@@ -123,8 +123,8 @@ def _load_face_models() -> tuple[Any, Any]:
 def _detect_faces(jpeg: bytes, det: Any, rec: Any) -> list[dict[str, Any]] | None:
     """Worker thread: decode + detect + embed. None when the frame cannot be decoded.
 
-    Each face has its box, size and place in the picture, its five points and YuNet's score (for the head gaze), and its
-    embedding (`_emb`, never returned to a caller)."""
+    Each face has its box, size and place in the picture, its detection (the five points and YuNet's score, for the head
+    gaze), and its embedding (`_emb`, never returned to a caller)."""
     import cv2  # optional heavy dep (faces only)
     import numpy as np
 
@@ -139,7 +139,7 @@ def _detect_faces(jpeg: bytes, det: Any, rec: Any) -> list[dict[str, Any]] | Non
         emb = rec.feature(rec.alignCrop(img, f)).flatten()
         cx = (f[0] + f[2] / 2) / w
         out.append({"box": [round(float(v) / s, 3) for v, s in zip(f[:4], (w, h, w, h), strict=True)], "size": round(float(f[2]) / w, 3),
-                    "where": where_in_image(cx), "points": FacePoints.from_yunet_row(f), "score": float(f[14]), "_emb": emb})
+                    "where": where_in_image(cx), "detection": FaceDetection.from_yunet_row(f), "_emb": emb})
     return out
 
 
@@ -328,7 +328,7 @@ class PetCommands(CommandGroup):
                         if s > score:
                             best, score = name, s
                 known = best is not None and score >= SFACE_MATCH
-                gaze = estimate_head_gaze(f["points"], f["score"], **limits)
+                gaze = estimate_head_gaze(f["detection"], **limits)
                 seen.append({"name": best if known else None, "confidence": round(score, 2), "where": f["where"], "size": f["size"],
                              "head_yaw_deg": round(gaze.yaw_deg, 1), "head_pitch_deg": round(gaze.pitch_deg, 1),
                              "looking_at_robot": gaze.looking})

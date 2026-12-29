@@ -136,8 +136,8 @@ Hear and recognise:
                                                # turned (head_yaw_deg, head_pitch_deg) and looking_at_robot
     nebi who --max-yaw 30 --max-pitch 40       # looser limits for looking_at_robot (also --min-score, YuNet's score, 0 to 1)
     nebi meet Alice                            # learn the face in front (repeat 2-4x from other angles)
-`looking_at_robot` reads the head, not the eyes. Its method and limits are beni-lab's, they are not calibrated, and no
-check of them on an LZ100 is recorded yet, so do not rely on it: `nebi schema who` has the details.
+`looking_at_robot` reads the head, not the person's eyes. Its method and limits are beni-lab's, they are not calibrated, and
+no check of them on an LZ100 is recorded yet, so do not rely on it: `nebi schema who` has the details.
 
 Remember across sessions:
     nebi note 'Alice likes the red ball' --about Alice

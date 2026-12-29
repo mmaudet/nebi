@@ -163,6 +163,24 @@ The robot's two eyes of seven LEDs each, set as `0xRRGGBBWW` pixels on `/cmd/led
 eyes until frames arrive and takes them back shortly after they stop, so holding a colour means re-sending it
 (`domains/led.py`).
 
+### Faces
+
+**Face points**:
+The five points that YuNet finds in each face of the robot's video, each as (x, y) in pixels of the picture: its right
+eye, its left eye, the tip of the nose and the right and left corners of the mouth, named as YuNet names them. nebi-cli
+keeps them with the score of each face, and `nebi who` works out the head gaze from them. Finding them needs OpenCV, from
+the `nebi-cli[pet]` extra (`nebi-cli/src/nebi_cli/pet_ops.py`, `nebi-cli/src/nebi_cli/head_gaze.py`).
+
+**Head gaze**:
+The yaw and the pitch of a head, in degrees, and whether it looks at the robot, worked out from its face points. The
+yaw is 0 when the nose is in line with the middle of the eyes and positive when it is right of it in the picture; the
+pitch is 0 for what the method takes as a level head, the tip of the nose 0.55 of the way from the eyes to the mouth, and
+positive when the head tilts up. A face looks at the robot when its yaw is within 22 degrees, its pitch at most 26 (so a
+head tilted down always passes) and YuNet's score at least 0.56, limits that `nebi who` lets its caller set. It reads the
+head, not the eyes. The method and the values come from beni-lab's `HeadGazeEstimator` (MIT, listed in `NOTICE`). They
+are not calibrated, and no check of them on an LZ100 is recorded yet: it goes to issue #10
+(`nebi-cli/src/nebi_cli/head_gaze.py`, `nebi-cli/src/nebi_cli/pet_ops.py`).
+
 ### Software
 
 **Simulator**:

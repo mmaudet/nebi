@@ -536,9 +536,10 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         ("nebi who", "nebi who --max-yaw 30 --max-pitch 40"),
         notes="Each face has head_yaw_deg (0 = straight at the camera; positive = the nose is right of the middle of the eyes in "
         "the picture, negative = left), head_pitch_deg (0 = a level head, as the method takes it; positive = the head tilts "
-        "up, negative = down) and looking_at_robot. It reads the head, not the eyes. The method and its values are "
-        "beni-lab's: they are not calibrated, and no check of them on an LZ100 is recorded yet (issue 10 will hold it), so "
-        "nothing should rely on looking_at_robot yet. The limits above change what looks, never the angles.",
+        "up, negative = down) and looking_at_robot. It reads the head, not the person's eyes. The method and its values are "
+        "beni-lab's: they are not calibrated, and no check of them on an LZ100 is recorded yet "
+        "(https://github.com/mmaudet/nebi/issues/10 will hold it), so nothing should rely on looking_at_robot yet. The limits "
+        "above change what looks, never the angles.",
         timeout_s=60.0,
     ),
     Cmd(

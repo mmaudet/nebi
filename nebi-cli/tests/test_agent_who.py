@@ -215,3 +215,4 @@ def test_the_limits_of_who_come_from_its_flags_and_nothing_else() -> None:
     schema = S.schema_dict("who")["commands"][0]
     assert [a["name"] for a in schema["args"]] == ["max_yaw", "max_pitch", "min_score"]
     assert "not calibrated" in schema["notes"] and "LZ100" in schema["notes"]
+    assert "https://github.com/mmaudet/nebi/issues/10" in schema["notes"]  # upstream's issue 10 is another one

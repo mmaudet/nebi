@@ -42,7 +42,8 @@ ones: x grows to the right and y grows down, both in pixels of the same picture.
   positive when the nose is higher (the head tilts up) and negative when it is lower (the head tilts down), 55 degrees at
   most either way.
 * A face looks at the robot when the absolute yaw is at most `max_yaw_deg`, the pitch is at most `max_pitch_deg` and YuNet's
-  score is at least `min_score`. The pitch has no lower bound, so a head tilted down at any angle still looks.
+  score is at least `min_score`. The pitch has no lower bound, so with the default limit a head tilted down at any angle
+  still looks.
 
 Neither angle corrects for roll, a head tilted toward a shoulder: the yaw is read along the picture's x axis and the pitch
 along its y axis.
@@ -65,18 +66,18 @@ __all__ = [
 
 Point = tuple[float, float]
 
-# NOT CALIBRATED. Every value below is beni-lab's (LZ110), and nobody has checked it on an LZ100, the reference robot of this
-# fork. The check with that robot's camera, at 1 m and 2 m, facing it and turned away, is still to be recorded on issue 10:
-# until then, nothing should rely on `looking`.
+# NOT CALIBRATED. Every value below is beni-lab's (LZ110). No check of them on an LZ100, the reference robot of this fork, is
+# recorded. The check with that robot's camera, at 1 m and 2 m, facing it and turned away, is still to be recorded on issue
+# 10: until then, nothing should rely on `looking`.
 
 # Yaw: the nose's offset from the middle of the eyes, in eye distances, times this gives degrees. beni-lab reads an offset of
 # 0.48 eye distances as a head turned about 45 degrees (0.48 * 92 = 44.2). The result is clamped to +-YAW_LIMIT_DEG.
 YAW_DEG_PER_EYE_DISTANCE = 92.0
 YAW_LIMIT_DEG = 75.0
 
-# Pitch: where the tip of the nose sits between the line of the eyes (0) and the line of the mouth (1) is NEUTRAL_NOSE_RATIO on
-# a head that is neither up nor down. Each 1.0 of difference is PITCH_DEG_PER_RATIO degrees. The result is clamped to
-# +-PITCH_LIMIT_DEG.
+# Pitch: beni-lab takes the tip of the nose to sit NEUTRAL_NOSE_RATIO of the way from the line of the eyes (0) to the line of
+# the mouth (1) on a head that is neither up nor down. Each 1.0 that it sits under that is PITCH_DEG_PER_RATIO degrees of
+# head tilted down. The result is clamped to +-PITCH_LIMIT_DEG.
 NEUTRAL_NOSE_RATIO = 0.55
 PITCH_DEG_PER_RATIO = 95.0
 PITCH_LIMIT_DEG = 55.0

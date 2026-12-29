@@ -19,6 +19,7 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
     gear_scale = {1: 0.55, 2: 1.0, 3: 1.45}.get(robot.speed_gear, 1.0)
     joy_fresh = (time.monotonic() - robot.last_joystick_ts) < 0.6
 
+    robot.handling.take_back_angles(robot)  # the lean and the roll below are the robot's own: the hands add theirs at the end
     actors = world_actors(sim_t)
 
     # A paused robot stays where it is, at the same height, and goes on balancing if it was standing, as an LZ100 did
@@ -94,6 +95,12 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
         robot.yaw_rate_rps = 0.0
         robot.body_height_cm = 5.0 if robot.posture_state == RobotPostureState.FOLDED else 7.0
 
+    # A hand that pushes the robot moves it, whatever the sticks and the autonomy say (`sim.handling`)
+    pushed = robot.handling.push_speed(time.monotonic())
+    if pushed is not None:
+        robot.vx_mps = pushed
+        robot.vy_mps = 0.0
+
     # Integrate planar pose
     cos_y, sin_y = math.cos(robot.yaw_rad), math.sin(robot.yaw_rad)
     dx_w = (robot.vx_mps * cos_y - robot.vy_mps * sin_y) * dt
@@ -130,6 +137,8 @@ def step_physics(robot: MockNebiRobot, sim_t: float, dt: float) -> None:
     else:
         # Self-balancing pitch lean proportional to forward velocity
         robot.pitch_deg = -robot.vx_mps * 4.5
+
+    robot.handling.add_angles(robot, time.monotonic())  # a hand that tips or shakes the robot adds to what it keeps
 
     # Battery charge/drain
     if robot.charging:

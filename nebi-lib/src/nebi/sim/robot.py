@@ -25,6 +25,7 @@ from PIL import Image
 
 from nebi.catalog.registry import CATALOG
 from nebi.sim.ble import MockBlePeripheral
+from nebi.sim.handling import Handling
 from nebi.sim.http import build_http_app
 from nebi.sim.intercom import SimIntercom
 from nebi.sim.md_ts import MdTsServerAuthority
@@ -129,6 +130,7 @@ class MockNebiRobot:
         self.stunt_dir: int = 0
         self.trip_odom_m: float = 12.4
         self.session_odom_m: float = 0.0
+        self.handling = Handling()  # what hands do to it: see `tilt`, `shake`, `push` and `put_down`
 
         self.posture_state: RobotPostureState = RobotPostureState.BALANCING
         self.mission_id: int = int(MissionId.CAMERA)
@@ -532,6 +534,27 @@ class MockNebiRobot:
     def simulate_restart(self) -> None:
         """What a restart changes for the joystick: no pause, and the next frame is the first one, which is never acted on."""
         self.paused = self._joy_edge_initialized = False
+
+    # --- Hands (for Tests and the Python API; see `sim.handling`) ---
+
+    def tilt(self, pitch_deg: float = 0.0, roll_deg: float = 0.0) -> None:
+        """Hold the robot at this much more pitch and roll than its own, until `put_down()`: a hand that lifts it or tips it. The
+        change reaches the robot's status in one report, as a hand does not wait for the next one."""
+        self.handling.tilt(pitch_deg, roll_deg)
+
+    def shake(self, amplitude_deg: float = 7.0, *, hz: float = 3.0, seconds: float = 2.0) -> None:
+        """Swing the robot's roll by up to `amplitude_deg` either way, `hz` times a second, for `seconds`: a hand that carries it
+        and sways it. `hz` has to stay below half the 12.5 Hz of its status reports, or the reports see no swing."""
+        self.handling.shake(amplitude_deg, hz, seconds, time.monotonic())
+
+    def push(self, speed_mps: float = 0.5, *, seconds: float = 1.0) -> None:
+        """Move the robot forward at `speed_mps` (backward if negative) for `seconds`, whatever the sticks say: a hand that slides
+        it or carries it level. Afterwards its wheels coast as they do when a stick is let go."""
+        self.handling.push(speed_mps, seconds, time.monotonic())
+
+    def put_down(self) -> None:
+        """End the tilt, the shake and the push: the robot is on the floor again, and its own balance is all there is."""
+        self.handling.put_down()
 
     # --- Zenoh Command Handlers (`app/**` -> `device/**`, see `sim.topics`) ---
 

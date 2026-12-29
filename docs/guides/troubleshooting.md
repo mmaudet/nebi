@@ -62,7 +62,10 @@ nobody checked. The commands below run on the simulator as well as on a robot. W
   5. The robot's own interaction holds control, so a manual action is blocked. (documented, [camera modes][guide])
 - **Fix:** act on the cause. Click Resume after an emergency stop. Charge the robot. Stand it up. Then click twice on
   Jump, with clear space around the robot. On the command line, `nebi jump` answers `CARRIED_UNKNOWN` when nebi cannot
-  tell whether somebody holds the robot: add `--ignore-carried` if you see it on the floor. It answers `NOT_STANDING`
+  tell whether somebody holds the robot: add `--ignore-carried` if you see it on the floor. With `nebi up
+  --carried-source`, nebi's own source tells instead, and `nebi jump` answers `BEING_CARRIED` and what the source read
+  while it says that the robot is lifted, tipped, shaken or shoved. Its limits are beni-lab's and were not checked on an
+  LZ100, so see the [protocol note](../protocol/carried-state.md) before you rely on it. It answers `NOT_STANDING`
   or `ROBOT_PAUSED` for cause 2. `nebi flip` also needs `--force` (`CONFIRM_REQUIRED`).
 - **Source:** `SafetyGate` in `nebi_cli.safety_ops` and `require_mobile` in `nebi_cli.motion` for the refusals of the
   command line, which were run on the simulator.

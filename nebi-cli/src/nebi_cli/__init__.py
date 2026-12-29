@@ -23,7 +23,7 @@ Layout:
     - services           — `motion.py` (lock, epochs, bounded holds), `safety_ops.py` (carried check, speed cap),
                            `activity.py`, `events.py` (event log + telemetry watcher), `views.py` (compact state),
                            `conditions.py`
-    - carried state      — `carry_interlock.py`: whether the robot is lifted, tipped, shaken or shoved, from its pitch,
+    - carried state      - `carry_interlock.py`: whether the robot is lifted, tipped, shaken or shoved, from its pitch,
                            roll and speed (beni-lab's method, MIT License, not calibrated; stdlib only);
                            `carried_source.py`: feeds it from the robot's status reports and answers `carried_state()`
                            (off until `nebi up --carried-source` or `nebi-cockpit serve --carried-source`)

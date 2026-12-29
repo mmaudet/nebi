@@ -8,6 +8,8 @@ Layout:
     - `spec_model.py`    — `Arg` / `Cmd` dataclasses, exit codes
     - `units.py`         — distance/duration/angle parsers, argument coercion
     - `errors.py`        — AgentError + the error-code catalogue; `settings.py` — paths and ports
+    - `head_gaze.py`     - head yaw and pitch of a face from its five YuNet points, and whether it looks at the robot
+                           (beni-lab's method, not calibrated); `command_table.py` takes the defaults of its limits from it
   client
     - `cli.py`           — thin client: parses argv from the spec, talks HTTP to the daemon, prints JSON
   daemon

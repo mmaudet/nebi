@@ -59,6 +59,14 @@ release.
   only, and according to open_ineb V26.12 cannot be undone. `docs/protocol/firmware-v26-12.md` is the protocol note with
   what open_ineb says and that nobody checked it, and `docs/guides/lz100-v26-12-checklist.md` the checklist for an owner
   whose robot runs V26.12, with where to report (#99).
+- The protocol note `docs/protocol/firmware-v26-12.md` says how an update reaches a robot, and a short section of
+  `docs/guides/lz100-v26-12-checklist.md`, which the README and the LZ100 page link, says a line of it to an owner who
+  wants to stay on V26.11. The note gives each fact its status and its source: how the Mondo app gets a package from
+  Mondo's cloud and pushes it to the robot, which port the upload service has (the sources give 8080, 8085 and 8088),
+  what V26.12 needs, what the boot script does, what open_ineb and Mondo's reference say of the robot's link to Mondo's
+  cloud, when nebi sends a firmware upload or an upgrade, and what nobody checked. The section says that the Mondo app
+  should stay closed where it can reach the robot, and does not recommend blocking the robot's internet access: a real
+  robot is still to be checked with it (#105).
 
 ### Changed
 

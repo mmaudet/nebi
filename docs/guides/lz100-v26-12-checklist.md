@@ -4,7 +4,8 @@ This fork has checked nebi on firmware V26.11.19.01 only, and according to open_
 cannot go back to V26.11. (assumption; nobody checked it, see the [protocol note](../protocol/firmware-v26-12.md)) This
 page is for an owner whose robot already runs V26.12, and it is no reason to update one. It gives a check for each part
 of nebi that V26.12 could break, with the command that runs it, what to look for and what it does to the robot. Reports
-go to [issue 99][i99].
+go to [issue 99][i99]. If your robot is still on V26.11 and you want it to stay there, read
+[Staying on V26.11](#staying-on-v2611), at the end of this page.
 
 Every step needs the robot, and every command prints JSON. What a command prints is read from nebi's code: nobody has
 run these steps on V26.12, so a result below is what nebi expects, and a result that differs is what to report. Start
@@ -128,4 +129,29 @@ named above and not whole replies, and never paste `identity.json`
 Source: `info` in `nebi_cli.perceive_ops`; `get_version` in `nebi.domains.system`; `RobotTelemetrySnapshot` in
 `nebi.types`.
 
+## Staying on V26.11
+
+*Assumption*: open_ineb says it, and nobody checked. *Code*: what nebi does. The [protocol note][note] has the sources.
+
+- **An update arrives through the official app.** Signed in to a Mondo account, it gets the package from Mondo's cloud
+  and pushes it to the robot's `md_upgrade` service over the robot's hotspot. (assumption)
+- **The port of that service is not settled**: the sources say 8080, 8085 and 8088 ([note][note]).
+- **V26.12 needs** version 1.0.200 of the Mondo app and a key envelope: a key specific to each robot, from Mondo's
+  cloud, that opens the package. (assumption)
+- **The boot script only confirms the A/B slot**: the robot keeps two copies of its system and boots from one.
+  (assumption)
+- **Whether the robot's own link to Mondo's cloud can start an update is not known.** It runs over MQTT, in
+  `md_gateway`. (assumption)
+- **nebi sends firmware only when asked**: the cockpit needs `--allow-maintenance`, `nebi pub` and `nebi req` need
+  `--force`, and only nebi-patch's `upload` and `apply` upload. (code)
+- **What you can do now: do not open the Mondo app where it can reach the robot.** V26.12 needs the app, so the app is
+  what can install it. (assumption) open_ineb's notes speak of an automatic upgrade by the app, but not of whether or
+  when it asks. They describe the push over the robot's hotspot, and nothing says whether the app can reach the robot
+  over a home network. (assumption)
+- **Blocking the robot's internet access on the router is not recommended yet.** A real-robot check is pending:
+  pairing, connection, telemetry, eyes and voice (steps 1 to 5), with that access blocked. This advice follows its
+  result ([issue 105][i105]).
+
 [i99]: https://github.com/mmaudet/nebi/issues/99
+[i105]: https://github.com/mmaudet/nebi/issues/105
+[note]: ../protocol/firmware-v26-12.md#how-an-update-reaches-a-robot

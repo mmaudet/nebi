@@ -27,6 +27,7 @@ cd nebi
 .venv/bin/nebi-cockpit serve --disable-extension nebi-cli          # without the `nebi` agent API
 .venv/bin/nebi-cockpit serve --no-extensions                       # without any extension
 .venv/bin/nebi-cockpit serve --allow-maintenance                   # with firmware upload, format and media delete
+.venv/bin/nebi-cockpit serve --carried-source                      # `nebi` refuses moves while it reads the robot as carried
 ```
 
 `nebi-cockpit` with no command is `nebi-cockpit serve`; `python -m nebi_cockpit` works too, as does

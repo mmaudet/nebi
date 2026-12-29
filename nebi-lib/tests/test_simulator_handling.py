@@ -1,4 +1,5 @@
-"""What hands do to the simulated robot: `tilt`, `shake`, `push` and `put_down` change what its status reports say, and nothing else.
+"""What hands do to the simulated robot: `tilt`, `shake`, `push` and `put_down` change what its status reports say, and
+nothing else.
 
 The numbers are worked out by hand. The robot stands level and still, so its own pitch, roll and speed are 0. A push at 1.0 m/s
 makes it lean by -4.5 degrees (its own lean is -4.5 degrees for each m/s), and a tilt adds to the lean and the roll that it keeps.

@@ -47,7 +47,8 @@ class Handling:
         self._shake_until = self._push_until = 0.0
 
     def angles(self, now: float) -> tuple[float, float]:
-        """The pitch and the roll, in degrees, that the hands add to the robot's own at `now`: the tilt, and the shake on the roll."""
+        """The pitch and the roll, in degrees, that the hands add to the robot's own at `now`: the tilt, and the shake on the
+        roll."""
         swing = 0.0
         if now < self._shake_until:
             swing = self._shake_deg * math.sin(2.0 * math.pi * self._shake_hz * (now - self._shake_from))

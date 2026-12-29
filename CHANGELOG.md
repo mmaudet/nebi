@@ -67,6 +67,15 @@ release.
   cloud, when nebi sends a firmware upload or an upgrade, and what nobody checked. The section says that the Mondo app
   should stay closed where it can reach the robot, and does not recommend blocking the robot's internet access: a real
   robot is still to be checked with it (#105).
+- nebi-cli: `nebi who` gives, for each face, the yaw and the pitch of the head in degrees (`head_yaw_deg`,
+  `head_pitch_deg`) and whether it looks at the robot (`looking_at_robot`), in its result and in its summary. A face
+  looks when its yaw is within 22 degrees, its pitch at most 26 (so a head tilted down always passes) and YuNet's score at
+  least 0.56, and `--max-yaw`, `--max-pitch` and `--min-score` set these three limits. nebi's detector keeps only faces
+  that score 0.8 or more, so a score limit under that changes nothing. The method and the values are those of
+  `HeadGazeEstimator` in beni-lab (MIT), ported in `nebi-cli/src/nebi_cli/head_gaze.py` with its notice, and listed in
+  `NOTICE`. They are not calibrated: no check of them on an LZ100 is recorded, and the check with the robot's camera, at
+  1 m and 2 m, facing it and turned away, is still to be recorded on #10. Tried on known face points, and on the
+  simulator with stand-ins for OpenCV (#108).
 
 ### Changed
 

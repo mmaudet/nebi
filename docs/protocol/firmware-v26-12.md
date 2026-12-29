@@ -125,7 +125,8 @@ about a firmware update or about `md_gateway`.
 - Whether a robot whose internet access is blocked on the router still works: pairing, connection, telemetry, eyes and
   voice. The reference gives the provisioning of a Wi-Fi network a confirmation from the cloud, so step 2 of the
   [checklist](../guides/lz100-v26-12-checklist.md#2-connection), where `nebi setup-wifi` provisions the robot, may fail
-  with the access blocked. (assumption) This check is pending, and [issue 105][i105] will record its result.
+  with the access blocked. (assumption) This check is pending, and the advice of the checklist's section on staying on
+  V26.11 follows its result ([issue 105][i105]).
 
 [i99]: https://github.com/mmaudet/nebi/issues/99
 [i105]: https://github.com/mmaudet/nebi/issues/105

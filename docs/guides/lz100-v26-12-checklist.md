@@ -141,7 +141,7 @@ Source: `info` in `nebi_cli.perceive_ops`; `get_version` in `nebi.domains.system
 - **The boot script only confirms the A/B slot**: the robot keeps two copies of its system and boots from one.
   (assumption)
 - **Whether the robot's own link to Mondo's cloud can start an update is not known.** It runs over MQTT, in
-  `md_gateway`.
+  `md_gateway`. (assumption)
 - **nebi sends firmware only when asked**: the cockpit needs `--allow-maintenance`, `nebi pub` and `nebi req` need
   `--force`, and only nebi-patch's `upload` and `apply` upload. (code)
 - **What you can do now: do not open the Mondo app where it can reach the robot.** V26.12 needs the app, so the app is
@@ -149,8 +149,8 @@ Source: `info` in `nebi_cli.perceive_ops`; `get_version` in `nebi.domains.system
   when it asks. They describe the push over the robot's hotspot, and nothing says whether the app can reach the robot
   over a home network. (assumption)
 - **Blocking the robot's internet access on the router is not recommended yet.** A real-robot check is pending:
-  pairing, connection, telemetry, eyes and voice (steps 1 to 5), with that access blocked. [Issue 105][i105] will
-  record its result.
+  pairing, connection, telemetry, eyes and voice (steps 1 to 5), with that access blocked. This advice follows its
+  result ([issue 105][i105]).
 
 [i99]: https://github.com/mmaudet/nebi/issues/99
 [i105]: https://github.com/mmaudet/nebi/issues/105

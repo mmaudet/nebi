@@ -15,13 +15,13 @@ What it reads, every time the robot sends its status (`/status/robot/status`, as
   only a tilt of 44 degrees locks it). That every change of it is a posture that was asked for is an assumption: nobody checked
   what an LZ100 reports when it is lifted;
 * whether the robot has a task of its own, by `autonomy_reason` of `idle_ops.py`: docked, tracking, a game, a mission other than
-  the camera's or idle's.
+  the camera's or idle's, or a camera mode other than Manual.
 
 What it does not see: a stick that something else holds, such as the remote controller or the official app, which would move the
-robot with no stick here; a jump or a flip, which the controller sends as a pulse of its own and not through the sticks; and a
-robot that is lifted and held level and still. Nobody checked what the reports of an LZ100 say in the first two cases. If they
-read as a shove or a tilt, the robot reads as carried until it has been calm for 2.5 s. A robot held level and still reads as
-not carried.
+robot with no stick here; a jump or a flip, which nebi's motion controller sends as a pulse of its own and not through the sticks;
+and a robot that is lifted and held level and still. Nobody checked what the reports of an LZ100 say in the first two cases. If
+they read as a shove or a tilt, the robot reads as carried until it has been calm for 2.5 s: on the simulator, a jump does not lock
+the robot and a flip does. A robot held level and still reads as not carried.
 
 The answer is unknown (None) when there is no link, no report yet, or no report for `STALE_AFTER_S` while the robot was free. A
 robot that was locked stays locked when the reports stop: the last thing known is that it was carried.

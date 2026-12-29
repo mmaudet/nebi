@@ -25,8 +25,9 @@ Layout:
                            `conditions.py`
     - carried state      - `carry_interlock.py`: whether the robot is lifted, tipped, shaken or shoved, from its pitch,
                            roll and speed (beni-lab's method, MIT License, not calibrated; stdlib only);
-                           `carried_source.py`: feeds it from the robot's status reports and answers `carried_state()`
-                           (off until `nebi up --carried-source` or `nebi-cockpit serve --carried-source`)
+                           `carried_source.py`: feeds it from the robot's status reports and from the stunts that were
+                           sent, and answers `carried_state()`: True while locked, otherwise None, never False (off until
+                           `nebi up --carried-source`, which is saved, or `nebi-cockpit serve --carried-source`)
     - command groups     — `session_ops`, `perceive_ops`, `locomotion_ops`, `camera_ops`, `system_ops`,
                            `express_ops` (+ Expression service), `voice_ops` (+ SpeechService), `idle_ops`
                            (+ IdleLoop), `pet_ops` (body language, faces, memory, care)

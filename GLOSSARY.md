@@ -167,19 +167,23 @@ eyes until frames arrive and takes them back shortly after they stop, so holding
 
 **Face points**:
 The five points that YuNet finds in each face of the robot's video, each as (x, y) in pixels of the picture: its right
-eye, its left eye, the tip of the nose and the right and left corners of the mouth, named as YuNet names them. nebi-cli
-keeps them with the score of each face, and `nebi who` works out the head gaze from them. Finding them needs OpenCV, from
-the `nebi-cli[pet]` extra (`nebi-cli/src/nebi_cli/pet_ops.py`, `nebi-cli/src/nebi_cli/head_gaze.py`).
+eye, its left eye, the tip of the nose and the right and left corners of the mouth, named as YuNet names them.
+`FacePoints` holds them, and `FaceDetection` holds them with the score of the face, which `FaceDetection.from_yunet_row`
+reads from a row of what OpenCV's `FaceDetectorYN.detect` returns. Finding them needs OpenCV, from the `nebi-cli[pet]`
+extra (`nebi-cli/src/nebi_cli/head_gaze.py` `FacePoints`, `FaceDetection`, `nebi-cli/src/nebi_cli/pet_ops.py`).
 
 **Head gaze**:
-The yaw and the pitch of a head, in degrees, and whether it looks at the robot, worked out from its face points. The
-yaw is 0 when the nose is in line with the middle of the eyes and positive when it is right of it in the picture; the
-pitch is 0 for what the method takes as a level head, the tip of the nose 0.55 of the way from the eyes to the mouth, and
-positive when the head tilts up. A face looks at the robot when its yaw is within 22 degrees, its pitch at most 26 (so a
-head tilted down always passes) and YuNet's score at least 0.56, limits that `nebi who` lets its caller set. It reads the
-head, not the eyes. The method and the values come from beni-lab's `HeadGazeEstimator` (MIT, listed in `NOTICE`). They
-are not calibrated, and no check of them on an LZ100 is recorded yet: it goes to issue #10
-(`nebi-cli/src/nebi_cli/head_gaze.py`, `nebi-cli/src/nebi_cli/pet_ops.py`).
+The yaw and the pitch of a head, in degrees, and whether it looks at the robot, worked out from its face points by
+`estimate_head_gaze`, which gives a `HeadGaze`. `nebi who` gives them for each face as `head_yaw_deg`, `head_pitch_deg`
+and `looking_at_robot`. The yaw is 0 when the nose is in line with the middle of the eyes and positive when it is right of
+it in the picture; the pitch is 0 for what the method takes as a level head, the tip of the nose 0.55 of the way from the
+eyes to the mouth, and positive when the head tilts up. A face looks at the robot when its yaw is within 22 degrees, its
+pitch at most 26 (so a head tilted down always passes) and YuNet's score at least 0.56. These are the defaults of
+`LookingLimits`, which `nebi who` lets its caller set with `--max-yaw`, `--max-pitch` and `--min-score`. It reads the
+head, not the person's eyes. The method and the values come from beni-lab's `HeadGazeEstimator` (MIT, listed in `NOTICE`).
+They are not calibrated, and no check of them on an LZ100 is recorded yet: it goes to
+https://github.com/mmaudet/nebi/issues/10 (`nebi-cli/src/nebi_cli/head_gaze.py` `estimate_head_gaze`, `LookingLimits`,
+`nebi-cli/src/nebi_cli/pet_ops.py`).
 
 ### Software
 

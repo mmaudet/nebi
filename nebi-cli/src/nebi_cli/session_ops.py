@@ -40,19 +40,27 @@ class SessionCommands(CommandGroup):
         }
 
     def _carried_source_reply(self, a: Args) -> dict[str, Any]:
-        """`nebi up --carried-source`: turn nebi's own carried-state source on, and say so in the reply, or warn that an extension
-        which provides the carried state keeps its place. Nothing when the option was not given."""
-        if not a.get("carried_source"):
+        """`nebi up --carried-source`, or `--no-carried-source` (which sends False): turn nebi's own carried-state source on, and
+        say so in the reply, or warn that an extension which provides the carried state keeps its place, or that a source which is
+        on stays on until the process ends. Nothing when the option was not given."""
+        wanted = a.get("carried_source")
+        if wanted is None:
             return {}
-        on = self.rt.enable_carried_source()
-        if not on:
-            owner = self.rt.hooks.owner_of("carried")
-            warn_once(a["_warnings"], f"--carried-source ignored: the extension {owner!r} provides the carried state.")
+        if wanted:
+            on = self.rt.enable_carried_source()
+            if not on:
+                owner = self.rt.hooks.owner_of("carried")
+                warn_once(a["_warnings"], f"--carried-source ignored: the extension {owner!r} provides the carried state.")
+            return {"carried_source": on}
+        on = self.rt.carried_source is not None
+        if on:
+            where = "cockpit" if self.rt.embedded else "daemon"
+            warn_once(a["_warnings"], f"--no-carried-source: the carried-state source stays on in this {where} until it ends.")
         return {"carried_source": on}
 
     async def _carried_report(self) -> dict[str, Any]:
-        """What `nebi status` says of the carried state: who tells (None when nobody does), whether the robot is carried (None when
-        that is not known) and the words of the source, or why it is not known."""
+        """What `nebi status` says of the carried state: who tells (None when nobody does), whether the robot is carried (None
+        when that is not known) and the words of the source, or why it is not known."""
         carried, detail = await self.rt.safety.carried_state()
         return {"source": self.rt.hooks.owner_of("carried"), "carried": carried, "detail": detail}
 
@@ -122,6 +130,7 @@ class SessionCommands(CommandGroup):
             "daemon": {"pid": os.getpid(), "uptime_s": round(time.time() - self.rt.started_at, 1), "port": self.rt.port},
             "target": self.target,
             **self._status_core(),
+            "carried_source": self.rt.carried_source is not None,  # nebi's own source is on, until this process ends
             "carried_state": await self._carried_report(),
             "extensions": extension_report(),
         }

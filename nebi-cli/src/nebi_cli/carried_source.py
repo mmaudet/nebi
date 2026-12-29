@@ -1,9 +1,10 @@
 """The carried-state source of nebi-cli: it tells when the robot is lifted, carried or shoved, from what the robot reports.
 
-It is off by default. `nebi up --carried-source` or `nebi-cockpit serve --carried-source` turns it on, through
-`AgentRuntime.enable_carried_source`, and then it answers the `CarriedStateProvider` of `extensions.py`, so that `nebi status`
-names it and the safety check refuses the moves of the body and the stunts while it says that the robot is carried. The method is
-`carry_interlock.py`, ported from beni-lab: this module gives it what it reads and says what it answered.
+It is off by default. `nebi up --carried-source` (saved with the target, until `nebi up --no-carried-source`) or `nebi-cockpit
+serve --carried-source` turns it on, through `AgentRuntime.enable_carried_source`, and then it answers the `CarriedStateProvider`
+of `extensions.py`, so that `nebi status` names it and the safety check refuses the moves of the body and the stunts while it
+says that the robot is carried. The method is `carry_interlock.py`, ported from beni-lab: this module gives it what it reads and
+says what it answered.
 
 It only locks. It answers True, with what the interlock read, while the interlock is locked, and None otherwise: never False.
 Nobody checked on an LZ100 what its reports are when it is lifted (https://github.com/mmaudet/nebi/issues/10), so that no sign

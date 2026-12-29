@@ -153,7 +153,8 @@ def ensure_daemon(port: int, warnings: list[str]) -> None:
     """Make sure a daemon is running; auto-`up` with the saved target if it is not."""
     if daemon_alive(port):
         return
-    target = load_config().get("target")
+    cfg = load_config()
+    target = cfg.get("target")
     if not target:
         raise CliError(
             "NOT_STARTED",
@@ -162,7 +163,11 @@ def ensure_daemon(port: int, warnings: list[str]) -> None:
             exit_code=S.EXIT_UNAVAILABLE,
         )
     spawn_daemon(port)
-    env = call(port, "connect", _target_args(target), timeout=90.0)
+    args = _target_args(target)
+    carried_source = bool(cfg.get("carried_source"))  # saved by `nebi up --carried-source`
+    if carried_source:
+        args["carried_source"] = True
+    env = call(port, "connect", args, timeout=90.0)
     if not env.get("ok"):
         err = env.get("error") or {}
         raise CliError(
@@ -171,7 +176,8 @@ def ensure_daemon(port: int, warnings: list[str]) -> None:
             hint=err.get("hint", ""),
             exit_code=int(env.get("exit_code") or S.EXIT_UNAVAILABLE),
         )
-    warnings.append(f"Daemon was not running; auto-started it and connected to saved target {_target_args(target)}.")
+    with_source = " with nebi's carried-state source (saved)" if carried_source else ""
+    warnings.append(f"Daemon was not running; auto-started it and connected to saved target {_target_args(target)}{with_source}.")
 
 
 # =============================================================================== argv parsing
@@ -316,6 +322,14 @@ def ns_to_args(cmd: S.Cmd, ns: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, Any]:
+    turn_on, turn_off = bool(getattr(ns, "carried_source", False)), bool(getattr(ns, "no_carried_source", False))
+    if turn_on and turn_off:
+        raise CliError(
+            "USAGE",
+            "--carried-source and --no-carried-source cannot be given together.",
+            hint="See `nebi up --help`.",
+            exit_code=S.EXIT_USAGE,
+        )
     target = {k: getattr(ns, k) for k in ("sim", "host", "flow", "interface") if getattr(ns, k, None)}
     cfg = load_config()
     if not any(target.get(k) for k in ("sim", "host", "flow")):
@@ -334,14 +348,20 @@ def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, 
     args = _target_args(target)
     if getattr(ns, "reconnect", False):
         args["reconnect"] = True
-    if getattr(ns, "carried_source", False):
-        args["carried_source"] = True  # not saved with the target: it is asked for each time, and lasts as long as the daemon
+    if turn_off:
+        args["carried_source"] = False  # the daemon warns when its source is on: it stays on until the daemon ends
+    elif turn_on or cfg.get("carried_source"):  # the choice is saved with the target, so a bare `nebi up` keeps it
+        args["carried_source"] = True
     env = call(port, "connect", args, timeout=120.0)
     env["command"] = "up"
     if env.get("ok"):
         cfg["target"] = _target_args(target)
         if getattr(ns, "port", None):
             cfg["port"] = port
+        if turn_on:
+            cfg["carried_source"] = True
+        elif turn_off:
+            cfg.pop("carried_source", None)
         save_config(cfg)
         env["result"]["daemon_spawned"] = spawned
         env["result"]["next"] = "nebi state  |  nebi stand  |  nebi look  |  nebi guide"
@@ -399,6 +419,7 @@ def cmd_status(port: int) -> dict[str, Any]:
             "result": {
                 "daemon_running": False,
                 "saved_target": cfg.get("target"),
+                "saved_carried_source": bool(cfg.get("carried_source")),
                 "extensions": extension_report(),
                 "hint": "Run `nebi up` to start"
                 + (" (reuses saved target)." if cfg.get("target") else " — e.g. `nebi up --sim` or `nebi up --host <ip>`."),
@@ -407,6 +428,7 @@ def cmd_status(port: int) -> dict[str, Any]:
     env = call(port, "status", {}, timeout=10.0)
     env.setdefault("result", {})["daemon_running"] = True
     env["result"]["saved_target"] = cfg.get("target")
+    env["result"]["saved_carried_source"] = bool(cfg.get("carried_source"))
     env["result"]["log"] = str(LOG_PATH)
     return env
 

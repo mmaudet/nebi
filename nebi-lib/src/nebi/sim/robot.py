@@ -131,6 +131,8 @@ class MockNebiRobot:
         self.trip_odom_m: float = 12.4
         self.session_odom_m: float = 0.0
         self.handling = Handling()  # what hands do to it: see `tilt`, `shake`, `push` and `put_down`
+        self._hand_pitch_deg = 0.0  # what `put_hands_on` added to `pitch_deg` and `roll_deg` in the last step
+        self._hand_roll_deg = 0.0
 
         self.posture_state: RobotPostureState = RobotPostureState.BALANCING
         self.mission_id: int = int(MissionId.CAMERA)
@@ -544,7 +546,7 @@ class MockNebiRobot:
 
     def shake(self, amplitude_deg: float = 7.0, *, hz: float = 3.0, seconds: float = 2.0) -> None:
         """Swing the robot's roll by up to `amplitude_deg` either way, `hz` times a second, for `seconds`: a hand that carries it
-        and sways it. `hz` has to stay below half the 12.5 Hz of its status reports, or the reports see no swing."""
+        and sways it. `hz` has to stay below half the rate of its status reports (about 12 a second), or they see no swing."""
         self.handling.shake(amplitude_deg, hz, seconds, time.monotonic())
 
     def push(self, speed_mps: float = 0.5, *, seconds: float = 1.0) -> None:
@@ -555,6 +557,18 @@ class MockNebiRobot:
     def put_down(self) -> None:
         """End the tilt, the shake and the push: the robot is on the floor again, and its own balance is all there is."""
         self.handling.put_down()
+
+    def take_hands_back(self) -> None:
+        """At the start of a physics step: the angles that the last step put on are the hands', not the robot's."""
+        self.pitch_deg -= self._hand_pitch_deg
+        self.roll_deg -= self._hand_roll_deg
+        self._hand_pitch_deg = self._hand_roll_deg = 0.0
+
+    def put_hands_on(self, now: float) -> None:
+        """At the end of a physics step: the tilt and the shake of the hands on top of the robot's own pitch and roll."""
+        self._hand_pitch_deg, self._hand_roll_deg = self.handling.angles(now)
+        self.pitch_deg += self._hand_pitch_deg
+        self.roll_deg += self._hand_roll_deg
 
     # --- Zenoh Command Handlers (`app/**` -> `device/**`, see `sim.topics`) ---
 

@@ -26,8 +26,8 @@ was read.
 ## How an update reaches a robot
 
 Four of open_ineb's files were read: ota_api.md, x5_os_and_services.md, safe_custom_firmware_guide.md and
-firmware_changelog.md. It says that the first was recovered from the Mondo app's compiled code, and that the second
-comes from inspecting the images of the robot's firmware. (assumption; [ota_api.md][ineb-ota] and
+firmware_changelog.md. open_ineb says that the first was recovered from the Mondo app's compiled code, and that the
+second comes from inspecting the images of the robot's firmware. (assumption; [ota_api.md][ineb-ota] and
 [x5_os_and_services.md][ineb-x5]) Mondo's [protocol reference][ref], read on 2026-12-29, has 85 topics, and none is
 about a firmware update or about `md_gateway`.
 
@@ -59,7 +59,7 @@ about a firmware update or about `md_gateway`.
   [section 4][ineb-ota-local] of ota_api.md, and [the V26.12 entry of firmware_changelog.md][ineb-notes])
 - **The boot script only confirms the A/B slot.** The robot keeps two copies of its system, the A slot and the B slot,
   boots from one and writes an update into the other. `S99ota_update_check.sh` runs `ota_tool -b` at boot, which
-  confirms the slot that the robot booted from, and so ends the bootloader's automatic fall back to the other slot. On
+  confirms the slot that the robot booted from, and so ends the bootloader's automatic fallback to the other slot. On
   V26.11.19.01, the script first waits, for up to 180 seconds, until the Mondo applications are ready. None of the four
   files describes it as looking for an update. (assumption; [safe_custom_firmware_guide.md, section 1.2][ineb-slot],
   [x5_os_and_services.md, section 2][ineb-boot] and [the V26.11.19.01 entry of firmware_changelog.md][ineb-v2611])

@@ -82,11 +82,12 @@ __all__ = [
     "CarryTrigger",
 ]
 
-# NOT CALIBRATED. Every value below is beni-lab's. beni-lab's README calls its robot "the LZ110 wheeled-leg quadruped companion
-# robot" (line 3 of its README.md). No check of the values on an LZ100, the reference robot of this fork (README.md), is recorded:
-# not with the robot lifted, carried level, shaken or shoved, and not with it left standing still, where its balancing makes its
-# own reports swing. The check is still to be recorded on https://github.com/mmaudet/nebi/issues/10. Until then, a lock says what
-# beni-lab's values say of the reports, and nobody knows how often they say it wrongly on an LZ100.
+# NOT CALIBRATED. Every value below is beni-lab's. beni-lab is built for the LZ110, according to its README ("the LZ110 wheeled-leg
+# quadruped companion robot", line 3); the file that the values come from does not say what they were tuned on. No check of them
+# on an LZ100, the reference robot of this fork (README.md), is recorded: not with the robot lifted, carried level, shaken or
+# shoved, and not with it left standing still (see SPEED). The check is still to be recorded on
+# https://github.com/mmaudet/nebi/issues/10. Until then, a lock says what beni-lab's values say of the reports, and nobody knows
+# how often they say it wrongly on an LZ100.
 
 # TILT. The pitch or the roll, in degrees, at which the robot counts as lifted or tipped.
 TILT_LIMIT_DEG = 22.0

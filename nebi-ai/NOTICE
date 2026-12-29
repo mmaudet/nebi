@@ -121,7 +121,7 @@ THIRD-PARTY COMPONENTS
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
 
-5. Carried-state interlock (nebi-cli/src/nebi_cli/carry_interlock.py)
+5. Carry interlock (nebi-cli/src/nebi_cli/carry_interlock.py)
 
    The method that tells from the pitch, the roll and the speed of the robot
    whether it is lifted, tipped, shaken or shoved, and the values of its

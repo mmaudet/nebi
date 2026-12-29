@@ -1,0 +1,174 @@
+# The method of this file, `estimate_head_gaze`, and the values of its constants are ported from the `HeadGazeEstimator` class of
+# beni-lab (https://github.com/saphid/beni-lab, file beni-droid/src/beni_droid/addressee_detector.py). beni-lab is distributed
+# under the MIT License, whose copyright and permission notice follow. The rest of nebi is under the Apache License 2.0 (see
+# LICENSE and NOTICE).
+#
+# MIT License
+#
+# Copyright (c) 2026 saphid and beni-lab contributors
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+"""Where a head is turned, from the five points that YuNet finds in a face: its yaw, its pitch, and whether the person looks
+at the robot. Pure stdlib, so that it runs, and is tested, without OpenCV (the `pet` extra).
+
+Ported from beni-lab's `HeadGazeEstimator.detect_faces`: the arithmetic from the five points of one face to its yaw, its pitch
+and its "looking" flag, with its constants. Not ported: the detector (nebi runs its own YuNet, in `pet_ops.py`), the decoding
+and the resizing of the picture, the `facing` flag, the filters on the size and the score of a face before it is estimated,
+and the rest of beni-lab's file.
+
+The estimate reads the head, not the eyes: five face points do not say where the eyes look. The picture's axes are the usual
+ones: x grows to the right and y grows down, both in pixels of the same picture.
+
+* `yaw_deg` is 0 when the tip of the nose is in line with the middle of the eyes. It is positive when the nose is to the right
+  of that middle in the picture and negative when it is to the left, 75 degrees at most either way.
+* `pitch_deg` is 0 when the tip of the nose is 0.55 of the way from the line of the eyes to the line of the mouth. It is
+  positive when the nose is higher (the head tilts up) and negative when it is lower (the head tilts down), 55 degrees at
+  most either way.
+* A face looks at the robot when the absolute yaw is at most `max_yaw_deg`, the pitch is at most `max_pitch_deg` and YuNet's
+  score is at least `min_score`. The pitch has no lower bound, so a head tilted down at any angle still looks.
+
+Neither angle corrects for roll, a head tilted toward a shoulder: the yaw is read along the picture's x axis and the pitch
+along its y axis.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+__all__ = [
+    "LOOKING_MAX_PITCH_DEG",
+    "LOOKING_MAX_YAW_DEG",
+    "LOOKING_MIN_SCORE",
+    "FacePoints",
+    "HeadGaze",
+    "estimate_head_gaze",
+]
+
+Point = tuple[float, float]
+
+# NOT CALIBRATED. Every value below is beni-lab's (LZ110), and nobody has checked it on an LZ100, the reference robot of this
+# fork. The check with that robot's camera, at 1 m and 2 m, facing it and turned away, is still to be recorded on issue 10:
+# until then, nothing should rely on `looking`.
+
+# Yaw: the nose's offset from the middle of the eyes, in eye distances, times this gives degrees. beni-lab reads an offset of
+# 0.48 eye distances as a head turned about 45 degrees (0.48 * 92 = 44.2). The result is clamped to +-YAW_LIMIT_DEG.
+YAW_DEG_PER_EYE_DISTANCE = 92.0
+YAW_LIMIT_DEG = 75.0
+
+# Pitch: where the tip of the nose sits between the line of the eyes (0) and the line of the mouth (1) is NEUTRAL_NOSE_RATIO on
+# a head that is neither up nor down. Each 1.0 of difference is PITCH_DEG_PER_RATIO degrees. The result is clamped to
+# +-PITCH_LIMIT_DEG.
+NEUTRAL_NOSE_RATIO = 0.55
+PITCH_DEG_PER_RATIO = 95.0
+PITCH_LIMIT_DEG = 55.0
+
+# Lower bounds, in pixels of the picture, for the distance between the eyes and for the distance from the eyes to the mouth, so
+# that points that fall together divide by something. beni-lab resizes the picture to 320 pixels wide before it looks for faces;
+# nebi gives the picture as it is, whatever its width.
+MIN_EYE_DISTANCE_PX = 4.0
+MIN_EYE_TO_MOUTH_PX = 4.0
+
+# When a face looks at the robot (the limits that `estimate_head_gaze` lets its caller set). The score limit is YuNet's score
+# for the face, from 0 to 1; nebi's detector (`_load_face_models` in `pet_ops.py`) keeps only faces that score 0.8 or more,
+# so a limit below that excludes none of them.
+LOOKING_MAX_YAW_DEG = 22.0
+LOOKING_MAX_PITCH_DEG = 26.0
+LOOKING_MIN_SCORE = 0.56
+
+
+@dataclass(frozen=True)
+class FacePoints:
+    """The five points YuNet finds in a face, each as (x, y) in pixels of the picture.
+
+    The names are YuNet's. The estimate uses only the middle and the distance of the two eyes, and the height of the two
+    corners of the mouth, so the order of the two eyes, and of the two corners, does not matter.
+    """
+
+    right_eye: Point
+    left_eye: Point
+    nose_tip: Point
+    right_mouth_corner: Point
+    left_mouth_corner: Point
+
+    @classmethod
+    def from_yunet_row(cls, row: Sequence[float]) -> FacePoints:
+        """The points of one row of what OpenCV's `FaceDetectorYN.detect` returns for a face. A row holds 15 numbers: the box
+        (x, y, width, height), the x and y of the right eye, the left eye, the tip of the nose, the right corner of the mouth
+        and the left corner of the mouth, in that order, then the score. The order is the one that OpenCV documents in
+        modules/objdetect/include/opencv2/objdetect/face.hpp (https://github.com/opencv/opencv)."""
+        if len(row) < 14:
+            raise ValueError(f"a row of YuNet holds 15 numbers, with the five points at 4 to 13: this one holds {len(row)}")
+        return cls(
+            right_eye=(float(row[4]), float(row[5])),
+            left_eye=(float(row[6]), float(row[7])),
+            nose_tip=(float(row[8]), float(row[9])),
+            right_mouth_corner=(float(row[10]), float(row[11])),
+            left_mouth_corner=(float(row[12]), float(row[13])),
+        )
+
+
+@dataclass(frozen=True)
+class HeadGaze:
+    """Where a head is turned, in degrees (see the module's docstring for the signs), and whether it looks at the robot."""
+
+    yaw_deg: float
+    pitch_deg: float
+    looking: bool
+
+
+def _clamp(value: float, limit: float) -> float:
+    return max(-limit, min(limit, value))
+
+
+def estimate_head_gaze(
+    points: FacePoints,
+    score: float,
+    *,
+    max_yaw_deg: float = LOOKING_MAX_YAW_DEG,
+    max_pitch_deg: float = LOOKING_MAX_PITCH_DEG,
+    min_score: float = LOOKING_MIN_SCORE,
+) -> HeadGaze:
+    """The yaw and the pitch of the head of one face, and whether it looks at the robot.
+
+    `score` is YuNet's score for the face. `max_yaw_deg`, `max_pitch_deg` and `min_score` decide when the face looks: they are
+    what to change to calibrate it. The pitch limit is signed (up is positive), so a negative one asks for a head tilted down.
+    """
+    rx, ry = points.right_eye
+    lx, ly = points.left_eye
+    nx, ny = points.nose_tip
+    mouth_right_y = points.right_mouth_corner[1]
+    mouth_left_y = points.left_mouth_corner[1]
+
+    eye_mid_x = 0.5 * (rx + lx)
+    eye_mid_y = 0.5 * (ry + ly)
+    mouth_mid_y = 0.5 * (mouth_right_y + mouth_left_y)
+    eye_dist = max(MIN_EYE_DISTANCE_PX, math.hypot(lx - rx, ly - ry))
+    eye_to_mouth = max(MIN_EYE_TO_MOUTH_PX, mouth_mid_y - eye_mid_y)
+
+    nose_dx_norm = (nx - eye_mid_x) / eye_dist
+    yaw_deg = _clamp(nose_dx_norm * YAW_DEG_PER_EYE_DISTANCE, YAW_LIMIT_DEG)
+
+    nose_v_ratio = (ny - eye_mid_y) / eye_to_mouth
+    pitch_deg = _clamp((NEUTRAL_NOSE_RATIO - nose_v_ratio) * PITCH_DEG_PER_RATIO, PITCH_LIMIT_DEG)
+
+    looking = abs(yaw_deg) <= max_yaw_deg and pitch_deg <= max_pitch_deg and score >= min_score
+    return HeadGaze(yaw_deg=yaw_deg, pitch_deg=pitch_deg, looking=looking)

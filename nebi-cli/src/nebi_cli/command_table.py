@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from nebi_cli.head_gaze import LOOKING_MAX_PITCH_DEG, LOOKING_MAX_YAW_DEG, LOOKING_MIN_SCORE
+from nebi_cli.head_gaze import DETECTOR_MIN_SCORE, LOOKING_MAX_PITCH_DEG, LOOKING_MAX_YAW_DEG, LOOKING_MIN_SCORE
 from nebi_cli.spec_model import Arg, Cmd
 
 LOOK_VIEWS: tuple[str, ...] = ("camera",)  # extensions add more (AgentExtensionContext.add_look_view)
@@ -529,7 +529,8 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
                 "min_score",
                 "float",
                 f"A face looks at the robot only if YuNet's score for it is at least this, from 0 to 1 "
-                f"(default {LOOKING_MIN_SCORE:g}).",
+                f"(default {LOOKING_MIN_SCORE:g}). nebi's detector keeps only faces that score {DETECTOR_MIN_SCORE:g} or more, "
+                f"so a limit under {DETECTOR_MIN_SCORE:g} changes nothing.",
             ),
         ),
         ("nebi who", "nebi who --max-yaw 30 --max-pitch 40"),

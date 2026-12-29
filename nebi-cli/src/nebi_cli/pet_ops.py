@@ -26,7 +26,7 @@ from nebi.domains.motion import STICK_EPS
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg
-from nebi_cli.head_gaze import DEFAULT_LOOKING_LIMITS, FaceDetection, LookingLimits, estimate_head_gaze
+from nebi_cli.head_gaze import DEFAULT_LOOKING_LIMITS, DETECTOR_MIN_SCORE, FaceDetection, LookingLimits, estimate_head_gaze
 from nebi_cli.motion import done_after
 from nebi_cli.perceive_ops import fresh_frame
 from nebi_cli.registry import Args, CommandGroup, command
@@ -115,7 +115,7 @@ def _load_face_models() -> tuple[Any, Any]:
         p = MODELS_DIR / name
         if not p.exists():
             _download_atomic(f"{MODEL_URL}{sub}/{name}", p)
-    det = cv2.FaceDetectorYN.create(str(MODELS_DIR / YUNET), "", (320, 320), 0.8, 0.3, 50)
+    det = cv2.FaceDetectorYN.create(str(MODELS_DIR / YUNET), "", (320, 320), DETECTOR_MIN_SCORE, 0.3, 50)
     rec = cv2.FaceRecognizerSF.create(str(MODELS_DIR / SFACE), "")
     return det, rec
 

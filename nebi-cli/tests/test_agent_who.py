@@ -2,7 +2,8 @@
 
 OpenCV and the YuNet and SFace models are not part of the tests (they need the `pet` extra and a download into the user's
 cache), so the real `pet_ops` code runs against stand-ins for these alone: a `cv2` module that decodes any bytes to a picture
-of 640 x 480 pixels, a detector that returns the rows that OpenCV documents for `FaceDetectorYN.detect`, a recognizer whose
+of 640 x 480 pixels and builds the detector and the recognizer (which `pet_ops` loads from empty model files, so that nothing
+is downloaded), a detector that returns the rows that OpenCV documents for `FaceDetectorYN.detect`, a recognizer whose
 features are two numbers, and the camera frame. The command is the real one, called through the daemon's API on the simulator.
 
 The three faces, whose angles were worked out by hand as in test_head_gaze.py (eyes 100 px apart, mouth 80 px under them, the
@@ -74,18 +75,34 @@ class FakeRecognizer:
 
 
 class FakeCv2(types.ModuleType):
+    """The part of OpenCV that `pet_ops` uses: it decodes a picture, and builds the YuNet detector and the SFace recognizer."""
+
     IMREAD_COLOR = 1
+
+    def __init__(self, name: str, detector: FakeDetector) -> None:
+        super().__init__(name)
+        self.detector = detector
+        self.score_thresholds: list[float] = []  # the score threshold that each detector was built with
+        self.FaceDetectorYN = types.SimpleNamespace(create=self._build_detector)
+        self.FaceRecognizerSF = types.SimpleNamespace(create=lambda model, config: FakeRecognizer())
 
     def imdecode(self, buf: Any, flag: int) -> Any:
         return np.zeros((480, 640, 3), dtype=np.uint8)
+
+    def _build_detector(
+        self, model: str, config: str, input_size: tuple[int, int], score_threshold: float, nms_threshold: float, top_k: int
+    ) -> FakeDetector:
+        self.score_thresholds.append(score_threshold)
+        return self.detector
 
 
 class WhoSession:
     """The daemon on the simulator, with Alice known and `detector.rows` in front of the camera."""
 
-    def __init__(self, http: TestClient, detector: FakeDetector, frames: list[int]) -> None:
+    def __init__(self, http: TestClient, cv2: FakeCv2, frames: list[int]) -> None:
         self.http = http
-        self.detector = detector
+        self.cv2 = cv2
+        self.detector = cv2.detector
         self.frames = frames  # one entry for each frame that a command asked the camera for
 
     def __call__(self, cmd: str, **args: Any) -> dict[str, Any]:
@@ -97,20 +114,24 @@ def who(tmp_path, monkeypatch) -> Iterator[WhoSession]:
     (tmp_path / "faces.json").write_text(json.dumps({"Alice": [ALICE_FEATURE]}))
     monkeypatch.setattr(pet_ops, "FACES_FILE", tmp_path / "faces.json")
     monkeypatch.setattr(pet_ops, "MEMORY_FILE", tmp_path / "memory.json")
-    detector = FakeDetector([ROW_LEFT, ROW_MIDDLE, ROW_RIGHT])
+    models = tmp_path / "models"
+    models.mkdir()
+    for model in (pet_ops.YUNET, pet_ops.SFACE):  # there already, empty: `pet_ops` downloads only the models that it lacks
+        (models / model).write_bytes(b"")
+    monkeypatch.setattr(pet_ops, "MODELS_DIR", models)
+    cv2 = FakeCv2("cv2", FakeDetector([ROW_LEFT, ROW_MIDDLE, ROW_RIGHT]))
     frames: list[int] = []
 
     async def fake_frame(manager: Any, client: Any, timeout: float = 3.0) -> tuple[bytes, bool]:
         frames.append(1)
         return b"a camera frame", True
 
-    monkeypatch.setitem(sys.modules, "cv2", FakeCv2("cv2"))
-    monkeypatch.setattr(pet_ops, "_load_face_models", lambda: (detector, FakeRecognizer()))
+    monkeypatch.setitem(sys.modules, "cv2", cv2)
     monkeypatch.setattr(pet_ops, "fresh_frame", fake_frame)
 
     app, _runtime = create_agent_app(port=0)
     with TestClient(app) as http:
-        session = WhoSession(http, detector, frames)
+        session = WhoSession(http, cv2, frames)
         assert session("connect", sim=True)["ok"]
         yield session
 
@@ -166,6 +187,14 @@ def test_who_refuses_a_limit_that_cannot_be_one_before_it_asks_for_a_frame(who: 
     assert who.frames == []
     assert who("who", max_yaw=0, min_score=0)["ok"]  # the bounds themselves are limits
     assert len(who.frames) == 1
+
+
+def test_who_builds_a_detector_for_faces_scoring_0_8_or_more_as_the_help_of_min_score_says(who: WhoSession) -> None:
+    assert who("who")["ok"]
+    assert who.cv2.score_thresholds == [0.8]  # the one detector that `nebi who` built was given this score threshold
+    schema = S.schema_dict("who")["commands"][0]
+    help_of = {arg["name"]: arg["help"] for arg in schema["args"]}
+    assert "keeps only faces that score 0.8 or more, so a limit under 0.8 changes nothing" in help_of["min_score"]
 
 
 def test_who_without_a_face_says_so(who: WhoSession) -> None:

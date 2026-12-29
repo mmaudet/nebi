@@ -57,6 +57,7 @@ from dataclasses import dataclass
 
 __all__ = [
     "DEFAULT_LOOKING_LIMITS",
+    "DETECTOR_MIN_SCORE",
     "LOOKING_MAX_PITCH_DEG",
     "LOOKING_MAX_YAW_DEG",
     "LOOKING_MIN_SCORE",
@@ -93,11 +94,14 @@ MIN_EYE_DISTANCE_PX = 4.0
 MIN_EYE_TO_MOUTH_PX = 4.0
 
 # When a face looks at the robot: the defaults of `LookingLimits`, which a caller can set. The score limit is YuNet's score for
-# the face, from 0 to 1; nebi's detector (`_load_face_models` in `pet_ops.py`) keeps only faces that score 0.8 or more, so a
-# limit below that excludes none of them.
+# the face, from 0 to 1.
 LOOKING_MAX_YAW_DEG = 22.0
 LOOKING_MAX_PITCH_DEG = 26.0
 LOOKING_MIN_SCORE = 0.56
+
+# The score that nebi's detector asks of a face: `_load_face_models` in `pet_ops.py` gives it to YuNet as its score threshold, so
+# every face that `nebi who` sees scores at least this much, and a `min_score` under it excludes none of them.
+DETECTOR_MIN_SCORE = 0.8
 
 
 @dataclass(frozen=True)

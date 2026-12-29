@@ -89,35 +89,40 @@ the body of an LZ100 was not checked (`domains/motion.py` `MotionController.turn
 **Posture**:
 The robot's body state, reported as `robot_state` in `/status/robot/status`: nebi names 0 FOLDED, 1 MOTOR_RESET (also
 called STANDING_UP), 2 JOINT_POS_CTRL and 3 BALANCING (standing). Other values of a real robot are not mapped yet, and
-100 and above exist only in the simulator (`types.py` `RobotPostureState`, `telemetry.py`). nebi's carry interlock takes
-every change of it for a stand or a sit and gives its grace of 3 s then, which is an assumption: nobody checked what an
-LZ100 reports when it is lifted (`nebi-cli/src/nebi_cli/carried_source.py`).
+100 and above exist only in the simulator (`types.py` `RobotPostureState`, `telemetry.py`). Mondo's reference gives 2 as
+folding, and `docs/protocol/carried-state.md` says where the two differ. nebi's carry interlock takes every change of it
+for a stand or a sit and gives its grace of 3 s then, which is an assumption: nobody checked what an LZ100 reports when
+it is lifted (`nebi-cli/src/nebi_cli/carried_source.py`).
 
 **Carried state**:
 Whether the robot is lifted, carried or shoved: true, false, or None when nobody tells it or the source cannot. nebi reads
 no lift or carry signal from the robot's link, so it comes from a carried-state source. While it is true, the commands
 that move the body and the stunts are refused with `BEING_CARRIED`, which only `--ignore-carried` overrides, and the
 refusal says what the source read. While it is None, a stunt is refused with `CARRIED_UNKNOWN`, and a body move runs with
-a warning. `nebi status` gives it as `carried_state`, with the source and its words (`nebi-cli/src/nebi_cli/safety_ops.py`
-`SafetyGate.carried_state`, `nebi-cli/src/nebi_cli/session_ops.py`).
+a warning. The idle life does body moves only when it is false, which nebi's own source never says. `nebi status` gives it
+as `carried_state`, with the source and its words (`nebi-cli/src/nebi_cli/safety_ops.py` `SafetyGate.carried_state`,
+`nebi-cli/src/nebi_cli/session_ops.py`).
 
 **Carried-state source**:
 What tells the carried state: the `CarriedStateProvider` of an extension, or nebi's own `CarriedSource`, which `nebi up
---carried-source` or `nebi-cockpit serve --carried-source` turns on. It is off by default, it stays on until the daemon or
-the cockpit ends, and an extension that provides the carried state keeps its place. It is the interlock's feed: it gives
-it the pitch, the roll and the speed of each status report, and whether a stick is held, the posture changed or the robot
-has a task of its own. It does not see a stick that something else holds, a jump or a flip, or a robot that is lifted and
-held level and still (`nebi-cli/src/nebi_cli/carried_source.py`, `nebi-cli/src/nebi_cli/runtime.py`
-`enable_carried_source`).
+--carried-source` (saved with the target in `agent.json`, until `nebi up --no-carried-source`) or `nebi-cockpit serve
+--carried-source` turns on. It is off by default, it stays on until the daemon or the cockpit ends, and an extension that
+provides the carried state keeps its place. It only locks: it answers true, with what the interlock read, or None, and
+never false, since nobody checked on an LZ100 what its reports are when it is lifted, so turning it on can only add
+refusals. It is the interlock's feed: it gives it the pitch, the roll and the speed of each status report, and whether a
+stick is held, the posture changed, a jump or a flip was sent (`MotionController.last_stunt`) or the robot has a task of
+its own. It does not see a stick or a stunt that something else sends, or a robot that is lifted and held level and still
+(`nebi-cli/src/nebi_cli/carried_source.py`, `nebi-cli/src/nebi_cli/runtime.py` `enable_carried_source`).
 
 **Carry interlock**:
 `CarryInterlock`, the state machine of nebi's own carried-state source. From the pitch, the roll and the speed of each
 status report it locks when the robot is tipped or lifted (22 degrees, or 44 for 3 s after the posture changes), jolted
 (11.5 degrees in one report, to a tilt of 10), shaken (3 swings in 1.6 s) or shoved (0.34 m/s that nobody commanded), and
-lets go after 2.5 s of calm. A command, the 1.8 s after it and the 3 s after a change of posture keep a jolt, a shake and a
-speed from locking it. The method and the values come from beni-lab's `SafetyInterlock` (MIT, listed in `NOTICE`). They
-are not calibrated, and no check of them on an LZ100 is recorded yet: it goes to https://github.com/mmaudet/nebi/issues/10
-(`nebi-cli/src/nebi_cli/carry_interlock.py`).
+lets go after 2.5 s of calm made of reports that follow each other: a gap of more than 0.5 s starts them again. A command,
+the 1.8 s after it and the 3 s after a change of posture keep a jolt, a shake and a speed from locking it, and a jump or a
+flip that was sent pauses its checks for 1.5 s or 5.0 s from the send. The method and the values come from beni-lab's
+`SafetyInterlock` (MIT, listed in `NOTICE`). They are not calibrated, and no check of them on an LZ100 is recorded yet: it
+goes to https://github.com/mmaudet/nebi/issues/10 (`nebi-cli/src/nebi_cli/carry_interlock.py`).
 
 **Pause**:
 What the emergency stop does: the sticks are centred, and the robot stays paused until somebody resumes it. Bit 58 of

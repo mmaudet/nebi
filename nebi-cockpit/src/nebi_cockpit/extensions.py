@@ -75,8 +75,8 @@ class ServerExtensionContext:
 
     @property
     def carried_source(self) -> bool:
-        """Whether the launcher asked for the carried state to be told (``nebi-cockpit serve --carried-source``): an extension that
-        can tell when the robot is lifted, carried or shoved turns its source on then. Off when the launcher did not say."""
+        """Whether the launcher asked for the carried state to be told (``nebi-cockpit serve --carried-source``): an extension
+        that can tell when the robot is lifted, carried or shoved turns its source on then. Off when the launcher did not say."""
         return bool(getattr(self.app.state, "carried_source", False))
 
     @property

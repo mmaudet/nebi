@@ -31,8 +31,7 @@ from nebi.exceptions import NebiError, NebiLinkLostError, NebiNotConnectedError,
 from nebi_cli import spec as S
 from nebi_cli.activity import ActivityTracker
 from nebi_cli.camera_ops import CameraCommands
-from nebi_cli.carried_source import OWNER as CARRIED_SOURCE_OWNER
-from nebi_cli.carried_source import CarriedSource
+from nebi_cli.carried_source import CARRIED_SOURCE_OWNER, CarriedSource
 from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.events import EventLog, TelemetryWatcher
 from nebi_cli.express_ops import ExpressCommands, Expression

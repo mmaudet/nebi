@@ -1,17 +1,18 @@
-"""The carried-state interlock on its own: reports in with the times that a test gives, a lock out.
+"""The carry interlock on its own: reports in with the times that a test gives, a lock out.
 
 The limits are the ones that the ticket lists (beni-lab's): a tilt of 22 degrees (44 while the posture changes), a jolt of 11.5
-degrees to a tilt of 10 or more, 3 swings in 1.6 s, 0.34 m/s that nobody commanded unless a command was given in the last 1.8 s, and
-a release after 2.5 s of calm. Every expected value below is one of those numbers or a round one worked out from them by hand, and
-every report comes at a time that a quarter of a second divides, so that no sum of times is rounded. The reports of a robot that
-stands, brakes or sways are made up: none of them was measured on a robot.
+degrees to a tilt of 10 or more, 3 swings in 1.6 s, 0.34 m/s that nobody commanded unless a command was given in the last 1.8 s,
+and a release after 2.5 s of calm that follows the reports one by one. A jump pauses every check for 1.5 s and a flip for 5.0 s,
+as beni-lab does from the moment it sends them. Every expected value below is one of those numbers or a round one worked out from
+them by hand, and every report comes at a time that a quarter of a second divides, so that no sum of times is rounded. The
+reports of a robot that stands, brakes, sways or flips are made up: none of them was measured on a robot.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from nebi_cli.carry_interlock import CarryInterlock, CarryTrigger
+from nebi_cli.carry_interlock import CarryInterlock, StuntKind
 
 STEP_S = 0.25  # between two reports
 
@@ -22,11 +23,14 @@ class Robot:
     def __init__(self) -> None:
         self.interlock = CarryInterlock()
         self.now = 100.0
+        self.ever_locked = False  # whether any report so far was answered with a lock
 
     def report(self, pitch: float = 0.0, roll: float = 0.0, speed: float = 0.0, **given: bool) -> bool:
         """The next report; whether the robot is locked after it."""
         self.now += STEP_S
-        return self.interlock.update(self.now, pitch, roll, speed_mps=speed, **given)
+        locked = self.interlock.update(self.now, pitch, roll, speed_mps=speed, **given)
+        self.ever_locked = self.ever_locked or locked
+        return locked
 
     def level_for(self, seconds: float) -> bool:
         """Level reports for `seconds`, the last one exactly then; whether the robot is locked after the last."""
@@ -53,7 +57,7 @@ class Robot:
 def test_a_robot_that_stands_level_and_still_is_not_carried() -> None:
     robot = Robot()
     assert not robot.level_for(10.0)
-    assert robot.interlock.engagements == 0
+    assert not robot.ever_locked
 
 
 @pytest.mark.parametrize(
@@ -67,9 +71,7 @@ def test_a_robot_that_tips_slowly_is_carried_from_22_degrees_and_not_before(
     robot = Robot()
     assert not robot.tip_to(*under)
     assert robot.report(*at)
-    assert robot.interlock.trigger is CarryTrigger.TILT
-    assert "picked up or tipped" in robot.interlock.detail
-    assert robot.interlock.engagements == 1
+    assert robot.interlock.detail.startswith("picked up or tipped")
 
 
 def test_a_robot_that_stands_up_or_sits_down_may_lean_to_44_degrees_for_3_seconds() -> None:
@@ -77,14 +79,14 @@ def test_a_robot_that_stands_up_or_sits_down_may_lean_to_44_degrees_for_3_second
     robot.interlock.grant_posture_grace(robot.now)
     assert not robot.report(pitch=43.5)  # in one report: nor is the jolt looked for
     assert robot.report(pitch=44.0)
-    assert robot.interlock.trigger is CarryTrigger.TILT
+    assert robot.interlock.detail.startswith("picked up or tipped")
 
     robot = Robot()
     robot.interlock.grant_posture_grace(robot.now)  # the grace ends at t = 103
     assert not robot.report(pitch=30.0)  # 0.25 s after
     assert not robot.level_for(2.5)  # to 2.75 s after
     assert robot.report(pitch=30.0)  # 3.0 s after: 30 degrees is a tilt again
-    assert robot.interlock.trigger is CarryTrigger.TILT
+    assert robot.interlock.detail.startswith("picked up or tipped")
 
 
 def test_a_change_of_posture_that_goes_on_lasts_3_seconds_from_the_last_report_of_it() -> None:
@@ -101,8 +103,8 @@ def test_a_jolt_of_11_degrees_and_a_half_to_a_tilt_of_10_locks_the_robot(jump: f
     robot = Robot()
     robot.level_for(1.0)
     assert robot.report(pitch=jump) is locked
-    assert robot.interlock.trigger is (CarryTrigger.JOLT if locked else None)
     if locked:
+        assert robot.interlock.detail.startswith("jolted")
         assert f"{jump:.1f} degrees in one report" in robot.interlock.detail
 
 
@@ -126,7 +128,7 @@ def test_three_swings_in_1_6_seconds_lock_the_robot_and_two_do_not() -> None:
     assert not robot.report(roll=-3.0)  # swing 1: 6 degrees
     assert not robot.report(roll=3.0)  # swing 2
     assert robot.report(roll=-3.0)  # swing 3
-    assert robot.interlock.trigger is CarryTrigger.SWAY
+    assert robot.interlock.detail.startswith("carried or shaken")
     assert "3 swings in 1.6 s" in robot.interlock.detail
 
 
@@ -141,7 +143,7 @@ def test_swings_of_the_pitch_and_the_roll_together_count_from_11_degrees() -> No
     assert not robot.report(pitch=11.0)  # swing 1
     assert not robot.report()  # swing 2
     assert robot.report(pitch=11.0)  # swing 3
-    assert robot.interlock.trigger is CarryTrigger.SWAY
+    assert robot.interlock.detail.startswith("carried or shaken")
 
 
 def test_swings_that_are_more_than_1_6_seconds_apart_do_not_add_up() -> None:
@@ -159,10 +161,11 @@ def test_a_speed_of_0_34_m_s_that_nobody_commanded_locks_the_robot(speed: float,
     robot = Robot()
     robot.level_for(1.0)
     assert robot.report(speed=speed) is locked
-    assert robot.interlock.trigger is (CarryTrigger.SPEED if locked else None)
-    assert robot.interlock.engagements == int(locked)
     if locked:
+        assert robot.interlock.detail.startswith("moving at")
         assert f"{abs(speed):.2f} m/s" in robot.interlock.detail
+    else:
+        assert not robot.ever_locked
 
 
 def test_a_robot_with_a_task_of_its_own_may_sway_and_move_without_being_carried() -> None:
@@ -192,7 +195,7 @@ def test_a_robot_that_brakes_is_not_carried_for_1_8_seconds_after_the_last_comma
     assert not robot.report(speed=0.35)  # 1.5 s
     assert not robot.report(speed=0.35)  # 1.75 s: inside the 1.8 s
     assert robot.report(speed=0.35)  # 2.0 s: a speed that nobody commanded
-    assert robot.interlock.trigger is CarryTrigger.SPEED
+    assert robot.interlock.detail.startswith("moving at")
 
 
 def test_a_command_that_was_given_between_two_reports_starts_the_grace_from_its_own_time() -> None:
@@ -211,7 +214,60 @@ def test_the_tilt_is_looked_for_while_the_robot_is_commanded() -> None:
     robot = Robot()
     robot.level_for(1.0)
     assert robot.report(pitch=30.0, speed=0.5, commanding=True)
-    assert robot.interlock.trigger is CarryTrigger.TILT
+    assert robot.interlock.detail.startswith("picked up or tipped")
+
+
+# ------------------------------------------------------------------ a jump and a flip
+
+
+@pytest.mark.parametrize(("kind", "seconds"), [("jump", 1.5), ("flip", 5.0)])
+def test_a_jump_pauses_every_check_for_1_5_seconds_and_a_flip_for_5(kind: StuntKind, seconds: float) -> None:
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.interlock.grant_stunt_grace(robot.now, kind)
+    until = robot.now + seconds
+    while robot.now + STEP_S < until:  # every report inside the grace
+        assert not robot.report(pitch=300.0, roll=40.0, speed=2.0)  # a tilt, a jolt and a speed, if they were looked at
+    assert not robot.ever_locked
+    assert robot.report(pitch=30.0)  # the first report at the end of it: 30 degrees is a tilt
+    assert robot.interlock.detail.startswith("picked up or tipped")
+
+
+def test_what_the_robot_does_in_the_grace_of_a_stunt_is_not_kept_against_it_afterwards() -> None:
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.interlock.grant_stunt_grace(robot.now, "jump")
+    for roll in (8.0, -8.0, 8.0, -8.0, 8.0):  # the wobble of its own, in the 1.5 s: swings, if they were kept
+        assert not robot.report(roll=roll)
+    assert not robot.report()  # the first report after the grace
+    assert not robot.report()
+    assert not robot.ever_locked
+
+
+def test_the_lock_stays_as_it_was_in_the_grace_of_a_stunt_and_the_calm_spell_starts_after_it() -> None:
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.picked_up()
+    assert robot.level_for(1.0)  # 1.0 s into the calm spell
+    robot.interlock.grant_stunt_grace(robot.now, "jump")  # the grace ends 1.5 s after
+    for _ in range(5):
+        assert robot.report()  # locked, and the calm of these reports does not count
+    assert robot.report()  # 1.5 s after: the spell starts here
+    assert robot.level_for(2.25)  # 2.25 s into it
+    assert not robot.report()  # 2.5 s
+
+
+def test_a_longer_grace_is_not_cut_short_by_a_shorter_one() -> None:
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.interlock.grant_stunt_grace(robot.now, "flip")  # until 5.0 s after
+    robot.interlock.grant_stunt_grace(robot.now, "jump")  # a jump right after: the flip's grace stays
+    robot.now += 4.5
+    assert not robot.report(pitch=30.0)  # 4.75 s after
+    assert robot.report(pitch=30.0)  # 5.0 s after
+
+
+# ------------------------------------------------------------------ the release
 
 
 def test_the_lock_is_let_go_after_2_5_seconds_of_calm_and_not_before() -> None:
@@ -221,9 +277,7 @@ def test_the_lock_is_let_go_after_2_5_seconds_of_calm_and_not_before() -> None:
     assert robot.level_for(2.0)  # 2.0 s of calm: t = 103.75
     assert robot.report()  # 2.25 s
     assert not robot.report()  # 2.5 s
-    assert robot.interlock.trigger is None
     assert robot.interlock.detail == ""
-    assert robot.interlock.engagements == 1
 
 
 def test_a_report_that_is_not_calm_starts_the_calm_spell_again() -> None:
@@ -236,6 +290,34 @@ def test_a_report_that_is_not_calm_starts_the_calm_spell_again() -> None:
     for _ in range(9):
         assert robot.report(pitch=6.0)  # to 2.25 s into the spell
     assert not robot.report(pitch=6.0)  # 2.5 s: a robot that is tipped by 6 degrees is calm
+
+
+def test_one_calm_report_after_a_silence_of_2_5_seconds_does_not_let_go_of_the_lock() -> None:
+    """beni-lab keeps the calm spell across a gap in the reports, since the step of the report after it is 0: a robot that was
+    carried and sends nothing for 2.5 s, then one calm report, would be let go at once. Here the spell starts again."""
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.picked_up()  # the calm starts at t = 101.75
+    assert robot.level_for(1.0)  # 1.0 s into the calm spell
+    robot.now += 2.5  # no report for 2.5 s
+    assert robot.report()  # the spell starts here
+    assert robot.level_for(2.0)  # 2.0 s into it
+    assert robot.report()  # 2.25 s
+    assert not robot.report()  # 2.5 s
+
+
+@pytest.mark.parametrize(("silence", "released"), [(0.5, True), (0.75, False)])
+def test_a_calm_spell_goes_on_over_a_gap_of_half_a_second_and_starts_again_over_a_longer_one(
+    silence: float, released: bool
+) -> None:
+    robot = Robot()
+    robot.level_for(1.0)
+    robot.picked_up()
+    assert robot.level_for(1.0)  # 1.0 s into the calm spell
+    robot.now += silence - STEP_S  # the next report comes `silence` after the last
+    assert robot.report()  # 1.5 s into the spell after a gap of 0.5 s, 0 s into a new one after a longer gap
+    still_locked = robot.level_for(1.0)  # 2.5 s into the first spell, or 1.0 s into the second
+    assert still_locked is not released
 
 
 @pytest.mark.parametrize(
@@ -275,30 +357,25 @@ def test_a_robot_that_moves_at_0_3_m_s_is_not_calm_though_that_speed_is_not_a_tr
     assert not robot.level_for(2.75)
 
 
-def test_the_lock_comes_back_with_a_new_trigger_and_counts_again() -> None:
+def test_the_lock_comes_back_with_a_new_trigger_after_it_was_let_go() -> None:
     robot = Robot()
     robot.level_for(1.0)
     robot.picked_up()
     assert not robot.level_for(3.0)
     assert robot.report(speed=0.5)
-    assert robot.interlock.trigger is CarryTrigger.SPEED
-    assert robot.interlock.engagements == 2
+    assert robot.interlock.detail.startswith("moving at")
 
 
-def test_a_lock_that_goes_on_counts_once() -> None:
-    robot = Robot()
-    robot.level_for(1.0)
-    for _ in range(8):
-        assert robot.report(pitch=30.0)
-    assert robot.interlock.engagements == 1
-
-
-def test_reset_forgets_the_lock_the_reports_and_the_graces_but_not_the_count() -> None:
+def test_reset_forgets_the_lock_the_reports_and_the_graces() -> None:
     robot = Robot()
     robot.interlock.grant_posture_grace(robot.now)
     assert robot.report(pitch=45.0)
     robot.interlock.reset()
-    assert not robot.interlock.locked and robot.interlock.trigger is None and robot.interlock.detail == ""
-    assert robot.interlock.engagements == 1
+    assert not robot.interlock.locked and robot.interlock.detail == ""
     assert not robot.report(pitch=14.0)  # no report before it, so no step: no jolt
     assert robot.report(pitch=30.0)  # and no grace of the posture any more: 30 degrees is above 22
+
+    robot = Robot()
+    robot.interlock.grant_stunt_grace(robot.now, "flip")
+    robot.interlock.reset()
+    assert robot.report(pitch=30.0)  # and no grace of a stunt either

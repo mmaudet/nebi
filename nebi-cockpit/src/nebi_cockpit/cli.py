@@ -76,7 +76,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument(
         "--carried-source", action="store_true",
         help="Let the `nebi` agent API tell when the robot is lifted, carried or shoved, from the robot's pitch, roll and speed, "
-        "and refuse body moves and stunts then (default: off, and the carried state is unknown). Its limits are not checked on an LZ100",
+        "and refuse body moves and stunts then. It only locks: otherwise the carried state stays unknown, so a stunt still needs "
+        "--ignore-carried. It stays on until the cockpit ends (default: off). Its limits are not checked on an LZ100",
     )
     p_serve.add_argument(
         "--disable-extension", action="append", default=[], metavar="NAME",

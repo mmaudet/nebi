@@ -7,8 +7,9 @@ Rules:
     `--ignore-carried` overrides that (`--force` never does);
   * when the carried state is unknown body moves get a warning, stunts are refused unless `--ignore-carried`.
     The robot link itself has no lift/carry signal, so the state is unknown unless an extension registered a
-    CarriedStateProvider (agent/extensions.py) or nebi's own source was turned on (`nebi up --carried-source`,
-    carried_source.py);
+    CarriedStateProvider (agent/extensions.py) that tells it. nebi's own source (`nebi up --carried-source`,
+    carried_source.py) only locks: it says that the robot is carried, or that the state is unknown, never that it is
+    free, so turning it on adds refusals and takes none away;
   * gimbal / express / rest commands are never blocked by the carried check;
   * `drive` / `move` are speed-capped when a person is close ahead (the precheck sets `_speed_cap`, the
     handlers apply it); people come from an extension's PeopleProvider.
@@ -122,7 +123,8 @@ class SafetyGate:
                     "CARRIED_UNKNOWN",
                     f"Refusing `{command}`: cannot tell whether the robot is being held ({why}).",
                     hint="Re-run with --ignore-carried if you can see the robot is on the floor (a carried-state "
-                    "source comes from an installed extension, or from `nebi up --carried-source`; see `nebi status`).",
+                    "source comes from an installed extension, or from `nebi up --carried-source`, which only tells when the "
+                    "robot is carried; see `nebi status`).",
                     exit_code=S.EXIT_SAFETY,
                 )
             warn_once(warnings, f"carried-check unavailable: {why}")

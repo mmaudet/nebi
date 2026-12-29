@@ -76,6 +76,22 @@ release.
   check of them on an LZ100 is recorded, and the check with the robot's camera, at 1 m and 2 m, facing it and turned
   away, is still to be recorded on https://github.com/mmaudet/nebi/issues/10. Tried on known face points, and on the
   simulator with stand-ins for OpenCV (#108).
+- nebi-lib: the simulator can be tipped, shaken and pushed by hand. `MockNebiRobot.tilt()`, `shake()`, `push()` and
+  `put_down()` add to the pitch, the roll and the speed that its status reports say, and change nothing else. The numbers
+  are round, and were not compared with an LZ100 (#107).
+- nebi-cli and nebi-cockpit: a carried-state source of nebi's own, which is off by default. `nebi up --carried-source`, or
+  `nebi-cockpit serve --carried-source`, turns it on, and it stays on until the daemon or the cockpit ends. It tells from
+  the pitch, the roll and the speed that the robot reports when it is tipped or lifted (22 degrees, or 44 for 3 s after
+  the posture changes), jolted (11.5 degrees in one report, to a tilt of 10), shaken (3 swings in 1.6 s) or shoved (0.34
+  m/s that nobody commanded), and lets go after 2.5 s of calm. A command, the 1.8 s after it and the 3 s after a change
+  of posture keep a jolt, a shake and a speed from locking it, and a task of the robot's own keeps a shake and a speed
+  from it; a tilt always locks it. It does not see a stick that something else holds, a jump or a flip, or a robot that
+  is lifted and held level and still. An extension that provides the carried state keeps its place. The method and
+  the values are those of `SafetyInterlock` in beni-lab (MIT), ported in `nebi-cli/src/nebi_cli/carry_interlock.py` with
+  its notice, and listed in `NOTICE`. They are not calibrated: no check of them on an LZ100 is recorded, and it is still
+  to be recorded on https://github.com/mmaudet/nebi/issues/10. Tried on the simulator (#107).
+- nebi-cli: `nebi status` has a `carried_state` with the source of the carried state (null when nobody tells it), whether
+  the robot is carried (true, false, or null when that is not known) and the words of the source (#107).
 
 ### Changed
 
@@ -136,6 +152,11 @@ release.
 - nebi-cli: the summary of `nebi who` says, for each face, whether it looks at the robot and the yaw and the pitch of its
   head in whole degrees, as in `sees Alice (center, looking at the robot, yaw 4°, pitch -3°)`. It was
   `sees Alice (center)` (#108).
+- nebi-cli: the refusal `BEING_CARRIED` and the warning of `--ignore-carried` say what the source of the carried state
+  read, as in `Refusing to move: the robot is being carried / held in the air (interlock: picked up or tipped (pitch
+  30.0, roll 0.0 degrees)).`, and the text of an unknown carried state, with the hint of `CARRIED_UNKNOWN`, names `nebi up
+  --carried-source`. The idle life does body moves only when the carried state is known to be not carried, which it
+  never was without an extension: with the source on, it may do them (#107).
 
 ### Removed
 

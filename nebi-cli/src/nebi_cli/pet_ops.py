@@ -26,6 +26,7 @@ from nebi.domains.motion import STICK_EPS
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg
+from nebi_cli.head_gaze import DEFAULT_LOOKING_LIMITS, DETECTOR_MIN_SCORE, FaceDetection, LookingLimits, estimate_head_gaze
 from nebi_cli.motion import done_after
 from nebi_cli.perceive_ops import fresh_frame
 from nebi_cli.registry import Args, CommandGroup, command
@@ -114,13 +115,16 @@ def _load_face_models() -> tuple[Any, Any]:
         p = MODELS_DIR / name
         if not p.exists():
             _download_atomic(f"{MODEL_URL}{sub}/{name}", p)
-    det = cv2.FaceDetectorYN.create(str(MODELS_DIR / YUNET), "", (320, 320), 0.8, 0.3, 50)
+    det = cv2.FaceDetectorYN.create(str(MODELS_DIR / YUNET), "", (320, 320), DETECTOR_MIN_SCORE, 0.3, 50)
     rec = cv2.FaceRecognizerSF.create(str(MODELS_DIR / SFACE), "")
     return det, rec
 
 
 def _detect_faces(jpeg: bytes, det: Any, rec: Any) -> list[dict[str, Any]] | None:
-    """Worker thread: decode + detect + embed. None when the frame cannot be decoded."""
+    """Worker thread: decode + detect + embed. None when the frame cannot be decoded.
+
+    Each face has its box, size and place in the picture, its detection (the five points and YuNet's score, for the head
+    gaze), and its embedding (`_emb`, never returned to a caller)."""
     import cv2  # optional heavy dep (faces only)
     import numpy as np
 
@@ -135,8 +139,31 @@ def _detect_faces(jpeg: bytes, det: Any, rec: Any) -> list[dict[str, Any]] | Non
         emb = rec.feature(rec.alignCrop(img, f)).flatten()
         cx = (f[0] + f[2] / 2) / w
         out.append({"box": [round(float(v) / s, 3) for v, s in zip(f[:4], (w, h, w, h), strict=True)], "size": round(float(f[2]) / w, 3),
-                    "where": where_in_image(cx), "_emb": emb})
+                    "where": where_in_image(cx), "detection": FaceDetection.from_yunet_row(f), "_emb": emb})
     return out
+
+
+def _looking_limits(a: Args) -> LookingLimits:
+    """The limits of `nebi who`: the ones that the caller gave, and the defaults of `LookingLimits` for the others. A limit that
+    cannot be one is refused with BAD_ARGUMENT."""
+
+    def given(arg: str, default: float) -> float:
+        return default if a.get(arg) is None else float(a[arg])
+
+    try:
+        return LookingLimits(
+            max_yaw_deg=given("max_yaw", DEFAULT_LOOKING_LIMITS.max_yaw_deg),
+            max_pitch_deg=given("max_pitch", DEFAULT_LOOKING_LIMITS.max_pitch_deg),
+            min_score=given("min_score", DEFAULT_LOOKING_LIMITS.min_score),
+        )
+    except ValueError as exc:
+        raise bad_arg(str(exc)) from exc
+
+
+def _describe_face(name: str, face: dict[str, Any]) -> str:
+    """One face of the summary of `nebi who`: `Alice (center, looking at the robot, yaw 4°, pitch -3°)`."""
+    look = "looking at the robot" if face["looking_at_robot"] else "not looking at the robot"
+    return f"{name} ({face['where']}, {look}, yaw {round(face['head_yaw_deg'])}°, pitch {round(face['head_pitch_deg'])}°)"
 
 
 async def look_at(rt: AgentRuntime, c: AsyncNebiClient, target: str, warnings: list[str], *,
@@ -293,10 +320,11 @@ class PetCommands(CommandGroup):
     async def who(self, a: Args) -> dict[str, Any]:
         import numpy as np  # heavy; faces only
 
+        limits = _looking_limits(a)  # before the camera: a limit that is refused costs no frame
         faces, rec = await self._faces_in_view()
         db = await asyncio.to_thread(_load_json, FACES_FILE, {})
 
-        def match_all() -> list[dict[str, Any]]:
+        def match_and_estimate_gaze() -> list[dict[str, Any]]:
             seen = []
             for f in faces:
                 best, score = None, 0.0
@@ -306,12 +334,15 @@ class PetCommands(CommandGroup):
                         if s > score:
                             best, score = name, s
                 known = best is not None and score >= SFACE_MATCH
-                seen.append({"name": best if known else None, "confidence": round(score, 2), "where": f["where"], "size": f["size"]})
+                gaze = estimate_head_gaze(f["detection"], limits)
+                seen.append({"name": best if known else None, "confidence": round(score, 2), "where": f["where"], "size": f["size"],
+                             "head_yaw_deg": round(gaze.yaw_deg, 1), "head_pitch_deg": round(gaze.pitch_deg, 1),
+                             "looking_at_robot": gaze.looking})
             return seen
 
-        seen = await asyncio.to_thread(match_all)
+        seen = await asyncio.to_thread(match_and_estimate_gaze)
         names = [s["name"] or "someone unknown" for s in seen]
-        summary = "no faces in view" if not seen else "sees " + ", ".join(f"{n} ({s['where']})" for n, s in zip(names, seen, strict=True))
+        summary = "no faces in view" if not seen else "sees " + ", ".join(_describe_face(n, s) for n, s in zip(names, seen, strict=True))
         hint = "Introduce an unknown face with `nebi meet <name>`." if any(s["name"] is None for s in seen) else None
         return {"faces": seen, "summary": summary, **({"hint": hint} if hint else {})}
 

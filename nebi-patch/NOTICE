@@ -89,3 +89,34 @@ THIRD-PARTY COMPONENTS
      University (BSD-style licence, see phonemizer/LICENSE.cmudict), and from
      homograph data under the Apache License 2.0 (see
      phonemizer/LICENSE.homograph-data).
+
+4. Head gaze estimation (nebi-cli/src/nebi_cli/head_gaze.py)
+
+   The method that works out the yaw and the pitch of a head from the five face
+   points of YuNet, and whether it looks at the robot, and the values of its
+   constants, are ported from the HeadGazeEstimator class of beni-lab
+   (https://github.com/saphid/beni-lab, file
+   beni-droid/src/beni_droid/addressee_detector.py), used under the MIT License.
+   The file keeps this notice in its header:
+
+   MIT License
+
+   Copyright (c) 2026 saphid and beni-lab contributors
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.

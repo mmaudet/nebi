@@ -79,19 +79,34 @@ release.
 - nebi-lib: the simulator can be tipped, shaken and pushed by hand. `MockNebiRobot.tilt()`, `shake()`, `push()` and
   `put_down()` add to the pitch, the roll and the speed that its status reports say, and change nothing else. The numbers
   are round, and were not compared with an LZ100 (#107).
-- nebi-cli and nebi-cockpit: a carried-state source of nebi's own, which is off by default. `nebi up --carried-source`, or
-  `nebi-cockpit serve --carried-source`, turns it on, and it stays on until the daemon or the cockpit ends. It tells from
-  the pitch, the roll and the speed that the robot reports when it is tipped or lifted (22 degrees, or 44 for 3 s after
-  the posture changes), jolted (11.5 degrees in one report, to a tilt of 10), shaken (3 swings in 1.6 s) or shoved (0.34
-  m/s that nobody commanded), and lets go after 2.5 s of calm. A command, the 1.8 s after it and the 3 s after a change
-  of posture keep a jolt, a shake and a speed from locking it, and a task of the robot's own keeps a shake and a speed
-  from it; a tilt always locks it. It does not see a stick that something else holds, a jump or a flip, or a robot that
-  is lifted and held level and still. An extension that provides the carried state keeps its place. The method and
-  the values are those of `SafetyInterlock` in beni-lab (MIT), ported in `nebi-cli/src/nebi_cli/carry_interlock.py` with
-  its notice, and listed in `NOTICE`. They are not calibrated: no check of them on an LZ100 is recorded, and it is still
-  to be recorded on https://github.com/mmaudet/nebi/issues/10. Tried on the simulator (#107).
+- nebi-cli and nebi-cockpit: a carried-state source of nebi's own, which is off by default. `nebi up --carried-source`
+  turns it on and saves the choice with the target, in `~/.config/pynebi/agent.json`, so that a bare `nebi up` and the
+  `nebi up` that other commands run on their own keep it; `nebi up --no-carried-source` forgets the choice, and a source
+  that is on stays on until the daemon ends, so it is off at the next start. `nebi-cockpit serve --carried-source` turns
+  it on in the cockpit and saves nothing. It only locks: it answers that the robot is carried, or that it does not
+  know, and never that the robot is free, since nobody checked on an LZ100 what its reports are when it is lifted. So
+  turning it on can only add refusals: a stunt still needs `--ignore-carried`, a body move still gets its warning, and
+  the idle life still does no body move. It tells from the pitch, the roll and the speed that the robot reports when it
+  is tipped or lifted (22 degrees, or 44 for 3 s after the posture changes), jolted (11.5 degrees in one report, to a
+  tilt of 10), shaken (3 swings in 1.6 s) or shoved (0.34 m/s that nobody commanded), and lets go after 2.5 s of calm
+  that are made of reports that follow each other, so that a gap of more than 0.5 s starts them again. A command, the
+  1.8 s after it and the 3 s after a change of posture keep a jolt, a shake and a speed from locking it, and a task of
+  the robot's own keeps a shake and a speed from it; a tilt always locks it. A jump or a flip that was sent, by `nebi`,
+  by a button of the cockpit, by the gamepad or by a script, pauses its checks for 1.5 s after a jump and 5.0 s after a
+  flip, from the send. It does not see a stick or a stunt that something else sends, or a robot that is lifted and
+  held level and still. An extension that provides the carried state keeps its place. The method and the values are
+  those of `SafetyInterlock` in beni-lab (MIT), ported in `nebi-cli/src/nebi_cli/carry_interlock.py` with its notice, and
+  listed in `NOTICE`. They are not calibrated: no check of them on an LZ100 is recorded, and it is still to be recorded
+  on https://github.com/mmaudet/nebi/issues/10. Tried on the simulator (#107).
+- nebi-lib: `MotionController.last_stunt` says which jump or flip was sent last in the session and when, as a
+  `SentStunt` (its kind and the `time.monotonic()` just before its first frame), whoever sent it: `nebi`, a button of
+  the cockpit, the gamepad or a script. A stunt that the emergency stop refuses is not recorded, and a new session
+  forgets it. It says what was sent, and not what the robot did with it (#107).
 - nebi-cli: `nebi status` has a `carried_state` with the source of the carried state (null when nobody tells it), whether
-  the robot is carried (true, false, or null when that is not known) and the words of the source (#107).
+  the robot is carried (true, or null when that is not known, for nebi's own source; false too for an extension) and the
+  words of the source (#107).
+- nebi-cli: `nebi status` has `carried_source`, whether the daemon has nebi's own carried-state source on, and
+  `saved_carried_source`, whether `nebi up --carried-source` is saved, with or without a daemon (#107).
 
 ### Changed
 
@@ -155,8 +170,8 @@ release.
 - nebi-cli: the refusal `BEING_CARRIED` and the warning of `--ignore-carried` say what the source of the carried state
   read, as in `Refusing to move: the robot is being carried / held in the air (interlock: picked up or tipped (pitch
   30.0, roll 0.0 degrees)).`, and the text of an unknown carried state, with the hint of `CARRIED_UNKNOWN`, names `nebi up
-  --carried-source`. The idle life does body moves only when the carried state is known to be not carried, which it
-  never was without an extension: with the source on, it may do them (#107).
+  --carried-source` and says that it only tells when the robot is carried. The idle life still does body moves only when
+  the carried state is known to be not carried, which nebi's own source never says (#107).
 
 ### Removed
 

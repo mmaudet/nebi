@@ -31,10 +31,10 @@ at the robot. Pure stdlib, so that it runs, and is tested, without OpenCV (the `
 Ported from beni-lab's `HeadGazeEstimator.detect_faces`: the arithmetic from the five points of one face to its yaw, its pitch
 and its "looking" flag, with its constants. Not ported: the detector (nebi runs its own YuNet, in `pet_ops.py`), the decoding
 and the resizing of the picture, the `facing` flag, the filters on the size and the score of a face before it is estimated,
-and the rest of beni-lab's file.
+the sorting of the faces (the ones that look first, then the largest), and the rest of beni-lab's file.
 
-The estimate reads the head, not the eyes: five face points do not say where the eyes look. The picture's axes are the usual
-ones: x grows to the right and y grows down, both in pixels of the same picture.
+The estimate reads the head, not the person's eyes: five face points do not say where the person's eyes look. The picture's
+axes are the usual ones: x grows to the right and y grows down, both in pixels of the same picture.
 
 * `yaw_deg` is 0 when the tip of the nose is in line with the middle of the eyes. It is positive when the nose is to the right
   of that middle in the picture and negative when it is to the left, 75 degrees at most either way.
@@ -69,9 +69,10 @@ __all__ = [
 
 Point = tuple[float, float]
 
-# NOT CALIBRATED. Every value below is beni-lab's (LZ110). No check of them on an LZ100, the reference robot of this fork, is
-# recorded. The check with that robot's camera, at 1 m and 2 m, facing it and turned away, is still to be recorded on issue
-# 10: until then, nothing should rely on `looking`.
+# NOT CALIBRATED. Every value below is beni-lab's. beni-lab is built for the LZ110, according to its README; the file that the
+# values come from does not say what they were tuned on. No check of them on an LZ100, the reference robot of this fork
+# (README.md), is recorded. The check with that robot's camera, at 1 m and 2 m, facing it and turned away, is still to be
+# recorded on https://github.com/mmaudet/nebi/issues/10: until then, nothing should rely on `looking`.
 
 # Yaw: the nose's offset from the middle of the eyes, in eye distances, times this gives degrees. beni-lab reads an offset of
 # 0.48 eye distances as a head turned about 45 degrees (0.48 * 92 = 44.2). The result is clamped to +-YAW_LIMIT_DEG.

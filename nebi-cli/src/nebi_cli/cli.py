@@ -334,6 +334,8 @@ def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, 
     args = _target_args(target)
     if getattr(ns, "reconnect", False):
         args["reconnect"] = True
+    if getattr(ns, "carried_source", False):
+        args["carried_source"] = True  # not saved with the target: it is asked for each time, and lasts as long as the daemon
     env = call(port, "connect", args, timeout=120.0)
     env["command"] = "up"
     if env.get("ok"):

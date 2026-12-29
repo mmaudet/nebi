@@ -125,11 +125,14 @@ def create_app(
     port: int | None = None,
     allow_maintenance: bool = False,
     sim_intercom_echo: bool = True,
+    carried_source: bool = False,
 ) -> FastAPI:
     """`port`: where this app will be served (extensions read it as ``ctx.port``, e.g. for URLs they report).
     `token`: what other machines must present; `PYNEBI_TOKEN` when not given, and without one they are refused.
     `allow_maintenance`: let this app upload a firmware, format the robot's storage and delete its recordings.
-    `sim_intercom_echo`: whether the simulator's microphone hears what is said through its intercom (default: it does)."""
+    `sim_intercom_echo`: whether the simulator's microphone hears what is said through its intercom (default: it does).
+    `carried_source`: whether an extension that tells when the robot is carried is asked to turn on its own source of that
+    (extensions read it as ``ctx.carried_source``; nebi-cli's agent API does)."""
     manager = NebiServerManager(
         start_simulator=start_simulator, allow_maintenance=allow_maintenance, sim_intercom_echo=sim_intercom_echo
     )
@@ -147,6 +150,7 @@ def create_app(
     api = FastAPI(title=APP_TITLE, version=APP_VERSION, description=API_DESCRIPTION, lifespan=lifespan)
     api.state.manager = manager
     api.state.port = port
+    api.state.carried_source = carried_source
     api.state.intercom_hub = IntercomHub(lambda: manager.client)
     configure_security(api, bind_host=bind_host, token=token)
     api.add_middleware(SecurityMiddleware, get_config=lambda: api.state.security)

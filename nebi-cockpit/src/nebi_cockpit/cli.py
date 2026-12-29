@@ -34,6 +34,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         port=args.port,
         allow_maintenance=args.allow_maintenance,
         sim_intercom_echo=not args.no_intercom_echo,
+        carried_source=args.carried_source,
     )
 
     # Exposed beyond loopback: remote peers must present a token (local CLI and helpers on 127.0.0.1 don't).
@@ -71,6 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument(
         "--allow-maintenance", action="store_true",
         help="Enable the firmware upload, the format of the robot's storage and the deletion of its recordings (default: off)",
+    )
+    p_serve.add_argument(
+        "--carried-source", action="store_true",
+        help="Let the `nebi` agent API tell when the robot is lifted, carried or shoved, from the robot's pitch, roll and speed, "
+        "and refuse body moves and stunts then (default: off, and the carried state is unknown). Its limits are not checked on an LZ100",
     )
     p_serve.add_argument(
         "--disable-extension", action="append", default=[], metavar="NAME",

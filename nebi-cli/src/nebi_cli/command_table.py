@@ -49,15 +49,25 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
             ),
             Arg("interface", "str", "Bind robot sockets to this OS interface (e.g. en7)."),
             Arg("reconnect", "bool", "Force a fresh connection even if already connected to the same target."),
+            Arg(
+                "carried_source",
+                "bool",
+                "Turn on nebi's own carried-state source: it tells from the robot's pitch, roll and speed when the robot is lifted, "
+                "carried or shoved, and then body moves and stunts are refused while it says so. Its limits are beni-lab's, not "
+                "checked on an LZ100. It stays on until the daemon, or the cockpit that hosts it, ends, and is not saved.",
+            ),
         ),
         (
             "nebi up --sim",
             "nebi up --host 192.0.2.10",
             "nebi up --flow auto",
             "nebi up            # reuse the last target",
+            "nebi up --sim --carried-source",
         ),
         notes="Without arguments reuses the last saved target (~/.config/pynebi/agent.json). "
-        "Other commands auto-run `nebi up` with the saved target when the daemon is not running.",
+        "Other commands auto-run `nebi up` with the saved target when the daemon is not running. "
+        "Without --carried-source, and without an installed extension that tells it, the carried state is unknown "
+        "(`nebi status` says which).",
         local=True,
         timeout_s=90.0,
     ),

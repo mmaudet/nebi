@@ -46,7 +46,7 @@ class SessionCommands(CommandGroup):
             return {}
         on = self.rt.enable_carried_source()
         if not on:
-            owner = self.rt.hooks.owners.get("carried")
+            owner = self.rt.hooks.owner_of("carried")
             warn_once(a["_warnings"], f"--carried-source ignored: the extension {owner!r} provides the carried state.")
         return {"carried_source": on}
 
@@ -54,7 +54,7 @@ class SessionCommands(CommandGroup):
         """What `nebi status` says of the carried state: who tells (None when nobody does), whether the robot is carried (None when
         that is not known) and the words of the source, or why it is not known."""
         carried, detail = await self.rt.safety.carried_state()
-        return {"source": self.rt.hooks.owners.get("carried"), "carried": carried, "detail": detail}
+        return {"source": self.rt.hooks.owner_of("carried"), "carried": carried, "detail": detail}
 
     def _refuse_while_paused(self) -> None:
         """A new session starts with the stop's bit at 0, so ending this one may release the pause. A robot out of reach has

@@ -138,16 +138,15 @@ class AgentRuntime:
     def enable_carried_source(self) -> bool:
         """Turn nebi's own carried-state source on (`carried_source.py`), for `nebi up --carried-source` and `nebi-cockpit serve
         --carried-source`. True when it is on, which it stays until the process ends. An extension that provides the carried state
-        keeps its place: this is then False, and `hooks.owners["carried"]` names that extension."""
+        keeps its place: this is then False, and `hooks.owner_of("carried")` names that extension."""
         if self.carried_source is not None:
             return True
-        owner = self.hooks.owners.get("carried")
-        if owner is not None:
-            logger.warning("the carried-state source of nebi is not turned on: extension %r provides the carried state", owner)
+        source = CarriedSource(self.manager)
+        held = self.hooks.claim("carried", source, CARRIED_SOURCE_OWNER)
+        if held is not None:
+            logger.warning("the carried-state source of nebi is not turned on: extension %r provides the carried state", held)
             return False
-        source = self.carried_source = CarriedSource(self.manager)
-        self.hooks.carried = source
-        self.hooks.owners["carried"] = CARRIED_SOURCE_OWNER
+        self.carried_source = source
         if self._started:
             source.start()
         return True

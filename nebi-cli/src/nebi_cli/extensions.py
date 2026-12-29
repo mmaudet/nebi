@@ -193,7 +193,22 @@ class AgentHooks:
     care: list[CareProvider] = field(default_factory=list)
     target_locators: list[TargetLocator] = field(default_factory=list)
     shutdown: list[ShutdownCallback] = field(default_factory=list)
-    owners: dict[str, str] = field(default_factory=dict)  # "carried"/"people" -> extension name
+    owners: dict[str, str] = field(default_factory=dict)  # "carried"/"people" -> extension name (or nebi's own source)
+
+    def claim(self, slot: str, provider: Any, owner: str) -> str | None:
+        """Give `provider` the single `slot` ("carried" or "people") for `owner`. None when that is done. When another owner has
+        the slot, nothing changes and the answer is that owner: the first to take a slot keeps its place."""
+        held = self.owners.get(slot)
+        if held is not None and held != owner:
+            return held
+        setattr(self, slot, provider)
+        self.owners[slot] = owner
+        return None
+
+    def owner_of(self, slot: str) -> str | None:
+        """Who has the single `slot` ("carried" or "people"): an extension's name, or the owner that nebi's own source gives; None
+        when nobody does."""
+        return self.owners.get(slot)
 
 
 # ============================================================================= context
@@ -279,11 +294,9 @@ class AgentExtensionContext:
         hooks = self._hooks
         if hooks is None:
             return
-        owner = hooks.owners.get(slot)
-        if owner is not None and owner != self.extension:
-            raise ValueError(f"the {slot} provider is already set by extension {owner!r}")
-        setattr(hooks, slot, value)
-        hooks.owners[slot] = self.extension
+        held = hooks.claim(slot, value, self.extension)
+        if held is not None:
+            raise ValueError(f"the {slot} provider is already set by extension {held!r}")
 
         def undo() -> None:
             setattr(hooks, slot, None)

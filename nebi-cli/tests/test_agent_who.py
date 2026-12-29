@@ -154,9 +154,15 @@ def test_the_limits_of_who_decide_what_looks_and_never_the_angles(who: WhoSessio
 
 
 def test_who_refuses_a_limit_that_cannot_be_one_before_it_asks_for_a_frame(who: WhoSession) -> None:
-    for bad in ({"max_yaw": -1}, {"min_score": 1.5}, {"min_score": -0.1}):
+    refused = [
+        ({"max_yaw": -1}, "--max-yaw is a number of degrees from 0 up (got -1)."),
+        ({"min_score": 1.5}, "--min-score is YuNet's score for a face, from 0 to 1 (got 1.5)."),
+        ({"min_score": -0.1}, "--min-score is YuNet's score for a face, from 0 to 1 (got -0.1)."),
+    ]
+    for bad, message in refused:
         r = who("who", **bad)
         assert r["ok"] is False and r["error"]["code"] == "BAD_ARGUMENT" and r["exit_code"] == S.EXIT_USAGE, (bad, r)
+        assert r["error"]["message"] == message, (bad, r)
     assert who.frames == []
     assert who("who", max_yaw=0, min_score=0)["ok"]  # the bounds themselves are limits
     assert len(who.frames) == 1

@@ -26,7 +26,7 @@ from nebi.domains.motion import STICK_EPS
 from nebi.types import DEFAULT_BODY_HEIGHT
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg
-from nebi_cli.head_gaze import FaceDetection, estimate_head_gaze
+from nebi_cli.head_gaze import DEFAULT_LOOKING_LIMITS, FaceDetection, LookingLimits, estimate_head_gaze
 from nebi_cli.motion import done_after
 from nebi_cli.perceive_ops import fresh_frame
 from nebi_cli.registry import Args, CommandGroup, command
@@ -143,15 +143,21 @@ def _detect_faces(jpeg: bytes, det: Any, rec: Any) -> list[dict[str, Any]] | Non
     return out
 
 
-def _looking_limits(a: Args) -> dict[str, float]:
-    """The limits of `nebi who` that the caller gave, as keywords of `estimate_head_gaze`; the others stay at its defaults."""
-    limits = {key: float(a[arg]) for key, arg in (("max_yaw_deg", "max_yaw"), ("max_pitch_deg", "max_pitch"), ("min_score", "min_score"))
-              if a.get(arg) is not None}
-    if limits.get("max_yaw_deg", 0.0) < 0:
-        raise bad_arg(f"--max-yaw is a number of degrees from 0 up (got {limits['max_yaw_deg']:g}).")
-    if not 0.0 <= limits.get("min_score", 0.0) <= 1.0:
-        raise bad_arg(f"--min-score is YuNet's score for a face, from 0 to 1 (got {limits['min_score']:g}).")
-    return limits
+def _looking_limits(a: Args) -> LookingLimits:
+    """The limits of `nebi who`: the ones that the caller gave, and the defaults of `LookingLimits` for the others. A limit that
+    cannot be one is refused with BAD_ARGUMENT."""
+
+    def given(arg: str, default: float) -> float:
+        return default if a.get(arg) is None else float(a[arg])
+
+    try:
+        return LookingLimits(
+            max_yaw_deg=given("max_yaw", DEFAULT_LOOKING_LIMITS.max_yaw_deg),
+            max_pitch_deg=given("max_pitch", DEFAULT_LOOKING_LIMITS.max_pitch_deg),
+            min_score=given("min_score", DEFAULT_LOOKING_LIMITS.min_score),
+        )
+    except ValueError as exc:
+        raise bad_arg(str(exc)) from exc
 
 
 def _describe_face(name: str, face: dict[str, Any]) -> str:
@@ -328,7 +334,7 @@ class PetCommands(CommandGroup):
                         if s > score:
                             best, score = name, s
                 known = best is not None and score >= SFACE_MATCH
-                gaze = estimate_head_gaze(f["detection"], **limits)
+                gaze = estimate_head_gaze(f["detection"], limits)
                 seen.append({"name": best if known else None, "confidence": round(score, 2), "where": f["where"], "size": f["size"],
                              "head_yaw_deg": round(gaze.yaw_deg, 1), "head_pitch_deg": round(gaze.pitch_deg, 1),
                              "looking_at_robot": gaze.looking})

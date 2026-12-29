@@ -20,7 +20,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from nebi_cli.head_gaze import FaceDetection, FacePoints, HeadGaze, estimate_head_gaze
+from nebi_cli.head_gaze import FaceDetection, FacePoints, HeadGaze, LookingLimits, estimate_head_gaze
 
 SCORE = 0.9  # above the 0.56 that a face needs, unless a test is about the score
 
@@ -38,8 +38,9 @@ def nose_at(x: float, y: float) -> FacePoints:
 
 
 def gaze_of(points: FacePoints, score: float = SCORE, **limits: float) -> HeadGaze:
-    """The head gaze of a face with these points and this score, under limits of looking given by keyword."""
-    return estimate_head_gaze(FaceDetection(points, score), **limits)
+    """The head gaze of a face with these points and this score, under the limits of looking given by keyword (the defaults of
+    `LookingLimits` for the others)."""
+    return estimate_head_gaze(FaceDetection(points, score), LookingLimits(**limits))
 
 
 def test_a_face_turned_to_the_camera_looks_at_the_robot() -> None:
@@ -141,6 +142,34 @@ def test_the_limits_of_looking_can_be_set() -> None:
     assert gaze_of(STRAIGHT, 0.95, min_score=0.96).looking is False
     # the limits change what looks and never the angles
     assert gaze_of(turned, max_yaw_deg=50.0).yaw_deg == pytest.approx(46.0)
+
+
+def test_without_limits_a_face_looks_under_the_values_of_beni_lab() -> None:
+    assert LookingLimits() == LookingLimits(max_yaw_deg=22.0, max_pitch_deg=26.0, min_score=0.56)
+    turned = FaceDetection(nose_at(175.0, 144.0), SCORE)  # yaw 23, over 22
+    assert estimate_head_gaze(turned).looking is False
+    assert estimate_head_gaze(turned, LookingLimits(max_yaw_deg=23.0)).looking is True
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({"max_yaw_deg": -1.0}, "--max-yaw is a number of degrees from 0 up (got -1)."),
+        ({"max_yaw_deg": -0.5}, "--max-yaw is a number of degrees from 0 up (got -0.5)."),
+        ({"min_score": 1.5}, "--min-score is YuNet's score for a face, from 0 to 1 (got 1.5)."),
+        ({"min_score": -0.1}, "--min-score is YuNet's score for a face, from 0 to 1 (got -0.1)."),
+    ],
+)
+def test_limits_that_cannot_be_limits_are_refused_with_the_flag_that_names_them(limits: dict[str, float], message: str) -> None:
+    with pytest.raises(ValueError) as refused:
+        LookingLimits(**limits)
+    assert str(refused.value) == message
+
+
+def test_the_bounds_themselves_and_a_negative_pitch_are_limits() -> None:
+    assert LookingLimits(max_yaw_deg=0.0, min_score=0.0) == LookingLimits(0.0, 26.0, 0.0)
+    assert LookingLimits(min_score=1.0).min_score == 1.0
+    assert LookingLimits(max_pitch_deg=-40.0).max_pitch_deg == -40.0  # the pitch limit is signed: it asks for a head tilted down
 
 
 def test_the_order_of_the_eyes_and_of_the_corners_of_the_mouth_does_not_matter() -> None:

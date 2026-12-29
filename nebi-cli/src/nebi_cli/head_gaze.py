@@ -41,9 +41,9 @@ ones: x grows to the right and y grows down, both in pixels of the same picture.
 * `pitch_deg` is 0 when the tip of the nose is 0.55 of the way from the line of the eyes to the line of the mouth. It is
   positive when the nose is higher (the head tilts up) and negative when it is lower (the head tilts down), 55 degrees at
   most either way.
-* A face looks at the robot when the absolute yaw is at most `max_yaw_deg`, the pitch is at most `max_pitch_deg` and YuNet's
-  score is at least `min_score`. The pitch has no lower bound, so with the default limit a head tilted down at any angle
-  still looks.
+* A face looks at the robot when the absolute yaw is at most the `max_yaw_deg` of `LookingLimits`, the pitch is at most its
+  `max_pitch_deg` and YuNet's score is at least its `min_score`. The pitch has no lower bound, so with the default limit a
+  head tilted down at any angle still looks.
 
 Neither angle corrects for roll, a head tilted toward a shoulder: the yaw is read along the picture's x axis and the pitch
 along its y axis.
@@ -56,12 +56,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 __all__ = [
+    "DEFAULT_LOOKING_LIMITS",
     "LOOKING_MAX_PITCH_DEG",
     "LOOKING_MAX_YAW_DEG",
     "LOOKING_MIN_SCORE",
     "FaceDetection",
     "FacePoints",
     "HeadGaze",
+    "LookingLimits",
     "estimate_head_gaze",
 ]
 
@@ -89,9 +91,9 @@ PITCH_LIMIT_DEG = 55.0
 MIN_EYE_DISTANCE_PX = 4.0
 MIN_EYE_TO_MOUTH_PX = 4.0
 
-# When a face looks at the robot (the limits that `estimate_head_gaze` lets its caller set). The score limit is YuNet's score
-# for the face, from 0 to 1; nebi's detector (`_load_face_models` in `pet_ops.py`) keeps only faces that score 0.8 or more,
-# so a limit below that excludes none of them.
+# When a face looks at the robot: the defaults of `LookingLimits`, which a caller can set. The score limit is YuNet's score for
+# the face, from 0 to 1; nebi's detector (`_load_face_models` in `pet_ops.py`) keeps only faces that score 0.8 or more, so a
+# limit below that excludes none of them.
 LOOKING_MAX_YAW_DEG = 22.0
 LOOKING_MAX_PITCH_DEG = 26.0
 LOOKING_MIN_SCORE = 0.56
@@ -145,6 +147,30 @@ class FaceDetection:
 
 
 @dataclass(frozen=True)
+class LookingLimits:
+    """When a face looks at the robot: its yaw is within `max_yaw_deg` of straight at the camera, its pitch is at most
+    `max_pitch_deg` and YuNet's score for it is at least `min_score`. The defaults are the named values above, beni-lab's, and
+    these three are what to change to calibrate it.
+
+    The pitch limit is signed (up is positive), so a negative one asks for a head tilted down. The three are the `--max-yaw`,
+    `--max-pitch` and `--min-score` of `nebi who`, and the messages that refuse the two that can be refused name those flags.
+    """
+
+    max_yaw_deg: float = LOOKING_MAX_YAW_DEG
+    max_pitch_deg: float = LOOKING_MAX_PITCH_DEG
+    min_score: float = LOOKING_MIN_SCORE
+
+    def __post_init__(self) -> None:
+        if self.max_yaw_deg < 0:
+            raise ValueError(f"--max-yaw is a number of degrees from 0 up (got {self.max_yaw_deg:g}).")
+        if not 0.0 <= self.min_score <= 1.0:
+            raise ValueError(f"--min-score is YuNet's score for a face, from 0 to 1 (got {self.min_score:g}).")
+
+
+DEFAULT_LOOKING_LIMITS = LookingLimits()
+
+
+@dataclass(frozen=True)
 class HeadGaze:
     """Where a head is turned, in degrees (see the module's docstring for the signs), and whether it looks at the robot."""
 
@@ -157,18 +183,8 @@ def _clamp(value: float, limit: float) -> float:
     return max(-limit, min(limit, value))
 
 
-def estimate_head_gaze(
-    detection: FaceDetection,
-    *,
-    max_yaw_deg: float = LOOKING_MAX_YAW_DEG,
-    max_pitch_deg: float = LOOKING_MAX_PITCH_DEG,
-    min_score: float = LOOKING_MIN_SCORE,
-) -> HeadGaze:
-    """The yaw and the pitch of the head of one face, and whether it looks at the robot.
-
-    `max_yaw_deg`, `max_pitch_deg` and `min_score` decide when the face looks: they are what to change to calibrate it. The
-    pitch limit is signed (up is positive), so a negative one asks for a head tilted down.
-    """
+def estimate_head_gaze(detection: FaceDetection, limits: LookingLimits = DEFAULT_LOOKING_LIMITS) -> HeadGaze:
+    """The yaw and the pitch of the head of one face, and whether it looks at the robot under `limits`."""
     points = detection.points
     rx, ry = points.right_eye
     lx, ly = points.left_eye
@@ -188,5 +204,5 @@ def estimate_head_gaze(
     nose_v_ratio = (ny - eye_mid_y) / eye_to_mouth
     pitch_deg = _clamp((NEUTRAL_NOSE_RATIO - nose_v_ratio) * PITCH_DEG_PER_RATIO, PITCH_LIMIT_DEG)
 
-    looking = abs(yaw_deg) <= max_yaw_deg and pitch_deg <= max_pitch_deg and detection.score >= min_score
+    looking = abs(yaw_deg) <= limits.max_yaw_deg and pitch_deg <= limits.max_pitch_deg and detection.score >= limits.min_score
     return HeadGaze(yaw_deg=yaw_deg, pitch_deg=pitch_deg, looking=looking)

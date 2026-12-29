@@ -13,6 +13,7 @@ from nebi.extension_loader import extension_report, load_extensions, reset_exten
 from nebi_cli import cli as nebi_cli
 from nebi_cli import spec as S
 from nebi_cli.daemon import create_agent_app
+from nebi_cli.extensions import AgentHooks
 from nebi_cockpit.app import create_app
 
 
@@ -128,6 +129,17 @@ def test_agent_hooks_against_simulator(tmp_path, extensions) -> None:
 
 async def _later(fn) -> None:
     asyncio.get_running_loop().call_later(0.3, fn)
+
+
+def test_a_single_slot_of_the_hooks_has_one_owner_and_the_first_to_take_it_keeps_its_place() -> None:
+    hooks = AgentHooks()
+    first, second = object(), object()
+    assert hooks.owner_of("carried") is None
+    assert hooks.claim("carried", first, "one") is None and hooks.carried is first and hooks.owner_of("carried") == "one"
+    assert hooks.claim("carried", second, "two") == "one"  # refused, and who has it
+    assert hooks.carried is first and hooks.owner_of("carried") == "one"
+    assert hooks.claim("carried", second, "one") is None and hooks.carried is second  # its owner may give another
+    assert hooks.owner_of("people") is None and hooks.people is None  # the other slot is not touched
 
 
 def test_server_hooks(extensions) -> None:

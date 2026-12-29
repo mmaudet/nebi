@@ -3,11 +3,13 @@
 Rules:
   * body / stunt commands are refused while the emergency stop is on (except `mode manual`): no option overrides that, a
     person releases it;
-  * body / stunt commands are refused while the robot reports being carried; only `--ignore-carried` overrides
-    that (`--force` never does);
+  * body / stunt commands are refused while the robot reports being carried, and the refusal says why; only
+    `--ignore-carried` overrides that (`--force` never does);
   * when the carried state is unknown body moves get a warning, stunts are refused unless `--ignore-carried`.
     The robot link itself has no lift/carry signal, so the state is unknown unless an extension registered a
-    CarriedStateProvider (agent/extensions.py);
+    CarriedStateProvider (agent/extensions.py) that tells it. nebi's own source (`nebi up --carried-source`,
+    carried_source.py) only locks: it says that the robot is carried, or that the state is unknown, never that it is
+    free, so turning it on adds refusals and takes none away;
   * gimbal / express / rest commands are never blocked by the carried check;
   * `drive` / `move` are speed-capped when a person is close ahead (the precheck sets `_speed_cap`, the
     handlers apply it); people come from an extension's PeopleProvider.
@@ -38,7 +40,10 @@ PEOPLE_CLOSE_M = 1.2
 PEOPLE_AHEAD = ("ahead", "front-left", "front-right")
 CARRIED_TIMEOUT_S = 1.0
 NO_COMMAND_RELEASES_IT = "No command releases it."
-NO_CARRIED_SOURCE = "no carried-state source (the robot link reports no lift/carry signal; see `nebi status` extensions)"
+NO_CARRIED_SOURCE = (
+    "no carried-state source (the robot link reports no lift/carry signal; an installed extension can provide one, or "
+    "`nebi up --carried-source` turns on nebi's own, see `nebi status`)"
+)
 
 
 def paused_error(err: NebiError) -> AgentError:
@@ -106,19 +111,20 @@ class SafetyGate:
             if not ignore:
                 raise AgentError(
                     "BEING_CARRIED",
-                    "Refusing to move: the robot is being carried / held in the air.",
+                    f"Refusing to move: the robot is being carried / held in the air ({why}).",
                     hint="Wait until it is put down (`nebi wait --for put_down` when available). Only if a human is holding it on "
                     "purpose, re-run with --ignore-carried (--force does not override this).",
                     exit_code=S.EXIT_SAFETY,
                 )
-            warn_once(warnings, "Robot reports being carried; moving anyway because of --ignore-carried.")
+            warn_once(warnings, f"Robot reports being carried ({why}); moving anyway because of --ignore-carried.")
         elif carried is None:
             if kind == "stunt" and not ignore:
                 raise AgentError(
                     "CARRIED_UNKNOWN",
                     f"Refusing `{command}`: cannot tell whether the robot is being held ({why}).",
                     hint="Re-run with --ignore-carried if you can see the robot is on the floor (a carried-state "
-                    "source comes from an installed extension; see `nebi status`).",
+                    "source comes from an installed extension, or from `nebi up --carried-source`, which only tells when the "
+                    "robot is carried; see `nebi status`).",
                     exit_code=S.EXIT_SAFETY,
                 )
             warn_once(warnings, f"carried-check unavailable: {why}")

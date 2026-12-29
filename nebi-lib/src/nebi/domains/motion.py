@@ -9,7 +9,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
@@ -84,6 +84,13 @@ class _Turn:
     ended: str | None = None  # why, once it has ended
 
 
+class SentStunt(NamedTuple):
+    """A jump or a flip that `MotionController` sent, for whoever has to tell it from a robot that is lifted or tipped."""
+
+    kind: Literal["jump", "flip"]
+    at: float  # `time.monotonic()` just before its first frame was sent: the robot has not begun it before
+
+
 class MotionController(DomainController):
     """High-level async controller for Nebi locomotion, stunts and missions."""
 
@@ -104,6 +111,7 @@ class MotionController(DomainController):
         self._stream_task: asyncio.Task[None] | None = None
         self._pulse_ticks: int = 0
         self._pulse_override: JoystickState | None = None
+        self._last_stunt: SentStunt | None = None
         self._pulse_lock: asyncio.Lock = asyncio.Lock()
         self._tx_seq: int = 0
         # `bit 59` (`stand_up_fold`) is a LATCHED switch, not a pushbutton (verified on an LZ110, V26.10.28.04):
@@ -162,6 +170,7 @@ class MotionController(DomainController):
         self._baseline_sent = False
         self._pulse_ticks = 0
         self._pulse_override = None
+        self._last_stunt = None
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0  # never resume old motion
         self.joystick.posture = PostureCmd.HOLD
         self.joystick.stand_up_fold = load_latch(self.latch_key)
@@ -526,22 +535,35 @@ class MotionController(DomainController):
         """An emergency stop was asked for here, has not ended, and the robot does not report the pause."""
         return self._pause.unconfirmed
 
+    @property
+    def last_stunt(self) -> SentStunt | None:
+        """The last jump or flip that was sent in this session, whoever asked for it (the cockpit, the gamepad, `nebi`, a script),
+        and when; None before the first, and after a new session begins. It says what was sent, and not what the robot did with
+        it."""
+        return self._last_stunt
+
     async def jump(self, height: float | None = None, *, long_jump: bool = False) -> int:
         """Trigger a jump (`bit 50` `jump_cmd`, held 10 frames at 50 Hz per official spec).
 
         Set `long_jump=True` to also assert `bit 62` (`jump_mode`) for a standing long jump (requires speed < 0.1 m/s).
         The firmware jump height is fixed; `height` is accepted for API compatibility and ignored. Refused with `ROBOT_PAUSED`
-        while an emergency stop holds.
+        while an emergency stop holds. `last_stunt` says that it was sent.
         """
         self._refuse_while_paused("jump")
-        return self._trigger_pulse(ticks=10, jump_trigger=True, turn_around=bool(long_jump))
+        at = time.monotonic()
+        seq = self._trigger_pulse(ticks=10, jump_trigger=True, turn_around=bool(long_jump))
+        self._last_stunt = SentStunt("jump", at)
+        return seq
 
     async def flip(self, direction: StuntDirection | int = StuntDirection.BACK_FLIP) -> int:
         """Trigger 4-way acrobatic flip (`FRONT_FLIP=1`, `BACK_FLIP=2`, `LEFT_FLIP=3`, `RIGHT_FLIP=4`), held 9 frames.
 
-        Refused with `ROBOT_PAUSED` while an emergency stop holds."""
+        Refused with `ROBOT_PAUSED` while an emergency stop holds. `last_stunt` says that it was sent."""
         self._refuse_while_paused("flip")
-        return self._trigger_pulse(ticks=9, stunt=StuntDirection(int(direction)), jump_trigger=False, turn_around=False)
+        at = time.monotonic()
+        seq = self._trigger_pulse(ticks=9, stunt=StuntDirection(int(direction)), jump_trigger=False, turn_around=False)
+        self._last_stunt = SentStunt("flip", at)
+        return seq
 
     async def turn(
         self,

@@ -9,6 +9,7 @@ Modules:
   - `sim.md_ts`    `MdTsServerAuthority` (robot identity key + authorizations table)
   - `sim.ucp`      `UcpServer` (robot app-bridge UCP peer)
   - `sim.zenoh`    `ZenohUcpServerTunnel` (robot-side Zenoh-over-UCP tunnel responder)
+  - `sim.handling` `Handling` (what hands do to the robot: the tilt, the shake and the push of `MockNebiRobot.tilt` and the like)
   - `sim.robot`    `MockNebiRobot` (wires the above together; physics/render/topics/http/telemetry submodules)
 """
 

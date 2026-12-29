@@ -47,6 +47,9 @@ def attach_agent(ctx: ServerExtensionContext, *, port: int, embedded: bool) -> A
     if existing is not None:
         return existing
     runtime = AgentRuntime(ctx.manager, port=port, embedded=embedded)
+    # `nebi-cockpit serve --carried-source` turns nebi's own carried-state source on here; `nebi up --carried-source` can later
+    if ctx.carried_source:
+        runtime.enable_carried_source()
     app.state.agent = runtime
 
     @asynccontextmanager

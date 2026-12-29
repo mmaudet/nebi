@@ -21,6 +21,8 @@ link to them and never copy from them: each fact is written here in our own word
   the cockpit's buttons send.
 - [Firmware V26.12](firmware-v26-12.md): what open_ineb says of its release, the Mondo app it needs and the
   anti-rollback fuses it burns, how an update reaches a robot, and what nobody checked.
+- [Carried state](carried-state.md): how nebi can tell that the robot is lifted, carried or shoved, from its pitch, roll
+  and speed, where the limits come from, and what nobody checked.
 
 ## How a fact is written
 

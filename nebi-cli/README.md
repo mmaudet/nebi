@@ -83,7 +83,9 @@ the CLI building its parser, `nebi schema`, `nebi guide`) and once per `AgentRun
 
 - `add_commands(cmds, HandlerGroup, group_titles=...)`, `add_error_codes`, `add_service`,
   `set_carried_state_provider` (SafetyGate; without one the carried state is unknown: body moves warn, stunts need
-  `--ignore-carried`), `set_people_provider` (speed cap near people, look-at bearings), `add_event_source`
+  `--ignore-carried`. `nebi up --carried-source` turns on nebi's own source, `carried_source.py`, which only says that the
+  robot is carried and otherwise leaves the state unknown; an extension that sets the provider keeps its place, and the
+  option is then ignored with a warning), `set_people_provider` (speed cap near people, look-at bearings), `add_event_source`
   (`nebi events --source <name>`, idle reactions), `add_look_view`, `add_wait_events`, `add_care_provider`,
   `add_target_locator`, `register_tts_engine`, `on_shutdown`.
 - `nebi schema`, `nebi guide` (an "Extension: <name>" section per extension) and `nebi status` include extensions.

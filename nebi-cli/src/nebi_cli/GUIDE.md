@@ -40,8 +40,16 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
    are refused while the robot is known to be carried (`BEING_CARRIED`). `--force` never overrides this; only
    `--ignore-carried` does (rare: a human holds it on purpose). Not blocked while carried: `say`, `eyes`, `sound`,
    `tilt` (gimbal only), `sit`, and `emote`.
-   The robot link itself has no lift/carry signal: the carried state comes from an extension. Without one, moves
-   still run with the warning "carried-check unavailable: no carried-state source ...", and `jump`/`flip` are
+   The robot link itself has no lift/carry signal: the carried state comes from an extension, or from nebi's own
+   source when a human started nebi with `nebi up --carried-source` (saved with the target, so the daemon that another
+   command starts keeps it, until `nebi up --no-carried-source`; or `nebi-cockpit serve --carried-source`). `nebi
+   status` gives it as `carried_state`: who tells, whether the robot is carried (true, false, or null when unknown),
+   and why. nebi's own source reads the robot's pitch, roll and speed, and the refusal says what it read, for example
+   "(interlock: picked up or tipped (pitch 30.0, roll 0.0 degrees))"; it lets go after 2.5 s of calm. It only locks:
+   it says that the robot is carried, or that it does not know (null), and never that the robot is free, since nobody
+   checked on an LZ100 what its reports are when it is lifted. Its limits are beni-lab's, not checked on an LZ100, so a
+   refusal can be wrong either way. Without a source, or with nebi's own and a calm robot, moves
+   still run with the warning "carried-check unavailable: ...", and `jump`/`flip` are
    refused (`CARRIED_UNKNOWN`) unless you pass `--ignore-carried` — look first (`nebi look`) to see it is on
    the floor.
    When an extension senses a person within ~1.2 m ahead, `drive` speed and `move` forward/strafe sticks are
@@ -149,7 +157,8 @@ touches and gestures, with eyes, voice, body; never drives):
 Idle stays still while any of your commands runs, while `say`/`listen` are busy (its babble never talks
 over them) and while carried. Body moves only happen in manual camera/idle mode
 with no follow, tracking, docking or game, and only when the carried state is known to be "not carried"
-(that needs an extension's carried-state source). `nebi stop` stops it too.
+(that needs an extension's carried-state source that says it: nebi's own, `nebi up --carried-source`, never does, so with
+it alone the idle life does no body move). `nebi stop` stops it too.
 
 A typical pet loop:
     nebi wait --for person --timeout 10m && nebi body look-at && nebi who

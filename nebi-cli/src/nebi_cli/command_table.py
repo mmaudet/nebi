@@ -22,8 +22,8 @@ FORCE = Arg(
 IGNORE_CARRIED = Arg(
     "ignore_carried",
     "bool",
-    "Move even though the robot reports being carried/held, or the carried state is unknown (no carried-state source). "
-    "Rarely right: only when a human is holding it on purpose.",
+    "Move even though the robot reports being carried/held, or the carried state is unknown (no carried-state source, or "
+    "nebi's own, which only tells when the robot is carried). Rarely right: only when a human is holding it on purpose.",
 )
 RAW_TOPIC_NOTE = (
     "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, activation and deactivation, "
@@ -49,15 +49,34 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
             ),
             Arg("interface", "str", "Bind robot sockets to this OS interface (e.g. en7)."),
             Arg("reconnect", "bool", "Force a fresh connection even if already connected to the same target."),
+            Arg(
+                "carried_source",
+                "bool",
+                "Turn on nebi's own carried-state source: it tells from the robot's pitch, roll and speed when the robot is "
+                "lifted, carried or shoved, and then body moves and stunts are refused while it says so. It only locks: "
+                "otherwise the carried state stays unknown, so a stunt still needs --ignore-carried. Its limits are beni-lab's, "
+                "not checked on an LZ100. It is saved with the target (agent.json), so the `nebi up` that other commands run on "
+                "their own turns it on again, and it stays on until the daemon, or the cockpit that hosts it, ends.",
+            ),
+            Arg(
+                "no_carried_source",
+                "bool",
+                "Forget the saved --carried-source. A daemon or a cockpit that has the source on keeps it until it ends, so it "
+                "is off at the next start of the daemon.",
+            ),
         ),
         (
             "nebi up --sim",
             "nebi up --host 192.0.2.10",
             "nebi up --flow auto",
-            "nebi up            # reuse the last target",
+            "nebi up            # reuse the last target, and the choice of --carried-source",
+            "nebi up --sim --carried-source",
+            "nebi up --no-carried-source",
         ),
-        notes="Without arguments reuses the last saved target (~/.config/pynebi/agent.json). "
-        "Other commands auto-run `nebi up` with the saved target when the daemon is not running.",
+        notes="Without arguments reuses the last saved target and carried-source choice (~/.config/pynebi/agent.json). "
+        "Other commands auto-run `nebi up` with them when the daemon is not running. "
+        "Without --carried-source, and without an installed extension that tells it, the carried state is unknown "
+        "(`nebi status` says which); with it, the state is still unknown unless the robot is carried.",
         local=True,
         timeout_s=90.0,
     ),

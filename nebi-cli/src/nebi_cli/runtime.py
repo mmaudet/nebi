@@ -4,7 +4,8 @@ It owns the services every command shares and dispatches commands to the `@comma
 command groups (one module per area):
 
   services  motion.MotionGate (lock, epochs, bounded holds) · activity.ActivityTracker · safety_ops.SafetyGate ·
-            voice_ops.SpeechService · express_ops.Expression · idle_ops.IdleLoop · events.EventLog + TelemetryWatcher
+            voice_ops.SpeechService · express_ops.Expression · idle_ops.IdleLoop · events.EventLog + TelemetryWatcher ·
+            carried_source.CarriedSource (off by default: `enable_carried_source`)
   commands  session_ops · perceive_ops · locomotion_ops · camera_ops · system_ops · express_ops · voice_ops ·
             idle_ops · pet_ops
   extensions  `hooks` (extensions.AgentHooks: carried state, people, event sources, look views, wait events, care,
@@ -30,6 +31,7 @@ from nebi.exceptions import NebiError, NebiLinkLostError, NebiNotConnectedError,
 from nebi_cli import spec as S
 from nebi_cli.activity import ActivityTracker
 from nebi_cli.camera_ops import CameraCommands
+from nebi_cli.carried_source import CARRIED_SOURCE_OWNER, CarriedSource
 from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.events import EventLog, TelemetryWatcher
 from nebi_cli.express_ops import ExpressCommands, Expression
@@ -95,6 +97,8 @@ class AgentRuntime:
         self.hooks = AgentHooks()
         self.services: dict[str, Any] = {}
         self.safety = SafetyGate(self.hooks, lambda: self.manager.client)
+        self.carried_source: CarriedSource | None = None  # nebi's own, once `enable_carried_source` turned it on
+        self._started = False
         self.speech = SpeechService(self.activity)
         self.expression = Expression(self)
         self.idle = IdleLoop(self)
@@ -111,10 +115,15 @@ class AgentRuntime:
     # ------------------------------------------------------------------ lifecycle
 
     async def start(self) -> None:
+        self._started = True
         self._watcher.start()
+        if self.carried_source is not None:
+            self.carried_source.start()
 
     async def stop(self) -> None:
         await self.idle.stop()  # first: it uses the extension event sources and the robot link
+        if self.carried_source is not None:
+            await self.carried_source.stop()
         await self._watcher.stop()
         for task in list(self._background):
             task.cancel()
@@ -125,6 +134,22 @@ class AgentRuntime:
                 await cb()
             except Exception:  # an extension's cleanup failure must not block shutdown
                 logger.warning("extension shutdown callback failed", exc_info=True)
+
+    def enable_carried_source(self) -> bool:
+        """Turn nebi's own carried-state source on (`carried_source.py`), for `nebi up --carried-source` and `nebi-cockpit serve
+        --carried-source`. True when it is on, which it stays until the process ends. An extension that provides the carried state
+        keeps its place: this is then False, and `hooks.owner_of("carried")` names that extension."""
+        if self.carried_source is not None:
+            return True
+        source = CarriedSource(self.manager)
+        held = self.hooks.claim("carried", source, CARRIED_SOURCE_OWNER)
+        if held is not None:
+            logger.warning("the carried-state source of nebi is not turned on: extension %r provides the carried state", held)
+            return False
+        self.carried_source = source
+        if self._started:
+            source.start()
+        return True
 
     def set_shutdown_callback(self, cb: Callable[[], None]) -> None:
         """How `nebi down` ends the standalone daemon process (set by daemon.main)."""

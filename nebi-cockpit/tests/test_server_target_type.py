@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from nebi_cockpit.app import create_app
 
 
-def words(text: str) -> str:
+def collapse_whitespace(text: str) -> str:
+    """The text with each run of whitespace, line breaks included, as one space: a docstring is wrapped, a phrase is not."""
     return " ".join(text.split())
 
 
@@ -29,7 +30,7 @@ def test_the_schema_of_the_body_says_that_the_topic_is_not_in_the_reference_and_
     with TestClient(create_app(start_simulator=True)) as client:
         schema = client.get("/openapi.json").json()["components"]["schemas"]["TargetTypeBody"]
 
-    value = words(schema["properties"]["value"]["description"])
+    value = collapse_whitespace(schema["properties"]["value"]["description"])
     assert "/cmd/tracking/model_switch_cmd" in value
     assert "not in Mondo's reference" in value
     assert "what 0, 1 and 2 select was not checked" in value
@@ -41,7 +42,7 @@ def test_the_description_of_the_route_says_the_same_and_that_the_menu_is_off() -
     with TestClient(create_app(start_simulator=True)) as client:
         description = client.get("/openapi.json").json()["paths"]["/api/tracking/target_type"]["post"]["description"]
 
-    text = words(description)
+    text = collapse_whitespace(description)
     assert "not in Mondo's reference" in text
     assert "what its numbers select was not checked" in text
     assert "keeps its Detect menu off" in text

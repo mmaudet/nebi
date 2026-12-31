@@ -17,8 +17,13 @@ from nebi.domains.tracking import TrackingController
 from nebi.simulator import MockNebiRobot
 
 
+def collapse_whitespace(text: str) -> str:
+    """The text with each run of whitespace, line breaks included, as one space: a docstring is wrapped, a phrase is not."""
+    return " ".join(text.split())
+
+
 def test_the_docstring_says_that_the_reference_does_not_list_the_topic_and_that_the_numbers_were_not_checked() -> None:
-    doc = " ".join((inspect.getdoc(TrackingController.switch_target_type) or "").split())
+    doc = collapse_whitespace(inspect.getdoc(TrackingController.switch_target_type) or "")
 
     assert "/cmd/tracking/model_switch_cmd" in doc
     assert "not in the reference" in doc

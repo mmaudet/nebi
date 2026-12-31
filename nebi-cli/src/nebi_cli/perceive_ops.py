@@ -102,7 +102,8 @@ class PerceiveCommands(CommandGroup):
     @command("targets")
     async def targets(self, a: Args) -> dict[str, Any]:
         c = self.client()
-        tg = [target_dict(x) for x in c.telemetry.targets]
+        # What `nebi track` accepts: an entry that the robot reports as lost is left out, and `nebi state --full` has every entry
+        tg = [target_dict(x) for x in c.telemetry.targets if not x.is_lost]
         return {
             "count": len(tg),
             "targets": tg,

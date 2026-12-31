@@ -135,6 +135,8 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "List people/pets currently detected by onboard AI vision (id, label, position, distance).",
         (),
         ("nebi targets",),
+        notes="An entry that the robot reports as lost (`target_state` 2) is left out, since `nebi track` refuses it. "
+        "`nebi state --full` lists every entry with its `target_state`.",
     ),
     Cmd(
         "wait",

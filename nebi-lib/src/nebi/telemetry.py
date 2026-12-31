@@ -25,6 +25,7 @@ from nebi.types import (
     PetSubMode,
     RobotPostureState,
     RobotTelemetrySnapshot,
+    TargetState,
     UwbRemoteState,
 )
 
@@ -108,8 +109,9 @@ def _on_status_pmu_osd_status(t: RobotTelemetrySnapshot, d: Any) -> None:
 def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
     t.mission_id = int(d.current_mode)
     t.sub_mode = int(d.sub_mode)
-    # The scheduler status is the one that Mondo's reference lists for `is_locked`, and the only one that sets it. A status that
-    # leaves the field out reads as standing, as a missing number reads 0.
+    # The scheduler status is the one that Mondo's reference lists for `is_locked`
+    # (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/scheduler/status), and the only
+    # one that sets it. A status that leaves the field out reads as standing, as a missing number reads 0.
     t.is_locked = bool(int(getattr(d, "is_locked", 0)))
     t.is_paused = _reported(d, "is_paused", bool)
     t.ego_active = _reported(d, "ego_active", bool)
@@ -120,9 +122,9 @@ def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
 
 @topic_decoder("/status/function/status")
 def _on_status_function_status(t: RobotTelemetrySnapshot, d: Any) -> None:
-    # Mondo's reference does not list this topic, and what an LZ100 sends in it was not recorded, so its `is_locked` does not set
-    # `t.is_locked`. It goes to a field that nothing reads, empty while the status leaves it out
-    # (https://github.com/mmaudet/nebi/issues/114).
+    # Mondo's reference does not list this topic (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), and
+    # what an LZ100 sends in it was not recorded, so its `is_locked` does not set `t.is_locked`. It goes to a field that nothing
+    # reads, empty while the status leaves it out (https://github.com/mmaudet/nebi/issues/114).
     t.function_status_is_locked = _reported(d, "is_locked", bool)
 
 
@@ -163,9 +165,9 @@ def _on_data_tracking_target_data(t: RobotTelemetrySnapshot, d: Any) -> None:
     for item in raw_targets:
         tid = int(item.id)
         label = "pet" if (int(item.reserved_state_flags) & 1) else "person"
-        # target_state: 0=candidate, 1=tracked, 2=lost (`TARGET_STATE_LOST`)
+        # The number is kept as the robot sent it (a `TargetState`, or another one); `DetectedTarget.is_lost` reads it
         target_state = int(item.target_state)
-        locked = target_state == 1 or (t.tracking_active and tid == t.locked_target_id)
+        locked = target_state == TargetState.TRACKED or (t.tracking_active and tid == t.locked_target_id)
         targets.append(
             DetectedTarget(
                 target_id=tid,

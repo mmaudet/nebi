@@ -395,3 +395,23 @@ def test_track_refuses_an_entry_that_the_robot_reports_lost_and_sends_nothing(en
     assert r["ok"] is False and r["error"]["code"] == "TARGET_NOT_IN_VIEW", r
     assert r["error"]["message"] == "Target 3 was reported lost by the robot (in view: [5])."
     assert selections == [] and not sim.tracking_enabled
+
+
+def test_targets_leaves_out_an_entry_that_the_robot_reports_lost_and_state_full_keeps_it_with_its_state(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    _see(monkeypatch, sim, runtime, [LOST_NEAR, PERSON_FAR])
+
+    listed = call("targets")["result"]
+    everything = call("state", full=True)["result"]
+
+    assert (listed["count"], [t["id"] for t in listed["targets"]]) == (1, [5])  # what `nebi track` accepts
+    assert sorted((t["target_id"], t["target_state"]) for t in everything["targets"]) == [(3, 2), (5, 0)]
+
+
+def test_targets_lists_nothing_when_every_entry_is_lost(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    _see(monkeypatch, sim, runtime, [LOST_NEAR, {**PERSON_FAR, "target_state": 2}])
+
+    listed = call("targets")["result"]
+
+    assert (listed["count"], listed["targets"]) == (0, [])

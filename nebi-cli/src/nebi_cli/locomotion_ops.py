@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from nebi.domains.motion import GEAR_SCALE, MAX_TURN_DEG
 from nebi.exceptions import NebiError, NebiFollowUnavailableError
-from nebi.types import TARGET_STATE_LOST, CameraSubMode, MissionId, SpeedGear, StuntDirection
+from nebi.types import CameraSubMode, MissionId, SpeedGear, StuntDirection
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg, parse_xy
 from nebi_cli.motion import done_after, neutral, require_mobile
@@ -459,7 +459,7 @@ class LocomotionCommands(CommandGroup):
             tid = int(raw)
         except ValueError:
             raise bad_arg(f"Target must be an id or x,y (got {raw!r}).", hint="`nebi targets` lists ids.") from None
-        r = await c.tracking.lock_target(tid)  # TARGET_NOT_IN_VIEW when the telemetry does not hold it
+        r = await c.tracking.lock_target(tid)  # TARGET_NOT_IN_VIEW when the telemetry does not hold it, or holds it as lost
         a["_warnings"].append(self.manager.watchdog.lifetime_note())
         return {"locked_target": tid, **r, "summary": f"tracking target #{tid}"}
 
@@ -500,7 +500,7 @@ class LocomotionCommands(CommandGroup):
 
         if not c.tracking.has_target:
             # An entry that the robot reports as lost is not somebody to follow: `lock_target` would refuse it.
-            in_view = [tg for tg in t.targets if tg.target_state != TARGET_STATE_LOST]
+            in_view = [tg for tg in t.targets if not tg.is_lost]
             people = sorted(
                 (tg for tg in in_view if tg.label == "person"),
                 key=lambda tg: (tg.distance_m or 99.0, -target_confidence(tg)),

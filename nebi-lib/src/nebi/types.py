@@ -441,11 +441,18 @@ JOYSTICK_WIRE_NEUTRAL_WORD: int = JoystickState().pack_wire()
 # target id.
 NO_TARGET_ID = 255
 
-# `target_state` of an entry of `/data/tracking/target_data` that says that the target the user selected was lost. Mondo Robotics'
-# reference gives 0 for an ordinary candidate, 1 for the user's tracked target and 2 for that target lost
-# (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). What state the entry of a person who left the image
-# carries was not recorded (https://github.com/mmaudet/nebi/issues/10).
-TARGET_STATE_LOST = 2
+
+class TargetState(IntEnum):
+    """The `target_state` of an entry of `/data/tracking/target_data`: only detected, the one that the user selected, or that
+    one after the robot lost it. The numbers are Mondo Robotics' own
+    (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/data/tracking/target_data).
+
+    What state the entry of a person who left the image carries was not recorded (https://github.com/mmaudet/nebi/issues/10).
+    """
+
+    CANDIDATE = 0
+    TRACKED = 1
+    LOST = 2
 
 
 @dataclass
@@ -462,9 +469,14 @@ class DetectedTarget:
     distance_m: float = 0.0
     distance_estimated: bool = True  # heuristic from the box height, not a measurement
     locked: bool = False
-    # As the robot sends it: 0 a candidate, 1 the target that the user selected, `TARGET_STATE_LOST` that target lost. An entry
-    # that leaves it out reads 0.
-    target_state: int = 0
+    # A `TargetState` as the robot sends it. It stays a plain number, as `sub_mode` does, so that one outside the enum is kept as
+    # it came. An entry that leaves it out reads `TargetState.CANDIDATE`.
+    target_state: int = int(TargetState.CANDIDATE)
+
+    @property
+    def is_lost(self) -> bool:
+        """Whether the robot reports this entry as the target that the user selected and that it lost (`TargetState.LOST`)."""
+        return self.target_state == TargetState.LOST
 
 
 @dataclass
@@ -554,7 +566,8 @@ class RobotTelemetrySnapshot:
     sub_mode: int = int(CameraSubMode.MANUAL)
     sub_mode_name: str = "MANUAL"
     is_locked: bool = False  # the scheduler status's alone; a status that leaves it out reads as standing (False)
-    # `is_locked` of `/status/function/status`, a topic that Mondo Robotics' reference does not list. Nothing reads it, and
+    # `is_locked` of `/status/function/status`, a topic that Mondo Robotics' reference does not list
+    # (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md). Nothing reads it, and
     # `nebi state --full` shows it. None until a function status that carries the field arrives, and again while the latest one
     # leaves it out.
     function_status_is_locked: bool | None = None

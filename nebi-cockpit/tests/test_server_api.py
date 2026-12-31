@@ -44,7 +44,8 @@ def test_fastapi_endpoints_and_websockets() -> None:
 
         # REST actions: Photo capture + Media gallery proxy + Snapshot
         assert client.post("/api/motion/stand").status_code == 200
-        # Still photos are unsupported by the robot firmware (no camera photo handler): 501 + structured error
+        # nebi sends no still-photo request (the reference marks that command reserved, not active in the current firmware): 501 +
+        # structured error
         r_photo = client.post("/api/camera/photo")
         assert r_photo.status_code == 501 and r_photo.json()["error"]["code"] == "CAMERA_PHOTO_UNSUPPORTED"
         app.state.manager.simulator.capture_photo()  # seed a second media file directly

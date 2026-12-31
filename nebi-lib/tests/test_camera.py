@@ -56,6 +56,33 @@ def test_unified_cmd_is_headerless_and_dropped_with_header() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [False, True])
+async def test_a_photo_is_refused_with_the_reason_of_the_reference_and_nothing_is_published(raw: bool) -> None:
+    """The reference marks the take-photo command reserved, and says that the robot would return no error to a request.
+    Nobody has checked it on an LZ100, so the refusal must not say that this robot's camera has no handler for it."""
+    sim = MockNebiRobot(ucp_port=0, http_port=0, video_fps=10)
+    await sim.start()
+    try:
+        async with AsyncNebiClient(**sim.client_kwargs()) as robot:
+            published: list[str] = []
+            robot.add_publish_listener(lambda topic, _msg: published.append(topic))
+            with pytest.raises(NebiError) as exc_info:
+                await robot.camera.take_photo(raw=raw)
+            err = exc_info.value
+            assert err.code == "CAMERA_PHOTO_UNSUPPORTED"
+            assert err.recoverable is False
+            assert err.details == {"raw_requested": raw}
+            assert "reserved" in err.message
+            assert "not active in the current firmware" in err.message
+            assert "no error" in err.message
+            assert "no photo handler" not in err.message  # what an LZ110 did on V26.10.28 is not known of the LZ100
+            assert "/api/video/snapshot.jpg" in err.hint
+            assert published == []
+    finally:
+        await sim.stop()
+
+
+@pytest.mark.asyncio
 async def test_camera_zoom_photo_highlight_and_recording() -> None:
     sim = MockNebiRobot(ucp_port=0, http_port=0, video_fps=20)
     await sim.start()
@@ -73,7 +100,7 @@ async def test_camera_zoom_photo_highlight_and_recording() -> None:
             await cam.set_zoom(1.0)
             assert await _wait(lambda: sim.zoom_x == 1.0)
 
-            # No still photos on this firmware: clear, LLM-friendly error
+            # nebi sends no still-photo request: clear, LLM-friendly error
             with pytest.raises(NebiError) as exc:
                 await cam.take_photo()
             assert exc.value.code == "CAMERA_PHOTO_UNSUPPORTED" and exc.value.hint and not exc.value.recoverable

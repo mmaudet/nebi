@@ -50,8 +50,9 @@ async def api_video_mjpeg(manager: ManagerDep) -> StreamingResponse:
 
 @camera.post("/photo", responses=error_responses("CAMERA_PHOTO_UNSUPPORTED"))
 async def api_photo(client: ClientDep) -> dict[str, Any]:
-    """Always refused: nebi asks for no still photo, because an older firmware ignored that request. Whether yours does was not
-    checked (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip."""
+    """Always refused: nebi sends no still-photo request. Mondo's reference marks that command reserved, a planned feature that is
+    not active in the current firmware, and the robot would return no error. Whether an LZ100 acts on it was not checked
+    (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip."""
     return {"ok": True, "seq": await client.camera.take_photo()}
 
 

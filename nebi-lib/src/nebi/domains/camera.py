@@ -109,7 +109,7 @@ class CameraController(DomainController):
 
     @property
     def photo_supported(self) -> bool:
-        """False: this firmware's camera has no still-photo capture (see `take_photo`)."""
+        """False: nebi sends no still-photo request, because the reference marks it reserved (see `take_photo`)."""
         return False
 
     def _on_camera_status(self, _topic: str, msg: Any, _seq: int) -> None:
@@ -133,15 +133,19 @@ class CameraController(DomainController):
         return self._bus.publish("/cmd/camera/unified_cmd", cmd_type=int(cmd_type), **fields)
 
     async def take_photo(self, raw: bool = False) -> int:
-        """Still-photo capture is NOT available on this firmware: always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`.
+        """Always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`: nebi sends no still-photo request.
 
-        The camera's `CameraUnifiedCmd` handling ignores the CAPTURE bit (only zoom, highlight, EIS,
-        profile, RAW debug dump and legacy record/exposure) and the camera reports `cur_snap_width=0`. Grab a frame
-        from the live video stream instead (cockpit: `GET /api/video/snapshot.jpg`) or record a short clip.
+        Mondo Robotics' reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`,
+        `/cmd/camera/unified_cmd`) marks `cmd_type` 0x0001 "Take photo" as reserved: a planned feature that is not active in the
+        current firmware. `unified_cmd` is one-way, so the robot would return no error to show that nothing was taken. Nobody has
+        checked a photo request on an LZ100. Upstream's own reading of an LZ110 on V26.10.28, with no date, was that its camera
+        has no still-photo handler (the comment block above) and reports `cur_snap_width=0`. Grab a frame from the live video
+        stream instead (cockpit: `GET /api/video/snapshot.jpg`) or record a short clip.
         """
         raise NebiError(
             "CAMERA_PHOTO_UNSUPPORTED",
-            "Still-photo capture is not supported by this robot firmware (the camera has no photo handler).",
+            "nebi sends no still-photo request: Mondo's reference marks the take-photo command as reserved, a planned feature "
+            "that is not active in the current firmware, and the robot would return no error.",
             stage="camera",
             recoverable=False,
             hint="Save a frame from the live video stream instead (cockpit: GET /api/video/snapshot.jpg), "

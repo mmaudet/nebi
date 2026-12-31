@@ -176,7 +176,8 @@ _RECORD_STOP_RSP_DELAY_S = 3.0  # the real camera finalizes on a worker; its sto
 
 @_handler("/cmd/camera/record_req", needs_data=True)
 def _cmd_camera_record_req(robot: MockNebiRobot, d: Any, seq: int) -> None:
-    # Camera service record txn: 1 = start, 2 = stop; anything else is rejected with ret_code 1.
+    # Camera service record txn: 1 = start, 2 = stop; anything else is rejected with ret_code 1. The reply carries the state that
+    # the camera is in when it answers: 2 (recording) after a start, 0 (idle) after a stop, as version 2 asks.
     act = int(d.action)
 
     def reply(ret_code: int) -> None:
@@ -186,7 +187,7 @@ def _cmd_camera_record_req(robot: MockNebiRobot, d: Any, seq: int) -> None:
             action=act,
             request_id=int(d.request_id),
             ret_code=ret_code,
-            state=1 if robot.recording else 0,
+            state=2 if robot.recording else 0,
         )
 
     if act == 1:

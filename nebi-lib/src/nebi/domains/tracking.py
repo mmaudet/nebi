@@ -124,7 +124,10 @@ class TrackingController(DomainController):
 
         Two targets can share an id: with a point (`x` and `y`), the one with that id nearest to it is taken. The list of
         detections must be recent (`TARGET_LIST_MAX_AGE_S`). A target that is not in it raises `TARGET_NOT_IN_VIEW` and
-        nothing is sent; a non-zero `result` in the robot's acknowledgement raises `SELECTION_REFUSED`.
+        nothing is sent, and so does one that the robot reports as lost (`DetectedTarget.is_lost`): the robot has a refusal of its
+        own for such a selection, `result` 2 in its acknowledgement
+        (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/tracking/ctrl_cmd_ack), and
+        nebi does not send the request to get it. A non-zero `result` in the robot's acknowledgement raises `SELECTION_REFUSED`.
         """
         if (x is None) != (y is None):
             raise ValueError("lock_target: give both x and y, or neither")
@@ -140,12 +143,16 @@ class TrackingController(DomainController):
                 hint="Wait for the camera to report what it sees, then select a target or a point of the image.",
                 details={"target_id": tid, "in_view": [], "detections_age_s": None if age is None else round(age, 1)},
             )
-        same_id = [t for t in detections if t.target_id == tid]
+        # An entry that the robot reports as lost is neither offered nor accepted: the robot would only refuse it (see above)
+        in_view = [t for t in detections if not t.is_lost]
+        same_id = [t for t in in_view if t.target_id == tid]
         if not same_id:
-            ids = [t.target_id for t in detections]
+            ids = [t.target_id for t in in_view]
+            lost = any(t.target_id == tid for t in detections)
             raise NebiError(
                 "TARGET_NOT_IN_VIEW",
-                f"Target {tid} is not in view ({'in view: ' + str(ids) if ids else 'no target in view'}).",
+                f"Target {tid} {'was reported lost by the robot' if lost else 'is not in view'} "
+                f"({'in view: ' + str(ids) if ids else 'no target in view'}).",
                 stage="connected",
                 recoverable=True,
                 hint="Select one of the targets in view, or a point of the image.",

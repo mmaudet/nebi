@@ -153,7 +153,8 @@ async def api_ego(client: ClientDep) -> dict[str, Any]:
 @tracking.post("/lock_target", responses=error_responses("TARGET_NOT_IN_VIEW", "SELECTION_REFUSED"))
 async def api_lock_target(body: LockTargetBody, client: ClientDep) -> dict[str, Any]:
     """Select a target of `telemetry.targets` by the place of its box. Two targets can share an id: with `x` and `y`, the point
-    that was clicked, the nearest one is taken. Something has to keep the lock alive, see `POST /api/control/heartbeat`."""
+    that was clicked, the nearest one is taken. A target that the robot reports as lost (`target_state` 2) is refused with
+    `TARGET_NOT_IN_VIEW`, and nothing is sent. Something has to keep the lock alive, see `POST /api/control/heartbeat`."""
     return await client.tracking.lock_target(body.target_id, body.x, body.y)
 
 

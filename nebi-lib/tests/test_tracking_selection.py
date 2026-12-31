@@ -26,7 +26,7 @@ from nebi.domains.tracking import TARGET_LIST_MAX_AGE_S, TRACKING_START_S, Track
 from nebi.exceptions import NebiError
 from nebi.sim.topics import TOPIC_HANDLERS
 from nebi.simulator import MockNebiRobot
-from nebi.types import DetectedTarget, RobotTelemetrySnapshot
+from nebi.types import DetectedTarget, RobotTelemetrySnapshot, TargetState
 
 NO_TARGET = 255  # `/status/tracking/status` tracking_id while nothing is selected
 TARGET_DATA = "/data/tracking/target_data"
@@ -131,6 +131,28 @@ async def test_a_target_the_telemetry_does_not_hold_is_an_error_not_a_guess(
         assert exc.value.code == "TARGET_NOT_IN_VIEW"
         assert exc.value.details == {"target_id": 99, "in_view": [0, 7]}
         assert ctrl_cmds == []  # nothing was sent
+
+
+@pytest.mark.asyncio
+async def test_a_box_that_the_robot_reports_as_lost_is_stored_with_its_state_and_is_not_selected(
+    monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
+) -> None:
+    """The simulator never loses a target by itself: a box that carries `target_state` 2 is sent with it (see
+    https://github.com/mmaudet/nebi/issues/114)."""
+    lost = {**_box(3, 0.30, 0.55), "target_state": 2}
+    async with _connected(monkeypatch, [lost, _box(7, 0.70, 0.50)]) as (_sim, robot):
+        assert await _wait_until(
+            lambda: sorted((t.target_id, t.target_state) for t in robot.telemetry.targets) == [(3, 2), (7, 0)]
+        )
+
+        with pytest.raises(NebiError) as exc:
+            await robot.tracking.lock_target(3)
+        assert exc.value.code == "TARGET_NOT_IN_VIEW"
+        assert exc.value.details == {"target_id": 3, "in_view": [7]}
+        assert ctrl_cmds == []  # nothing was sent
+
+        await robot.tracking.lock_target(7)
+        assert [cmd[0] for cmd in ctrl_cmds] == [7]
 
 
 @pytest.mark.asyncio
@@ -251,10 +273,16 @@ class _Bus:
         return SimpleNamespace(data=SimpleNamespace(**ack))
 
 
-def _controller(bus: _Bus, *, detections_age_s: float | None, tel: RobotTelemetrySnapshot | None = None) -> TrackingController:
-    """A controller whose telemetry holds one target, last detected `detections_age_s` ago (None: never)."""
+def _controller(
+    bus: _Bus,
+    *,
+    detections_age_s: float | None,
+    tel: RobotTelemetrySnapshot | None = None,
+    targets: list[DetectedTarget] | None = None,
+) -> TrackingController:
+    """A controller whose telemetry holds `targets` (the person 7 by default), detected `detections_age_s` ago (None: never)."""
     tel = tel or RobotTelemetrySnapshot()
-    tel.targets = [DetectedTarget(7, "person", None, 0.7, 0.5, 0.2, 0.5)]
+    tel.targets = targets if targets is not None else [DetectedTarget(7, "person", None, 0.7, 0.5, 0.2, 0.5)]
     if detections_age_s is not None:
         tel.topic_ts[TARGET_DATA] = time.monotonic() - detections_age_s
     return TrackingController(bus, get_telemetry=lambda: tel)  # type: ignore[arg-type]
@@ -318,3 +346,76 @@ async def test_a_selection_that_came_to_nothing_leaves_no_target() -> None:
     with pytest.raises(NebiError):
         await tracking.lock_target(7)
     assert not tracking.has_target
+
+
+# An entry that the robot reports as lost (https://github.com/mmaudet/nebi/issues/114) is not in view for `lock_target`: the robot
+# has a refusal of its own for it, and nebi sends nothing to get it. These tests hold hand-built entries, as the list above does.
+
+
+def _person(target_id: int, cx: float, state: TargetState = TargetState.CANDIDATE) -> DetectedTarget:
+    return DetectedTarget(target_id, "person", None, cx, 0.5, 0.2, 0.5, target_state=state)
+
+
+def _seeing(bus: _Bus, *targets: DetectedTarget) -> TrackingController:
+    """A controller whose telemetry holds exactly these targets, which were detected just now."""
+    return _controller(bus, detections_age_s=0.0, targets=list(targets))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("point", [None, (0.7, 0.5), (0.0, 0.0)])
+async def test_a_lost_entry_is_refused_as_a_target_that_is_not_in_view_and_nothing_is_sent(
+    point: tuple[float, float] | None,
+) -> None:
+    bus = _Bus()
+    controller = _seeing(bus, _person(7, 0.7, TargetState.LOST))
+
+    with pytest.raises(NebiError) as exc:
+        await controller.lock_target(7, *(point or (None, None)))
+
+    assert exc.value.code == "TARGET_NOT_IN_VIEW"
+    assert exc.value.message == "Target 7 was reported lost by the robot (no target in view)."
+    assert exc.value.details == {"target_id": 7, "in_view": []}
+    assert bus.sent == []
+
+
+@pytest.mark.asyncio
+async def test_the_other_entries_stay_selectable_and_the_lost_one_is_not_listed_as_in_view() -> None:
+    bus = _Bus()
+    controller = _seeing(bus, _person(3, 0.2, TargetState.LOST), _person(5, 0.5), _person(8, 0.8, TargetState.TRACKED))
+
+    with pytest.raises(NebiError) as exc:
+        await controller.lock_target(3)
+    assert exc.value.message == "Target 3 was reported lost by the robot (in view: [5, 8])."
+    assert exc.value.details == {"target_id": 3, "in_view": [5, 8]}
+    assert bus.sent == []
+
+    await controller.lock_target(5)
+    await controller.lock_target(8)  # the target that the user selected is in view
+    assert [(sent["selected_id"], sent["start_tracking"]) for sent in bus.sent] == [(5, 1), (8, 1)]
+
+
+@pytest.mark.asyncio
+async def test_a_target_that_is_not_in_the_list_at_all_is_still_not_in_view() -> None:
+    bus = _Bus()
+    controller = _seeing(bus, _person(3, 0.2, TargetState.LOST), _person(5, 0.5))
+
+    with pytest.raises(NebiError) as exc:
+        await controller.lock_target(99)
+
+    assert exc.value.message == "Target 99 is not in view (in view: [5])."
+    assert exc.value.details == {"target_id": 99, "in_view": [5]}
+    assert bus.sent == []
+
+
+@pytest.mark.asyncio
+async def test_two_entries_of_the_same_id_select_the_one_that_is_not_lost_whatever_the_point() -> None:
+    bus = _Bus()
+    controller = _seeing(bus, _person(7, 0.2, TargetState.LOST), _person(7, 0.8))
+
+    await controller.lock_target(7)  # no point: the first one that is in view, not the first one listed
+    await controller.lock_target(7, x=0.2, y=0.5)  # the point is nearer to the lost entry
+
+    assert [(sent["selected_id"], round(sent["selected_pos_x"], 2), round(sent["selected_pos_y"], 2)) for sent in bus.sent] == [
+        (7, 0.8, 0.5),
+        (7, 0.8, 0.5),
+    ]

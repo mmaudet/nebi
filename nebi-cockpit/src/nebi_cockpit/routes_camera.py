@@ -62,8 +62,10 @@ async def api_photo(client: ClientDep) -> dict[str, Any]:
 
 @camera.post("/record/start", responses=error_responses("RECORD_START_REJECTED", "RECORD_STATE_UNCONFIRMED"))
 async def api_rec_start(client: ClientDep) -> dict[str, Any]:
-    """Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for its reply,
-    `status` for what the camera reports."""
+    """Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for a reply that
+    says the recording is on, which only a camera that declared `record_response_version` 2 gives, and `status` for what the
+    camera reports. Any other reply keeps the wait for the camera status, and without it in time the error is
+    `RECORD_STATE_UNCONFIRMED`."""
     return await client.camera.start_recording()
 
 

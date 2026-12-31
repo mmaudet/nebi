@@ -21,6 +21,19 @@ About ten times a second, with a robot standing and one person in view. (observe
   (documented, [scheduler status][sched]) It was true while the robot was folded and false while it balanced.
   (observed, LZ100 V26.11.19.01, 2026-12-19, [issue 10][i10]) `nebi state` shows it as `locomotion_locked`. (code,
   `compact_state`)
+- nebi sets `telemetry.is_locked` from this status alone. A status that leaves the field out reads as standing, as a
+  number that is missing reads 0, and the refusals of `stand` and of driving read the value as before. (code,
+  `_on_status_scheduler_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 114][i114])
+- `/status/function/status` has an `is_locked` field too. (code, `FunctionStatusData` in
+  [`function_status.proto`](../../nebi-lib/proto/md/protocol/status/function_status.proto))
+- The [reference][ref] has no entry for that topic, so nothing says that its `is_locked` agrees with the one of the
+  scheduler status. (inferred from a search of the reference for the topic, made on 2026-12-31)
+- nebi keeps the function status's value apart, in `telemetry.function_status_is_locked`, which nothing reads:
+  `nebi state --full` and `telemetry` of `GET /api/status` show it. It is empty until a function status that carries
+  the field arrives, it follows the latest one, so that a status that leaves the field out empties it, and it is empty
+  again when the session ends, as `is_paused` is. The simulator sends no function status. (code,
+  `_on_status_function_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `_teardown_session_only` in
+  [`client.py`](../../nebi-lib/src/nebi/client.py); [issue 114][i114])
 - `is_paused` is 0 in normal operation and 1 under an emergency stop. (documented, [scheduler status][sched]) It follows
   the pause bit of the [joystick word](joystick-word.md) within 0.2 s. (observed, LZ100 V26.11.19.01, 2026-12-20,
   [issue 10][i10]) nebi keeps "nothing reported yet" apart from "not paused": until the robot sends the field,
@@ -85,9 +98,9 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 
 ## Where nebi differs
 
-- nebi also takes `is_locked` from `/status/function/status`, a topic that the reference does not list. What it says on
-  an LZ100 was not recorded. (code, `_on_status_function_status` in
-  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 75][i75])
+- Until [issue 114][i114], nebi also took `is_locked` from `/status/function/status`, so that whichever of the two
+  topics arrived last decided whether the robot stood. It no longer does: the bullet on `/status/function/status`
+  above says where that value goes. (code, `_on_status_function_status`; [issue 75][i75])
 - The simulator sets `ego_active` to 1 only in camera sub-mode 6, the ego interaction, and to 0 otherwise, where an
   LZ100 read 1 in Camera Manual. It reports 0 for `obstacle_avoidance_flags`, or the number that a test sets, and models
   none of the bits that the reference documents. So a test on the simulator says nothing about what either field reads
@@ -107,7 +120,11 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
   [joystick word note](joystick-word.md#where-nebi-differs)).
 - Whether a follow, by camera sub-mode 2 or by motion 132 or 133, needs `ego_active` at 1, as the notes of open_ineb say
   of the motions ([issue 102][i102]).
+- Whether an LZ100 sends `/status/function/status` at all, and what its `is_locked` holds next to the one of the
+  scheduler status. `nebi state --full` shows both, and the [recording of what the robot sends by
+  itself](passive-recording.md) settles it ([issue 114][i114]).
 
+[ref]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md
 [sched]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/scheduler/status
 [req]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
@@ -115,6 +132,7 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 [i54]: https://github.com/mmaudet/nebi/issues/54
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i102]: https://github.com/mmaudet/nebi/issues/102
+[i114]: https://github.com/mmaudet/nebi/issues/114
 [c2]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7883837037
 [ineb]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md
 [ineb1]: https://github.com/k5njm/open_ineb/blob/d942b4459a0ab4215892241986f9e596291c804e/docs/behaviors.md#1-the-core-architecture-ego-mode--cmdmotionplay_cmd

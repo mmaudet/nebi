@@ -26,6 +26,19 @@ _CAMERA_STATUS_TOPIC = "/status/camera/status"
 
 RECORD_ACTION_START = 1  # camera service record txn: (action - 1) <= 1 accepted, 1 = start
 RECORD_ACTION_STOP = 2  # 2 = stop (legacy trigger path maps "not start" to 2 as well)
+
+# What a `ret_code` of 0 in `/cmd/camera/record_rsp` proves depends on the `record_response_version` that the camera declares in
+# its status (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/camera/status). Absent
+# or 0: the camera predates the versions, and nothing says that its reply is more than an acknowledgement. 1: the camera only
+# accepted the request, and the caller still has the older command to send. 2: the camera did the work, and its reply carries
+# the state that it ended in. nebi has a path for version 2 alone.
+RECORD_RESPONSE_VERSION_FINAL_STATE = 2
+# The numbers of `state` in that reply: 0 idle, 1 starting, 2 recording, 3 stopping
+# (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/camera/record_rsp). With version 2,
+# only where the action ends proves that it is done: 2 after a start, 0 after a stop. The two states in between prove nothing yet.
+RECORD_STATE_IDLE = 0
+RECORD_STATE_RECORDING = 2
+
 ZOOM_MIN_X = 1.0  # camera service accepts zoom_data 10..20 (tenths)
 ZOOM_MAX_X = 2.0
 
@@ -48,12 +61,14 @@ class CameraController(DomainController):
         super().__init__(bus, stop_holds=stop_holds)
         self._rec_state = False
         self._status_at = 0.0
+        self._record_version: int | None = None  # `record_response_version` of the latest status; None: it declared nothing
         self._unsub_status = bus.subscribe_topic(_CAMERA_STATUS_TOPIC, self._on_camera_status)
 
     def rebind(self, bus: ZenohTopicBus) -> None:
         self._unsub_status()
         super().rebind(bus)
         self._status_at = 0.0
+        self._record_version = None
         self._unsub_status = bus.subscribe_topic(_CAMERA_STATUS_TOPIC, self._on_camera_status)
 
     @property
@@ -121,7 +136,21 @@ class CameraController(DomainController):
     def _on_camera_status(self, _topic: str, msg: Any, _seq: int) -> None:
         d = msg.data
         self._rec_state = bool(int(d.rec_state) == 1 or int(d.recording_state) == 1)
+        # The status says what the latest status says: one that leaves the field out declares nothing.
+        self._record_version = int(d.record_response_version) if d.HasField("record_response_version") else None
         self._status_at = time.monotonic()
+
+    def _reply_says_done(self, reply: Any, want_recording: bool) -> bool:
+        """Whether a `record_rsp` with `ret_code` 0 says that the start or the stop is done.
+
+        Only a camera that declared `record_response_version` 2 does the work before it answers, and then the `state` of its
+        reply is where the work ended: `RECORD_STATE_RECORDING` after a start, `RECORD_STATE_IDLE` after a stop. A reply that
+        leaves `state` out says nothing of it. Neither does the reply of a camera of version 1, which only took the request,
+        or of one that declared nothing and may predate the versions.
+        """
+        if self._record_version != RECORD_RESPONSE_VERSION_FINAL_STATE or not reply.HasField("state"):
+            return False
+        return int(reply.state) == (RECORD_STATE_RECORDING if want_recording else RECORD_STATE_IDLE)
 
     def _note_rec_state(self, recording: bool) -> None:
         """Record a transition the camera just acknowledged (status messages may lag behind the reply)."""
@@ -158,7 +187,13 @@ class CameraController(DomainController):
         )
 
     async def _record_txn(self, action: int, want_recording: bool, timeout: float) -> dict[str, Any]:
-        """Send `record_req(action)` and return once the reply OR the camera status confirms the new state."""
+        """Send `record_req(action)` and return once the reply OR the camera status confirms the new state.
+
+        A reply with `ret_code` 0 ends the call only when `_reply_says_done`: the camera declared `record_response_version` 2 and
+        the `state` of its reply is the one that ends the action. Any other reply with `ret_code` 0 is not taken for a
+        confirmation: the wait goes on for the camera status, and without it in time the call ends in `RECORD_STATE_UNCONFIRMED`.
+        A `ret_code` other than 0 is handled as it always was.
+        """
         was_recording = self._status_recording()
         request_id = _request_id_ms(48)
         sent_at = time.monotonic()
@@ -172,34 +207,59 @@ class CameraController(DomainController):
             )
         )
         verb = "start" if want_recording else "stop"
+        replied = False  # the reply is read once, however long the wait for the camera status goes on
+        # What a reply with `ret_code` 0 that did not end the call said: the version that the camera had declared, and the state
+        # that the reply carried (None for either: left out). It goes into the details of `RECORD_STATE_UNCONFIRMED`.
+        uncounted_reply: dict[str, int | None] = {}
         try:
             while True:
-                if req.done():
+                if req.done() and not replied:
+                    replied = True
                     exc = req.exception()
-                    ack = int_fields(req.result().data, *_RECORD_ACK_FIELDS) if exc is None else {}
-                    if exc is None and ack["request_id"] != request_id:
-                        # A late reply to an earlier record transaction (e.g. the previous start's): it says
-                        # nothing about this one, so ignore it and wait for the camera status instead.
-                        logger.debug("Ignoring record_rsp for request_id=%s (sent %s)", ack["request_id"], request_id)
-                    elif exc is None:
-                        if ack["ret_code"] == 0:
+                    if exc is not None:
+                        if not isinstance(exc, NebiRpcTimeoutError):
+                            raise exc
+                    else:
+                        reply = req.result().data
+                        ack = int_fields(reply, *_RECORD_ACK_FIELDS)
+                        if ack["request_id"] != request_id:
+                            # A late reply to an earlier record transaction (e.g. the previous start's): it says
+                            # nothing about this one, so ignore it and wait for the camera status instead.
+                            logger.debug("Ignoring record_rsp for request_id=%s (sent %s)", ack["request_id"], request_id)
+                        elif ack["ret_code"] != 0:
+                            if self._status_recording() is want_recording:  # e.g. already stopped
+                                return {**ack, "recording": want_recording, "confirmed_by": "status"}
+                            raise NebiError(
+                                f"RECORD_{verb.upper()}_REJECTED",
+                                f"The camera rejected the recording {verb} request (ret_code={ack['ret_code']}).",
+                                stage="camera",
+                                hint="Check storage (SD card / internal space) and that no other recording "
+                                "transition is in progress, then retry.",
+                                details={**ack, "action": action},
+                            )
+                        elif self._reply_says_done(reply, want_recording):
                             self._note_rec_state(want_recording)
                             return {**ack, "recording": want_recording, "confirmed_by": "rsp"}
-                        if self._status_recording() is want_recording:  # e.g. already stopped
-                            return {**ack, "recording": want_recording, "confirmed_by": "status"}
-                        raise NebiError(
-                            f"RECORD_{verb.upper()}_REJECTED",
-                            f"The camera rejected the recording {verb} request (ret_code={ack['ret_code']}).",
-                            stage="camera",
-                            hint="Check storage (SD card / internal space) and that no other recording "
-                            "transition is in progress, then retry.",
-                            details={**ack, "action": action},
-                        )
-                    if exc is not None and not isinstance(exc, NebiRpcTimeoutError):
-                        raise exc
+                        else:
+                            # The reply does not say that it is done (see `_reply_says_done`): the camera status decides, so
+                            # `_note_rec_state` is not called
+                            uncounted_reply = {
+                                "record_response_version": self._record_version,
+                                "reply_state": int(reply.state) if reply.HasField("state") else None,
+                            }
+                            logger.info(
+                                "record_rsp for the %s has ret_code 0 and does not say that it is done "
+                                "(record_response_version %s, state %s): waiting for the camera status",
+                                verb,
+                                uncounted_reply["record_response_version"],
+                                uncounted_reply["reply_state"],
+                            )
                 if self._status_at > sent_at and self._rec_state is want_recording:
                     return {
                         "ret_code": 0,
+                        # What nebi put here before #114 for this path (1 after a start, 0 after a stop), kept so that its
+                        # callers get the same result. It is not a `RECORD_STATE_*` of a camera that answered: one that records
+                        # is in `RECORD_STATE_RECORDING`, which is what the reply of a camera of version 2 carries.
                         "state": 1 if want_recording else 0,
                         "request_id": request_id,
                         "recording": want_recording,
@@ -221,11 +281,16 @@ class CameraController(DomainController):
             # opposite is not sent again automatically. The rest of the hint is nebi's own advice, decided on issue 75.
             hint="The outcome is unknown: the robot may take up to 80 s to answer. Watch telemetry `recording` "
             "(camera status rec_state), and send nothing again until it is stable.",
-            details={"action": action, "request_id": request_id, "was_recording": was_recording},
+            # `record_response_version` and `reply_state` are there only when a reply with `ret_code` 0 came and was not taken
+            # for a confirmation (see `uncounted_reply`)
+            details={"action": action, "request_id": request_id, "was_recording": was_recording, **uncounted_reply},
         )
 
     async def start_recording(self, timeout: float = 6.0) -> dict[str, Any]:
         """Start MP4 recording on robot storage (`record_req action=1`), confirmed by reply or camera status.
+
+        The reply confirms it only for a camera that declared `record_response_version` 2, when its `state` is 2 (recording);
+        any other reply with `ret_code` 0 leaves the confirmation to the camera status (see `_record_txn`).
 
         Returns `{ret_code, state, request_id, recording: True, confirmed_by: "rsp"|"status"}`; raises
         `NebiError(RECORD_START_REJECTED | RECORD_STATE_UNCONFIRMED)` otherwise.
@@ -236,7 +301,8 @@ class CameraController(DomainController):
         """Stop MP4 recording (`record_req action=2`; action 0 is rejected by this firmware).
 
         The camera finalizes the file on a worker thread and often answers later than we wait (or not at all), so
-        the stop is also confirmed from `/status/camera/status` going idle. Returns
+        the stop is also confirmed from `/status/camera/status` going idle. The reply confirms it only for a camera that declared
+        `record_response_version` 2, when its `state` is 0 (idle). Returns
         `{ret_code, state, request_id, recording: False, confirmed_by: "rsp"|"status"}`; raises
         `NebiError(RECORD_STOP_REJECTED | RECORD_STATE_UNCONFIRMED)` otherwise.
         """

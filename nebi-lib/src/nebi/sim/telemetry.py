@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 from nebi.catalog.registry import CATALOG
-from nebi.types import CameraSubMode, MissionId, RobotPostureState
+from nebi.types import CameraSubMode, MissionId, RobotPostureState, TargetState
 
 if TYPE_CHECKING:
     from nebi.sim.robot import MockNebiRobot
@@ -45,8 +45,13 @@ def publish_fast_telemetry(robot: MockNebiRobot) -> None:
             t.center_pos_y = float(b["cy"])
             t.width = float(b["w"])
             t.height = float(b["h"])
-            # target_state: 0=candidate, 1=tracked, 2=lost
-            t.target_state = 1 if (robot.tracking_enabled and int(b["id"]) == robot.locked_target_id) else 0
+            # The simulator never loses a target by itself: a box that carries a "target_state" of its own, which a test gives it,
+            # is sent with that state.
+            if "target_state" in b:
+                t.target_state = int(b["target_state"])
+            else:
+                tracked = robot.tracking_enabled and int(b["id"]) == robot.locked_target_id
+                t.target_state = TargetState.TRACKED if tracked else TargetState.CANDIDATE
             t.reserved_state_flags = 1 if b["kind"] == "pet" else 0
         robot.bus.publish_proto("/data/tracking/target_data", msg)
 
@@ -86,6 +91,7 @@ def publish_slow_telemetry(robot: MockNebiRobot) -> None:
         "/status/camera/status",
         rec_state=1 if robot.recording else 0,
         recording_state=1 if robot.recording else 0,
+        record_response_version=robot.record_response_version,
         rec_duration_s=rec_dur,
         zoom_data=round(robot.zoom_x * 10.0),  # tenths, like the camera service
         eis_status=robot.eis_level if robot.eis_enabled else 0,

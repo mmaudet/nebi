@@ -29,9 +29,12 @@ nebi track 0.5,0.6    # select a point of the image: x,y from 0 to 1, 0,0 is the
 `nebi track` alone does not hold. With no cockpit page open and no `nebi follow` running, nebi releases the target 2
 seconds later, and says so in a warning. (code, the follow watchdog below)
 
-If it fails, `TARGET_NOT_IN_VIEW` means that the number is not in the list, or that the list is older than 2 seconds.
-Run `nebi targets` again, or `nebi look --annotate` for a picture with the boxes, their numbers and a grid.
-`SELECTION_REFUSED` means that the robot refused. (code, `lock_target` in `nebi.domains.tracking`)
+If it fails, `TARGET_NOT_IN_VIEW` means that the number is not in the list, that the list is older than 2 seconds, or
+that the robot reports that target as lost: nothing is sent then, and the message says which. Run `nebi targets` again,
+which leaves out the entries that the robot reports as lost, or `nebi look --annotate` for a picture with the boxes,
+their numbers and a grid. `SELECTION_REFUSED` means that the robot refused. (code, `lock_target` in
+`nebi.domains.tracking` and `targets` in `nebi_cli.perceive_ops`;
+[target selection note](../protocol/target-selection.md))
 
 On an LZ100, tracking started within half a second of the selection. (observed, 2026-12-19 and 2026-12-20,
 [target selection note](../protocol/target-selection.md))
@@ -50,8 +53,9 @@ nebi follow spotlight               # the same until you press Ctrl+C
 ```
 
 - With nobody selected, `nebi follow` selects the nearest person, or the nearest pet if no person is in view, and says
-  so. With nobody in view it answers `NO_TARGET`. If the robot does not start tracking within 3 s, it answers
-  `TRACKING_NOT_STARTED`. (code, `follow` in `nebi_cli.locomotion_ops`)
+  so. It skips an entry that the robot reports as lost. With nobody in view, or only lost entries, it answers
+  `NO_TARGET`. If the robot does not start tracking within 3 s, it answers `TRACKING_NOT_STARTED`. (code, `follow` in
+  `nebi_cli.locomotion_ops`)
 - It runs in the foreground and ends with `stopped_reason` `duration`, `interrupted` (Ctrl+C) or `released` (the target
   was lost, somebody released it or put the robot in another mode, or another follow took its place). With `--for`, or
   while the follow is still starting, Ctrl+C is an error, `INTERRUPTED`, and the exit code is 130. (code,

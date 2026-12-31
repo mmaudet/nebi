@@ -319,11 +319,13 @@ Errors:
 ### `POST /api/tracking/lock_target`
 
 Select a target of `telemetry.targets` by the place of its box. Two targets can share an id: with `x` and `y`, the point
-that was clicked, the nearest one is taken. Something has to keep the lock alive, see `POST /api/control/heartbeat`.
+that was clicked, the nearest one is taken. A target that the robot reports as lost (`target_state` 2) is refused with
+`TARGET_NOT_IN_VIEW`, and nothing is sent. Something has to keep the lock alive, see `POST /api/control/heartbeat`.
 
 Body:
 
-- `target_id`: integer, required. The `target_id` of one of the `telemetry.targets`.
+- `target_id`: integer, required. The `target_id` of one of the `telemetry.targets` that the robot does not report as
+  lost (`target_state` 2): a lost one is refused with `TARGET_NOT_IN_VIEW`.
 - `x`: number or null, default `null`.
 - `y`: number or null, default `null`.
 
@@ -467,8 +469,10 @@ Errors:
 
 ### `POST /api/camera/record/start`
 
-Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for its reply,
-`status` for what the camera reports.
+Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for a reply
+that says the recording is on, which only a camera that declared `record_response_version` 2 gives, and `status` for
+what the camera reports. Any other reply keeps the wait for the camera status, and without it in time the error is
+`RECORD_STATE_UNCONFIRMED`.
 
 Errors:
 

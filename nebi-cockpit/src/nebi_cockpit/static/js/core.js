@@ -185,6 +185,12 @@ export function fmtBytes(n) {
 export const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 export const titleCase = (s) => String(s).replace(/[_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** `target_state` of an entry of `telemetry.targets` that the robot reports as the selected target lost. */
+export const TARGET_STATE_LOST = 2;
+/** The entries of `telemetry.targets` that are in view: not the one that the robot reports as lost. The list, the boxes and
+ * the click on the picture leave it out, as `lock_target` refuses it. */
+export const targetsInView = (telemetry) => (telemetry?.targets || []).filter((g) => g.target_state !== TARGET_STATE_LOST);
+
 /** Ask before a maintenance operation: the OK button works once `word` is typed. */
 export function confirmDialog(title, msg, okLabel, word) {
   return new Promise((resolve) => {

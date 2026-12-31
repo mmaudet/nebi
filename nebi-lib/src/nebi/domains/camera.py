@@ -209,7 +209,8 @@ class CameraController(DomainController):
             "RECORD_STATE_UNCONFIRMED",
             f"Recording {verb} was sent but neither a reply nor the camera status confirmed it within {timeout:.1f}s.",
             stage="camera",
-            hint="Watch telemetry `recording` (camera status rec_state); retry once if it did not change.",
+            hint="The outcome is unknown: the robot may take up to 80 s to answer. Watch telemetry `recording` "
+            "(camera status rec_state), and send nothing again until it is stable.",
             details={"action": action, "request_id": request_id, "was_recording": was_recording},
         )
 

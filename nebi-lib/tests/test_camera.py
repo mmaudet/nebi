@@ -13,10 +13,12 @@ import time
 import pytest
 
 from nebi import AsyncNebiClient
+from nebi.domains.camera import CameraController
 from nebi.exceptions import NebiError
 from nebi.sim.topics import dispatch_app_topic
 from nebi.simulator import MockNebiRobot
 from nebi.transport.zenoh_bus import HEADERLESS_TOPICS
+from nebi.transport.zenoh_ucp import ZenohTopicBus
 from nebi.types import CameraCmdType
 
 
@@ -117,13 +119,8 @@ async def test_record_req_invalid_action_is_rejected() -> None:
         await sim.stop()
 
 
-@pytest.mark.asyncio
-async def test_late_record_reply_for_other_request_id_does_not_confirm() -> None:
-    """Regression (H1): a late `record_rsp` from an earlier transaction (other request_id, no seq echo) must not
-    confirm this one; without a matching reply or camera status the transaction stays unconfirmed."""
-    from nebi.catalog.registry import CATALOG
-    from nebi.domains.camera import CameraController
-    from nebi.transport.zenoh_ucp import ZenohTopicBus
+def _camera_on_a_silent_bus() -> tuple[CameraController, ZenohTopicBus]:
+    """A camera controller whose bus takes what it publishes and never hears back: no reply, no camera status."""
 
     class _Sess:
         def put(self, *_a: object, **_kw: object) -> None:
@@ -132,7 +129,35 @@ async def test_late_record_reply_for_other_request_id_does_not_confirm() -> None
     bus = ZenohTopicBus(role="app")
     bus._session = _Sess()  # type: ignore[assignment]
     bus._loop = asyncio.get_running_loop()
-    cam = CameraController(bus)
+    return CameraController(bus), bus
+
+
+# What Mondo Robotics' reference says of a recording request that times out: the outcome is unknown, the robot may take up to
+# 80 s to answer, and neither the request nor its opposite is sent again (https://github.com/Mondo-Robotics/Beni-SDK,
+# `protocol-reference.en.md`, `/cmd/camera/record_req`).
+UNCONFIRMED_HINT = (
+    "The outcome is unknown: the robot may take up to 80 s to answer. Watch telemetry `recording` (camera status rec_state), "
+    "and send nothing again until it is stable."
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["start", "stop"])
+async def test_the_hint_of_an_unconfirmed_recording_says_the_outcome_is_unknown_and_to_send_nothing_again(verb: str) -> None:
+    cam, _bus = _camera_on_a_silent_bus()
+    with pytest.raises(NebiError) as exc_info:
+        await getattr(cam, f"{verb}_recording")(timeout=0.3)
+    assert exc_info.value.code == "RECORD_STATE_UNCONFIRMED"
+    assert exc_info.value.hint == UNCONFIRMED_HINT
+
+
+@pytest.mark.asyncio
+async def test_late_record_reply_for_other_request_id_does_not_confirm() -> None:
+    """Regression (H1): a late `record_rsp` from an earlier transaction (other request_id, no seq echo) must not
+    confirm this one; without a matching reply or camera status the transaction stays unconfirmed."""
+    from nebi.catalog.registry import CATALOG
+
+    cam, bus = _camera_on_a_silent_bus()
     txn = asyncio.create_task(cam.stop_recording(timeout=0.6))
     await asyncio.sleep(0.05)
     cls = CATALOG.get_proto_class("/cmd/camera/record_rsp")

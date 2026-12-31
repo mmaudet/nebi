@@ -85,14 +85,17 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 ## Not checked
 
 - What the LZ100 sends for the width and the height of a box. The reference says fractions of the image. A passive
-  recording of the list, one of the checks that wait for the robot, reads the units: `nebi tools tap` makes it.
-  ([comment 5 of issue 10][c5] and [issue 112][i112])
+  recording of the list, one of the checks that wait for the robot, reads the units: `nebi tools tap` makes it, by the
+  [protocol of the passive recording](passive-recording.md). ([comment 5 of issue 10][c5] and [issue 112][i112])
 - What 0, 1 and 2 select on `/cmd/tracking/model_switch_cmd`, and what the robot answers (`ret_code` and
   `current_target_type`). The Detect menu stays off until this is checked. ([comment 5 of issue 10][c5])
 - A selection by id with a non-zero id.
 - A person who comes back into view within 4 s of being lost.
-- What the list holds with nobody in view, and whether bit 0 of `reserved_state_flags`, which nebi reads as a pet, is
-  set when an animal is in view: the same recording reads both ([issue 112][i112]).
+- What the list holds with nobody in view. The same recording reads it ([issue 112][i112]).
+- Whether the robot keeps the entry of a person who left the image while nothing is selected. The entry of 4 s was seen
+  during a Spotlight, so the same recording reads it only if the robot keeps one ([issue 112][i112]).
+- Whether bit 0 of `reserved_state_flags`, which nebi reads as a pet, is set when an animal is in view. The recording
+  reads it only with an animal in view ([issue 112][i112]).
 - Manual and the cancel of the selection sent together, the cancel before the robot answers Manual: what `nebi stop`,
   `nebi unfollow` and the end of a follow do. ([issue 10][i10] records them one after the other.)
 

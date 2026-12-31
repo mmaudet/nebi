@@ -116,8 +116,8 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   simulator's `last_joystick_ts` moves for any client. (code, `send_heartbeat_probe`, `send_ack_only`,
   `joystick_hold_word` and `JOYSTICK_HOLD_AFTER_S` in [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py); ran on the
   simulator, 2026-12-31; [issue 112][i112])
-- Upstream's comment says that the robot publishes each of these words as `/cmd/rc/joystick`. (assumption, the
-  docstring of `send_heartbeat_probe`) Nobody checked it on an LZ100.
+- The docstring of `send_heartbeat_probe` says that the robot publishes each of these words as `/cmd/rc/joystick`.
+  (assumption) Nobody checked it on an LZ100.
 - A frame of the motion layer is a word that `MotionController` sends: a stick, a stand or a fold, a stunt, a pause, or
   the neutral frame at the end of a session that sent a frame before. `close()`, a lost link and the hand-off to the
   home network send that neutral frame only when the session sent a frame, with the stream or with one command. A
@@ -125,6 +125,21 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   the session had done. (code, `neutral_at_session_end` in
   [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py), `_teardown_session_only` and `_on_ucp_link_lost` in
   [`client.py`](../../nebi-lib/src/nebi/client.py); ran on the simulator, 2026-12-31; [issue 112][i112])
+- The hold word is not harmless. It carries the stand or fold bit at the last value that nebi sent to this robot, and
+  the pause bit at 0, from the first heartbeat, before the robot has reported any posture. So a session that does not
+  drive can stand up, fold or unpause a robot that something else changed since nebi last sent to it, the official app
+  or a button of the robot or of its remote. The simulator does all three: it stands up a folded robot when the latch
+  says 0, folds a standing one when the latch says 1, and releases a pause that another controller set, because it
+  toggles the pause at each change of bit 58. (code, `apply_latch` and `prepare_new_session` in
+  [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py), `apply_joystick_state` in
+  [`robot.py`](../../nebi-lib/src/nebi/sim/robot.py); ran on the simulator, 2026-12-31, the tests named `known_hazard` in
+  [`test_tools_tap.py`](../../nebi-cli/tests/test_tools_tap.py); [issue 112][i112]) Nobody checked it on an LZ100 with a
+  session that sends no frame. The code records two stand-ups of a real robot at a reconnect: the docstring of
+  [`latch.py`](../../nebi-lib/src/nebi/latch.py) (seen 2026-11-16) and a comment in `ucp.py` (2026-11-17), and a pause did
+  not survive a reconnection (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10], above). This is a property of
+  every session of nebi, `nebi tools status` and `nebi tools tap` included, and the simulator pins it as a known hazard so
+  that a change of the transport turns the tests over. A change of the transport is a ticket of its own. What to check
+  before a session that drives nothing is in the [protocol of the passive recording](passive-recording.md#before-you-run-it).
 
 ## Where nebi differs
 
@@ -167,14 +182,17 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 - Whether a pause survives a reconnection that keeps bit 58 at 1 (after [issue 19][i19]).
 - Whether the robot reads bits 58 and 59 as levels or as changes.
 - What the robot does with a session whose joystick words are all hold words, as those of `nebi tools status` and `nebi
-  tools tap` are, and whether it reports a fault for it, `0xF0030402` ("Control lost") above all (after
-  [issue 112][i112] and [issue 10][i10]).
+  tools tap` are, and whether it reports a fault for it, `0xF0030402` ("Control lost", documented, [fault list][hms])
+  above all (after [issue 112][i112] and [issue 10][i10]).
+- Whether the hold words of such a session stand up, fold or unpause an LZ100 whose posture or pause something else
+  changed, as the simulator does (after [issue 112][i112]).
 - Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
   remote or the phone app set. nebi assumes both, so it listens to the robot for half a second before it sends a stop
   that waited.
 
 [joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick
 [quick]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#quick-start
+[hms]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/hms-fault-codes.en.md
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [i10c]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329
 [i19]: https://github.com/mmaudet/nebi/issues/19

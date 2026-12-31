@@ -24,6 +24,8 @@ link to them and never copy from them: each fact is written here in our own word
   anti-rollback fuses it burns, how an update reaches a robot, and what nobody checked.
 - [Carried state](carried-state.md): how nebi can tell that the robot is lifted, carried or shoved, from its pitch, roll
   and speed, where the limits come from, and what nobody checked.
+- [Recording what the robot sends by itself](passive-recording.md): the protocol of `nebi tools tap`, which starts with a
+  precondition, what a session sends when it drives nothing, and what the file can settle.
 
 ## How a fact is written
 

@@ -241,8 +241,8 @@ class CameraController(DomainController):
                             self._note_rec_state(want_recording)
                             return {**ack, "recording": want_recording, "confirmed_by": "rsp"}
                         else:
-                            # Not a confirmation (see `_reply_says_done`): the camera status decides, so `_note_rec_state` is
-                            # not called
+                            # The reply does not say that it is done (see `_reply_says_done`): the camera status decides, so
+                            # `_note_rec_state` is not called
                             uncounted_reply = {
                                 "record_response_version": self._record_version,
                                 "reply_state": int(reply.state) if reply.HasField("state") else None,

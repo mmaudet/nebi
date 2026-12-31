@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import expect
 
-# Three entries of the telemetry's `targets`: the robot lost target 3 (state 2), 5 is an ordinary candidate (state 0) and 8 is the
+# Three entries of the telemetry's `targets`: the robot lost target 3 (state 2), 5 is only detected (state 0) and 8 is the
 # target that was selected (state 1, which the page shows as locked). The boxes do not overlap.
 LOST, CANDIDATE, SELECTED = 3, 5, 8
 
@@ -125,7 +125,8 @@ def test_the_picture_draws_no_box_for_the_entry_that_the_robot_reports_lost(page
 def test_a_click_on_the_box_of_a_lost_target_selects_the_point_and_not_the_target(page, page_log) -> None:
     expect(page.locator("#video-stage")).to_be_visible()
 
-    with page.expect_response("**/api/tracking/lock_target"):  # the control: the box of an ordinary candidate is a target
+    # the control: the box of a target that is only detected is a target
+    with page.expect_response("**/api/tracking/lock_target"):
         page.evaluate(CLICK_THE_PICTURE, [TARGETS, 0.5, 0.5])
     expect(page.locator("#toast-container")).to_contain_text("Track failed")  # the simulator does not see these targets
     page_log.forget_refusals(409)  # Chromium logged its refusal as a console error before the page showed the toast

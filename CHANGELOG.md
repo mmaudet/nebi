@@ -225,19 +225,23 @@ release.
   frame of the motion layer is not checked (#112).
 - nebi-lib: the severity word of a fault comes from the robot, when the robot sends a number. A `severity` in an event,
   or an entry of `severities` in a snapshot, from 0 to 3 gives "Info", "Warning", "Error" or "Fatal", the numbering of
-  Mondo's reference. An event that leaves `severity` out, a snapshot whose `severities` is shorter than its codes, and a
-  number above 3 show the word of nebi's table, as every fault did before ("Warning" for a code that the table does not
-  know). Each alert, and each entry of the log of events (`hms_events`), has a new field, `table_severity`, which always
-  holds the table's word. `recovery_kind` and its hint still come from the table. nebi-cockpit and nebi-cli show the
-  alert's `severity`, so the robot's word reaches `telemetry.hms_alerts` of `/api/status`, `GET /api/system/hms`,
-  `nebi faults`, `nebi state`, `nebi care`, the `fault_raised` event, and the banner and the rows of the cockpit. The
-  simulator sends the table's severity as a number, where it sent 2 for every fault, so that a simulated fault reads as
-  it did. Which severities an LZ100 sends, and whether they agree with the table, was not recorded.
-  `mmaudet/beni-voice` compares `severity` with "Fatal" (`isFatalAlert` and `FATAL_SEVERITY` in
-  `src/adapters/nebi-body.ts`, on `telemetry.hms_alerts` of `GET /api/status`, as of its main at c27b1a1 on 2026-12-31)
-  and hands the LEDs back to the robot only for such an alert. After this change an alert that the table calls Fatal can
-  read another word, and one that the table does not call Fatal, an unknown code included, can read "Fatal". Which of
-  the two happens on an LZ100 is not known, and `table_severity` keeps the old reading (#115).
+  Mondo's reference, which `Severity` in `nebi.catalog.faults` holds. An event that leaves `severity` out, a snapshot whose
+  `severities` is shorter than its codes, and a number above 3 show the word of nebi's table, as every fault did before
+  ("Warning" for a code that the table does not know). Each alert, and each entry of the log of events (`hms_events`), has
+  a new field, `table_severity`, which always holds the table's word. `recovery_kind` and its hint still come from the
+  table. nebi-cockpit and nebi-cli show the alert's `severity`, so the robot's word reaches `telemetry.hms_alerts` of
+  `/api/status`, `GET /api/system/hms`, `nebi faults`, `nebi state`, `nebi care`, the `fault_raised` event, and the banner
+  and the rows of the cockpit. The simulator sends the table's severity as a number, where it sent 2 for every fault, so
+  that a simulated fault reads as it did. Which severities an LZ100 sends, and whether they agree with the table, was not
+  recorded. `mmaudet/beni-voice` compares `severity` with "Fatal" (`isFatalAlert` and `FATAL_SEVERITY` in
+  `src/adapters/nebi-body.ts`, on `telemetry.hms_alerts` of `GET /api/status`, as of its main at c27b1a1 on 2026-12-31).
+  Of the alerts, only one that reads "Fatal" makes it hand the LEDs back to the robot. An emergency stop does too,
+  through `is_paused`, and this change leaves that as it was. After this change an alert that the table calls Fatal can
+  read another word, and one that the table does not call Fatal, an unknown code included, can read "Fatal". nebi asks
+  for the active faults after each event, and the snapshot gives each fault the word of its own entry, so a fault's word,
+  and with it the hand-back, can change shortly after the event. Which of these happens on an LZ100 is not known, and
+  `table_severity` keeps the old reading. beni-voice pins nebi at one commit of this fork (`robot/pyproject.toml`, rev
+  5c6d8f4 on 2026-12-31), so none of this reaches it until that pin moves (#115).
 
 ### Removed
 

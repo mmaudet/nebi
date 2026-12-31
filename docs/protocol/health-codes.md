@@ -53,10 +53,10 @@ explained in the [index](README.md).
   sends. A snapshot without `ret_code` counts as a success, as protobuf reads a missing number. (code,
   `_on_status_hms_active_snapshot`, and `HmsActiveSnapshotData` in
   [`hms_active_snapshot.proto`](../../nebi-lib/proto/md/protocol/status/hms_active_snapshot.proto); [issue 113][i113])
-- The reference numbers the severity of a fault 0 (info), 1 (warning), 2 (error) and 3 (fatal), in an event and in the
-  `severities` list of a snapshot, where the entry at an index belongs to the fault at the same index of the codes.
-  (documented, [event][event] and [snapshot][snap]) The user guide tells an app to check that each of the six lists
-  holds `count` entries and that each severity is in that range, and to accept only a snapshot that passes. (documented,
+- An event carries one severity number, and a snapshot carries a `severities` list that runs in step with its codes, so
+  the third number goes with the third code. The numbers are 0 for info, 1 for warning, 2 for error and 3 for fatal.
+  (documented, [event][event] and [snapshot][snap]) The user guide has an app vet a snapshot before it relies on it, and
+  the severities are part of what it looks at: a number for each fault, and none above 3. (documented,
   [user guide][ug-hms])
 - nebi shows the robot's word in `severity` when the fault comes with a number from 0 to 3: the `severity` of an event,
   or the entry of `severities` at the index of the fault. It shows the word of its own table when the event leaves
@@ -64,8 +64,10 @@ explained in the [index](README.md).
   index, or when the number is above 3. The table's word, `Warning` for a code that the table does not know, is always in
   `table_severity`, next to it, and the way out (`recovery_kind` and its hint) always comes from the table. A snapshot
   gives each fault the word of its own entry. It does not keep the number of an earlier event, so a fault that an event
-  raised with a number shows the table's word in a snapshot that has none for it. The entries of the log of events carry
-  both words. (code, `hms_alert`, `_on_status_hms_event_broadcast` and `_on_status_hms_active_snapshot` in
+  raised with a number shows the table's word in a snapshot that has none for it. Since nebi asks for the full list after
+  each event, the word that an event gave a fault can change a moment later, to the snapshot's. The entries of the log of
+  events carry both words. (code, `Severity` in [`faults.py`](../../nebi-lib/src/nebi/catalog/faults.py), `hms_alert`,
+  `_on_status_hms_event_broadcast` and `_on_status_hms_active_snapshot` in
   [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `HmsEventBroadcastData` in
   [`hms_event_broadcast.proto`](../../nebi-lib/proto/md/protocol/status/hms_event_broadcast.proto), and their tests in
   [`test_hms_severity.py`](../../nebi-lib/tests/test_hms_severity.py); [issue 115][i115])
@@ -117,9 +119,9 @@ and handled by nebi, and it is not checked on the robot.
   with a number from 0 to 3, and the table's word otherwise, which also stays in `table_severity`. A robot that reports
   another severity than the table's therefore shows its own, and nebi does not correct it. (code, `hms_alert`;
   [issue 75][i75], [issue 115][i115])
-- nebi does not run the check that the user guide gives for a snapshot: that each of the six lists holds `count`
-  entries, and that each severity is in the range 0 to 3. A snapshot whose `severities` list is short, or holds a number
-  above 3, still replaces the active faults, and the faults concerned show the table's word, in `severity` as in
+- nebi runs none of the user guide's checks on the lists of a snapshot. It does not compare the number of severities with
+  the number of faults, and it does not refuse a number above 3: a snapshot with too few severities, or with such a
+  number, still replaces the active faults, and the faults concerned show the table's word, in `severity` as in
   `table_severity`. A short `instance_ids` or `module_ids` list reads as 0, as it did before. (documented,
   [user guide][ug-hms]; code, `_on_status_hms_active_snapshot`; [issue 115][i115])
 - nebi takes an HMS snapshot that leaves out `recovery_state` for a ready one, although the reference wants a snapshot to
@@ -152,7 +154,8 @@ and handled by nebi, and it is not checked on the robot.
   leaves it out as one without a number of the robot's, and shows the table's word. If the robot's encoder skips a field
   whose value is 0, an info event would read so, and would show the table's word, whatever it is. (assumption; code,
   `_on_status_hms_event_broadcast`) The recording keeps a field that a message sets to 0, and leaves out one that it
-  does not set, so it shows which. (code, `message_fields` in [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py))
+  does not set, so it shows which, once the robot sends an event with that number. (code, `message_fields` in
+  [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py))
 - What an LZ100 does when nebi acknowledges a fault.
 - Where the nine extra codes come from.
 - Whether an LZ100 stands up with the charging cable plugged in, and whether `0xF0010004` shows then. nebi refuses to

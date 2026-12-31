@@ -108,8 +108,9 @@ It settles six of the points of [issue 75][i75] that depend on what an LZ100 sen
 - The recording version. Whether `/status/camera/status` carries field 27, `record_response_version`, and which value:
   0 is not declared, 1 admits a request without doing it and 2 does it. (documented; see [recordings](recordings.md))
 - The severity of a fault. What the robot sends in `severity` of an event and in `severities` of a snapshot, against the
-  table that nebi falls back on, and whether an event whose severity is 0 sets the field at all. (code;
-  [health codes](health-codes.md); [issue 115][i115]) Only if a fault is active while the tool runs.
+  table that nebi falls back on. It needs a fault that is active while the tool runs. Whether an event whose severity is 0
+  sets the field at all needs an event that the robot sends with that number, a fault that it reports as info, and the
+  recording cannot bring one about. (code; [health codes](health-codes.md); [issue 115][i115])
 - The lost entry. Whether the list keeps the entry of a person who left the image, for how long, and whether its box is
   frozen. It was seen for about 4 s during a Spotlight. (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10]) Only
   if the robot keeps one while nothing is selected: that is not verified.

@@ -58,10 +58,11 @@ instance number. nebi's fault table gives each code a way of clearing (`info`, `
 the one that nebi shows when the robot sends none of its own (`catalog/faults.py`, `telemetry.py`).
 
 **Severity**:
-How serious a fault is: Info, Warning, Error or Fatal. The robot numbers them 0 to 3, in an HMS event and in each entry of
-a snapshot's `severities`. `HmsAlert.severity` is the word of that number when the robot sent one from 0 to 3, and the word
-of nebi's table when it sent none, or one above 3. `HmsAlert.table_severity` is always the table's word, "Warning" for a code
-that the table does not know (`catalog/faults.py` `SEVERITY_WORDS`, `telemetry.py` `hms_alert`, `types.py` `HmsAlert`).
+How serious a fault is: Info, Warning, Error or Fatal. Mondo's reference numbers them 0 to 3, in an HMS event and in each
+entry of a snapshot's `severities`. `HmsAlert.severity` is the word of that number when the robot sent one from 0 to 3, and
+the word of nebi's table when it sent none, or one above 3. `HmsAlert.table_severity` is always the table's word, "Warning"
+for a code that the table does not know (`catalog/faults.py` `Severity`, `telemetry.py` `hms_alert`, `types.py` `HmsAlert`,
+`docs/protocol/health-codes.md`).
 
 ### Manual control
 

@@ -172,6 +172,28 @@ release.
   30.0, roll 0.0 degrees)).`, and the text of an unknown carried state, with the hint of `CARRIED_UNKNOWN`, names `nebi up
   --carried-source` and says that it only tells when the robot is carried. The idle life still does body moves only when
   the carried state is known to be not carried, which nebi's own source never says (#107).
+- nebi-lib: the hint of `RECORD_STATE_UNCONFIRMED` says that the outcome is unknown, that the robot may take up to 80 s
+  to answer, and to send nothing again until `recording` is stable. It said to retry once, where Mondo's reference says
+  that neither the request nor its opposite is to be sent again. The hints of the rejected requests are as they were
+  (#111).
+- nebi-lib: the texts of the faults `0xF0010004` and `0xF0010006` are "Charging through a wired connection." and
+  "Battery under 10%.", the meaning that the public list gives. They added that standing up is blocked and that driving
+  is restricted, which no document says. `stand()` still refuses a robot that charges and is locked, with
+  `ROBOT_CHARGING_LOCKED`, and whether an LZ100 stands up with the cable plugged in was not checked (#111).
+- nebi-lib, nebi-cli and nebi-cockpit: the refusal of a still photo, `CAMERA_PHOTO_UNSUPPORTED`, gives the reason of
+  Mondo's reference, that the take-photo command is reserved and not active in the current firmware, where it said that
+  the camera has no photo handler, which only an undated comment about one LZ110 supports. The command, the route and
+  the key P stay. The guide of `nebi`, the examples of `nebi photo`, the capabilities of `nebi info` and the shortcut
+  help of the cockpit no longer offer photos (#111).
+- nebi-lib and nebi-cockpit: the Detect menu of the Follow tab is off, with a title that says it is not verified. The
+  docstring of `switch_target_type`, the schema of the body of `POST /api/tracking/target_type` and its description say
+  that the reference does not list the topic and that what 0, 1 and 2 select was not checked. They gave the numbers of
+  the tracking status to the command, and labels that nobody had checked (#111).
+- The protocol notes say that the width and the height of a box are fractions of the image, as the reference gives them,
+  where `target-selection.md` said that the reference gives pixels, and put what an LZ100 sends under "Not checked".
+  `joystick-word.md` says that the raise before the lowering of bit 59 does nothing on a folded robot, whichever the
+  robot follows, and that the answer to "level or change" would only let `stand` drop it (an assumption). The notes on
+  recordings and health codes follow the code (#111).
 
 ### Removed
 

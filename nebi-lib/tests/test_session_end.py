@@ -1,10 +1,12 @@
 """What the motion layer sends as a session ends: a neutral frame if the session sent a frame, nothing if it sent none.
 
-`nebi tools status` and `nebi tools tap` connect without the joystick stream and without video, and must not move the robot (issue
-#112). Their session still sends joystick words, because the transport's heartbeats carry a hold word from the moment the session
-opens (`UcpEndpointSession.send_heartbeat_probe`), so `MockNebiRobot.last_joystick_ts` moves for any client. What these tests look
-at instead is the words that the motion layer hands over (`send_joystick_word`, or `/cmd/rc/joystick` on the bus when there is no
-UCP session), and a state that only such a word carries: a speed gear, which the hold word does not have."""
+`nebi tools status` and `nebi tools tap` connect without the joystick stream and without video, and must send no frame of the
+motion layer of their own (issue #112). Their session still sends joystick words, because the transport's heartbeats carry a
+hold word from the moment the session opens (`UcpEndpointSession.send_heartbeat_probe`), so `MockNebiRobot.last_joystick_ts`
+moves for any client, and the hold word is not harmless: it carries bit 59 from the latch and bit 58 at 0
+(`docs/protocol/joystick-word.md`). What these tests look at instead is the words that the motion layer hands over
+(`send_joystick_word`, or `/cmd/rc/joystick` on the bus when there is no UCP session), and a state that only such a word
+carries: a speed gear, which the hold word does not have."""
 
 from __future__ import annotations
 

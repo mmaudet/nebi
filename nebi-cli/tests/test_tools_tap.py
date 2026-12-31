@@ -1,12 +1,17 @@
-"""`nebi tools tap` records what the robot sends by itself and sends nothing that moves it (issue 112 of the fork).
+"""`nebi tools tap` records what the robot sends by itself and sends no command of its own (issue 112 of the fork).
 
 The command runs the way `tools.main` runs it, against the simulator, whose bus a probe listens to. Its recorder is also fed
 hand-built messages, since the simulator never leaves a field out the way a robot might.
 
 The transport's own heartbeats carry joystick words in every session, `nebi tools status` included, so
-`MockNebiRobot.last_joystick_ts` moves for any client. What the tests pin instead is that every word that reaches the
-simulator is the hold word (no stick, no trigger, no stand or fold, no pause), and that nothing a frame of nebi's motion
-layer carries gets there: a speed gear that the hold word does not have."""
+`MockNebiRobot.last_joystick_ts` moves for any client. What the tests pin instead is that no frame of nebi's motion layer is
+sent (the evidence is a spy on `UcpEndpointSession.send_joystick_word`, since the simulator's bus does not show a joystick
+word that goes by UCP), that every word that reaches the simulator is the hold word, and that nothing a frame of the motion
+layer carries gets there: a speed gear that the hold word does not have.
+
+The hold word is not harmless: it carries bit 59 from the latch and bit 58 at 0, so a robot that something else changed since
+nebi last sent to it is changed again by the first heartbeat. The last section pins that on the simulator, as a known hazard of
+the transport (`docs/protocol/joystick-word.md`, `docs/protocol/passive-recording.md`)."""
 
 from __future__ import annotations
 
@@ -36,10 +41,12 @@ from nebi.client import AsyncNebiClient
 from nebi.exceptions import NebiHandshakeError
 from nebi.md_ts import MdTsIdentityStore
 from nebi.simulator import MockNebiRobot
-from nebi.types import JoystickState, SpeedGear, StuntDirection
+from nebi.transport.ucp import UcpEndpointSession
+from nebi.types import JoystickState, RobotPostureState, SpeedGear, StuntDirection
 from nebi_cli import cli, tap, tools
 
 CONNECTION_OWN_MESSAGES = {"/cmd/common/get_version_req", "/cmd/robot/sn_req", "/status/hms/query_active"}
+LATCH_KEY = "robot-under-test"  # what PYNEBI_LATCH_FORCE_KEY gives the simulator, so that it has a latch like a robot's address
 
 
 async def wait_until(predicate: Callable[[], object], timeout: float = 10.0) -> None:
@@ -80,10 +87,39 @@ def on_the_simulator(monkeypatch: pytest.MonkeyPatch, sim: MockNebiRobot) -> Moc
 
 
 def watch_the_simulator(sim: MockNebiRobot) -> list[str]:
-    """The topic of every message that reaches the simulator's bus, as test_agent_raw_topics.py does it."""
+    """The topic of every message that reaches the simulator's bus, as test_agent_raw_topics.py does it.
+
+    It sees what a client publishes on its bus, a command under `/cmd/vt/` for one. It does not see a joystick word that goes
+    by UCP channel 0, which is how the motion layer and the transport send theirs: a client that drives with `set_axes` shows no
+    `/cmd/rc/joystick` here (`test_the_bus_does_not_show_a_joystick_word_that_goes_by_ucp_and_the_spy_does`). So the absence of
+    `/cmd/rc/joystick` on this bus proves nothing, and what the tests claim about joystick frames rests on `watch_motion_frames`.
+    """
     topics: list[str] = []
     sim.bus.subscribe_all(lambda topic, _message, _seq: topics.append(topic))
     return topics
+
+
+def watch_motion_frames(robot: AsyncNebiClient, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Every joystick word that a frame of the motion layer sends from now on: by the UCP session (in any session, since the
+    patch is on the class: the only caller of `send_joystick_word` is `MotionController.send_joystick_once`), or by `robot`'s bus
+    when it has no session.
+
+    This is the evidence that a session sent no frame of its own. The transport's heartbeats are not frames of the motion layer:
+    they build their word in `send_heartbeat_probe`, which this does not see, and `watch_joystick_words` sees what they carry."""
+    words: list[int] = []
+    hand_over = UcpEndpointSession.send_joystick_word
+
+    def by_the_session(session: UcpEndpointSession, word: int) -> None:
+        words.append(word)
+        hand_over(session, word)
+
+    def by_the_bus(topic: str, message: Message) -> None:
+        if topic == "/cmd/rc/joystick":
+            words.append(int(message.data.joystick))  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(UcpEndpointSession, "send_joystick_word", by_the_session)
+    robot.add_publish_listener(by_the_bus)
+    return words
 
 
 def watch_joystick_words(sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch) -> list[JoystickState]:
@@ -99,13 +135,32 @@ def watch_joystick_words(sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch) ->
     return states
 
 
-def is_the_hold_word(state: JoystickState) -> bool:
-    """Sticks centred, nothing triggered, no stand or fold, no pause."""
+def is_the_hold_word(state: JoystickState, *, latch: bool = False) -> bool:
+    """Sticks centred, nothing triggered, no pause, and the stand or fold bit at the value of the latch.
+
+    The hold word keeps the level bits of the word before it, and the first word of a session comes from the latch of the
+    robot's address (`apply_latch` in `nebi.transport.ucp`). The simulator's address has no latch (`latch_key_for_host` gives
+    None for loopback), so bit 59 is 0 there, which is the default. A test that gives the simulator a latch, as a robot's address
+    has one, says the value of that latch."""
     return (
         (state.lx, state.ly, state.rx, state.ry, state.roll) == (0.0, 0.0, 0.0, 0.0, 0.0)
-        and not (state.jump_trigger or state.stand_up_fold or state.estop or state.action_button)
+        and state.stand_up_fold == latch
+        and not (state.jump_trigger or state.estop or state.action_button)
         and state.stunt == StuntDirection.NONE
     )
+
+
+class FullDisk(io.StringIO):
+    """A file that takes `lines` lines and refuses the next one."""
+
+    def __init__(self, lines: int) -> None:
+        super().__init__()
+        self.lines = lines
+
+    def write(self, text: str) -> int:
+        if self.getvalue().count("\n") >= self.lines:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return super().write(text)
 
 
 def lines_of(path: Path) -> list[dict[str, Any]]:
@@ -256,14 +311,8 @@ def test_every_message_that_the_robot_can_send_is_written_as_json_with_all_its_f
 
 
 def test_a_write_that_fails_ends_what_is_written_and_says_so_once() -> None:
-    class FullDisk(io.StringIO):
-        def write(self, text: str) -> int:
-            if self.getvalue().count("\n") >= 2:
-                raise OSError(errno.ENOSPC, "No space left on device")
-            return super().write(text)
-
     failures: list[OSError] = []
-    out = FullDisk()
+    out = FullDisk(lines=2)
     recorder = tap.Recorder(out, on_failure=failures.append)
     message = new_message("/status/function/status")
     for _ in range(5):
@@ -323,22 +372,70 @@ async def test_it_writes_what_the_simulator_sends_and_ends_on_its_duration(sim: 
     assert {"/cmd/common/get_version_rsp", "/cmd/robot/sn_rsp"} <= set(result.counts)
 
 
-async def test_it_sends_nothing_that_moves_the_robot_while_it_runs_or_after_it_ends(
+async def test_the_bus_shows_the_three_queries_of_the_connection_and_nothing_under_cmd_vt(sim: MockNebiRobot) -> None:
+    """What the bus probe can see of a tap session: its own queries, and no command under `/cmd/vt/`, so no video. It says
+    nothing of joystick frames (see `watch_the_simulator`), and its absence only counts because the next test shows that it sees
+    a command under `/cmd/vt/` when a client sends one."""
+    topics = watch_the_simulator(sim)
+    robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+
+    result = await tap.record(robot, io.StringIO(), duration=1.0)
+    await asyncio.sleep(0.5)  # a message that the end of the session sent would be here by now
+
+    assert set(topics) == CONNECTION_OWN_MESSAGES
+    assert result.sent == dict.fromkeys(sorted(CONNECTION_OWN_MESSAGES), 1)  # what the client itself published: the same three
+
+
+async def test_the_bus_probe_sees_a_command_under_cmd_vt_when_a_client_sends_one(sim: MockNebiRobot) -> None:
+    """The control of the probe: a client that connects with the video on is seen sending under `/cmd/vt/`."""
+    topics = watch_the_simulator(sim)
+    robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+    await robot.connect(start_joystick_stream=False, auto_start_video=True)
+    try:
+        await asyncio.sleep(0.5)
+    finally:
+        await robot.close()
+
+    assert {"/cmd/vt/set_mode_req", "/cmd/vt/req_iframe"} <= set(topics)
+
+
+async def test_the_bus_does_not_show_a_joystick_word_that_goes_by_ucp_and_the_spy_does(
     sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    topics = watch_the_simulator(sim)
+    """The control of the spy, and the limit of the probe: the frame of a client that drives reaches the simulator, and the spy
+    of the motion layer sees it, but the simulator's bus shows no `/cmd/rc/joystick`."""
     words = watch_joystick_words(sim, monkeypatch)
     robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+    frames = watch_motion_frames(robot, monkeypatch)
+    await robot.connect(start_joystick_stream=False, auto_start_video=False)
+    topics = watch_the_simulator(sim)
+    try:
+        robot.motion.set_axes(ly=0.4)
+        await asyncio.sleep(0.5)
+    finally:
+        await robot.close()
+
+    assert len(frames) >= 1 and any(word.ly > 0.3 for word in words)
+    assert "/cmd/rc/joystick" not in topics
+
+
+async def test_it_sends_no_frame_of_the_motion_layer_while_it_runs_or_after_it_ends(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The evidence is the spy on the motion layer, since the bus probe would not show a frame (see
+    `test_the_bus_does_not_show_a_joystick_word_that_goes_by_ucp_and_the_spy_does`, which shows that the spy sees one). The
+    heartbeats of the transport carry the hold word all the same, and the simulator shows that."""
+    words = watch_joystick_words(sim, monkeypatch)
+    robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+    frames = watch_motion_frames(robot, monkeypatch)
     robot.motion.joystick.speed_gear = SpeedGear.SPORT  # set without a frame: only a frame of the motion layer would carry it
     robot.motion.joystick.ly = 0.4
     assert sim.speed_gear == 2  # Standard
 
-    result = await tap.record(robot, io.StringIO(), duration=1.0)
+    await tap.record(robot, io.StringIO(), duration=1.0)
     await asyncio.sleep(0.5)  # a frame that the end of the session sent would be here by now
 
-    assert set(topics) == CONNECTION_OWN_MESSAGES
-    assert not [topic for topic in topics if topic == "/cmd/rc/joystick" or topic.startswith("/cmd/vt/")]
-    assert result.sent == dict.fromkeys(sorted(CONNECTION_OWN_MESSAGES), 1)
+    assert frames == []
     assert words, "the heartbeats of the transport carry the hold word, in every session"
     assert all(is_the_hold_word(word) for word in words)
     assert sim.speed_gear == 2
@@ -375,13 +472,7 @@ async def test_a_lost_link_ends_the_recording_and_says_why(sim: MockNebiRobot, t
 
 
 async def test_a_file_that_cannot_be_written_ends_the_recording_and_says_why(sim: MockNebiRobot) -> None:
-    class FullDisk(io.StringIO):
-        def write(self, text: str) -> int:
-            if self.getvalue().count("\n") >= 5:
-                raise OSError(errno.ENOSPC, "No space left on device")
-            return super().write(text)
-
-    out = FullDisk()
+    out = FullDisk(lines=5)
     robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
     result = await asyncio.wait_for(tap.record(robot, out, duration=None), timeout=15.0)
 
@@ -391,6 +482,29 @@ async def test_a_file_that_cannot_be_written_ends_the_recording_and_says_why(sim
 
 
 # --- the command ---------------------------------------------------------------------------------------------------------
+
+
+def test_the_report_says_the_file_how_it_ended_what_was_received_and_what_was_sent() -> None:
+    ended_by_the_link = tap.TapResult(
+        tap.Stopped.LINK_LOST, "the link went down", 12.3, 1767175412.0, {"/a": 2, "/b": 1}, {"/cmd/robot/sn_req": 1}
+    )
+    assert not ended_by_the_link.ok
+    assert ended_by_the_link.report(Path("rec.jsonl")) == {
+        "ok": False,
+        "file": "rec.jsonl",
+        "started": "2025-12-31T10:03:32Z",  # 1767175412 in Unix seconds
+        "seconds": 12.3,
+        "stopped": "link_lost",
+        "detail": "the link went down",
+        "messages": 3,
+        "received": {"/a": 2, "/b": 1},
+        "sent": {"/cmd/robot/sn_req": 1},
+    }
+
+    done = tap.TapResult(tap.Stopped.DURATION, "", 600.0, 1767175412.0, {}, {})
+    assert done.ok and tap.TapResult(tap.Stopped.INTERRUPTED, "", 3.0, 1767175412.0, {}, {}).ok
+    assert "detail" not in done.report(Path("rec.jsonl"))  # nothing went wrong: nothing to explain
+    assert not tap.TapResult(tap.Stopped.WRITE_FAILED, "OSError: full", 1.0, 1767175412.0, {}, {}).ok
 
 
 async def tap_command(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[Any, dict[str, Any] | None, str]:
@@ -418,7 +532,7 @@ async def test_the_command_writes_the_file_and_prints_the_report(
     assert "/data/tracking/target_data" in {line["topic"] for line in lines}
     assert report["sent"] == dict.fromkeys(sorted(CONNECTION_OWN_MESSAGES), 1)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert f"recording to {path} for 1.5 s" in said and "serial number" in said  # when to start, and what to read first
+    assert f"recording to {path} for 1.5 s" in said and tap.FILE_WARNING in said  # when to start, and what to read first
 
 
 async def test_the_command_does_not_replace_a_file_and_does_not_connect(
@@ -490,7 +604,7 @@ async def test_the_options_reach_the_client_and_the_recording(
 
     async def record(client: AsyncNebiClient, out: Any, **kwargs: Any) -> tap.TapResult:
         asked.update(client=client, **kwargs)
-        return tap.TapResult("duration", "", 0.0, 1767175412.0, {}, {})
+        return tap.TapResult(tap.Stopped.DURATION, "", 0.0, 1767175412.0, {}, {})
 
     monkeypatch.setattr(tap, "record", record)
     path = tmp_path / "rec.jsonl"
@@ -613,53 +727,200 @@ def _help_of_tap() -> str:
     return " ".join(subparsers.choices["tap"].format_help().split())
 
 
-def test_the_tool_is_listed_and_its_help_says_what_it_sends_and_what_to_do() -> None:
+def test_the_tool_is_listed_and_its_help_says_what_it_sends_what_it_settles_and_where_the_protocol_is() -> None:
     assert "tap" in tools.TOOL_NAMES and "tap" not in tools.TOP_LEVEL_TOOLS
-    assert "tap" in cli.overview_text()
+    overview = " ".join(cli.overview_text().split())
+    assert "nebi tools tap" in overview and "no command of its own" in overview and "stand up, fold or unpause" in overview
     help_text = _help_of_tap()
     for phrase in (
+        "no command of its own",
         "nothing under /cmd/vt/",
-        "no joystick frame",
-        "10 s",
-        "before anyone is in view",
-        "an animal",
-        "Ctrl-C",
-        "0xF0030402",
+        "no joystick frame of nebi's motion layer",
+        "the stand or fold value that nebi last sent to this robot, and no pause",
+        "connecting can stand it up, fold it or release the pause",
+        "Seen on the simulator, not checked on an LZ100",
+        "Read the protocol, which starts with a precondition, before you run it",
+        tap.NOTE_URL,
+        # the six points of issue 75 that depend on what an LZ100 sends, each with its condition
+        "the unit of a box",
+        "the kind flag (only with an animal in view)",
+        "the function status",
+        "the recording version",
+        "the severity of a fault (only if a fault is active)",
+        "the lost entry (only if the robot keeps one while nothing is selected)",
+        "After issue 113",
+        # what it cannot settle
         "bit 59",
-        "Detect numbers",
+        "the Detect numbers",
         "cable",
-        "serial number",
-        "read it before you post any part of it",
+        "Ctrl-C",
     ):
         assert phrase in help_text, phrase
+    assert help_text.endswith(tap.FILE_WARNING)
 
 
-def test_the_docstring_says_which_questions_it_settles_and_which_it_cannot() -> None:
+def test_the_docstring_says_what_it_sends_what_it_settles_and_what_it_cannot() -> None:
     text = " ".join((tap.__doc__ or "").split())
     for phrase in (
-        "box",
-        "reserved_state_flags",
+        "It sends no command of its own, but its session is like any other",
+        "It sends no `/cmd/rc/joystick` frame of nebi's motion layer, the end of the session included",
+        "What the transport sends all the same",
+        "the pause bit at 0",
+        "the stand or fold bit at the value that nebi last sent to this robot",
+        "connecting can stand it up, fold it or release the pause",
+        "Nobody checked it on an LZ100",
+        "2026-11-16",
+        "2026-11-17",
+        "bytes` field is in hex (the first 256 bytes of a longer one",
+        "https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`",
+        # the six points, each with its condition
+        "The unit of a box",
         "Only an animal in view",
-        "/status/function/status",
-        "record_response_version",
-        "/status/hms/active_snapshot",
-        "that nebi does not know is dropped",
+        "The function status",
+        "`record_response_version` (field 27)",
+        "Only if a fault is active",
+        "Only if the robot keeps an entry while nothing is selected",
+        "after https://github.com/mmaudet/nebi/issues/113",
+        "`/status/hms/active_snapshot`",
+        # what it cannot settle
+        "a topic that nebi does not know is dropped",
         "bit 59",
         "the Detect numbers",
         "cable plugged in",
-        "start the command before anyone is in view",
-        "stays out of view for 10 s",
-        "Stop 10 s after the last one left",
-        "may hold the names of networks, addresses and the serial number",
-        "not checked",
+        "`docs/protocol/passive-recording.md`",
     ):
-        assert phrase.lower() in text.lower(), phrase
+        assert phrase in text, phrase
 
 
-def test_the_readme_lists_every_local_tool_and_says_what_to_read_before_posting_a_recording() -> None:
+def test_the_warning_about_the_file_is_one_text_that_the_tool_says_and_the_help_ends_with() -> None:
+    assert tap.FILE_WARNING == (
+        "The file may hold network names, addresses and the serial number (not checked): read it before you post any part of it."
+    )
+    assert _help_of_tap().endswith(tap.FILE_WARNING)  # and `test_the_command_writes_the_file_and_prints_the_report` says it
+
+
+def test_the_readme_lists_every_local_tool_and_says_what_the_tap_sends_what_it_settles_and_where_the_protocol_is() -> None:
     readme = " ".join((Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8").split())
     for name in tools.TOOL_NAMES:
         assert f"`nebi tools {name}`" in readme, name
-    assert (
-        "may hold network names, addresses and the serial number (not checked): read it before you post any part of it" in readme
-    )
+    for phrase in (
+        "[the protocol](../docs/protocol/passive-recording.md)",
+        "It sends no command of its own",
+        "connecting can stand it up, fold it or release the pause",
+        "it is not checked on an LZ100",
+        "the unit of a box",
+        "the kind flag (only with an animal in view)",
+        "the function status",
+        "the recording version",
+        "the severity of a fault (only if a fault is active)",
+        "the lost entry (only if the robot keeps one while nothing is selected)",
+        "https://github.com/mmaudet/nebi/issues/113",
+        "as the tool says when it ends",  # a pointer to the warning, which the test above pins once
+    ):
+        assert phrase in readme, phrase
+
+
+# --- known hazards of the transport ----------------------------------------------------------------------------------------
+#
+# A session that sends no frame of its own still sends joystick words: the heartbeats of the transport carry bit 59 at the value
+# of the latch of the robot's address, and bit 58 at 0, from the first one, before any posture report is read (`apply_latch` and
+# `prepare_new_session` in `nebi.transport.ucp`). A robot that something else changed since nebi last sent to it is therefore
+# changed again by connecting, with `nebi tools tap` or with any other tool. The simulator models the three cases below
+# (`apply_joystick_state` in `nebi.sim.robot`: a falling edge of bit 59 stands a folded robot up, a rising edge folds it, a
+# change of bit 58 toggles the pause). Nobody checked them on an LZ100, where the code records two stand-ups at a reconnect (the
+# docstring of `nebi.latch`, a comment in `nebi.transport.ucp`).
+#
+# These tests pin what the transport does today, so that a later change of the transport turns them over: when a heartbeat no
+# longer changes the posture or the pause of a robot, assert the opposite in each, and drop "known_hazard" from its name and from
+# the notes `docs/protocol/joystick-word.md` ("A session that does not drive", which says what is known) and
+# `docs/protocol/passive-recording.md`.
+
+
+async def tap_session(sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch) -> tuple[list[int], list[JoystickState]]:
+    """A recording of 1 s on `sim`: the frames that the motion layer sent (none, for a tap session) and the words that the
+    simulator received (those of the transport's heartbeats)."""
+    words = watch_joystick_words(sim, monkeypatch)
+    robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+    frames = watch_motion_frames(robot, monkeypatch)
+    await tap.record(robot, io.StringIO(), duration=1.0)
+    return frames, words
+
+
+def give_the_simulator_a_latch(monkeypatch: pytest.MonkeyPatch, *, stand_up_fold: bool) -> Path:
+    """The simulator's address has no latch. This gives it one, as the address of a robot has: `stand_up_fold` is the last value
+    that nebi sent to it. Returns the latch file, which is in the folder of the test."""
+    monkeypatch.setenv("PYNEBI_LATCH_FORCE_KEY", LATCH_KEY)
+    latch_file = Path(os.environ["PYNEBI_LATCH_FILE"])
+    latch_file.write_text(json.dumps({"robots": {LATCH_KEY: {"stand_up_fold": stand_up_fold, "saved_at": 1.0}}}))
+    return latch_file
+
+
+@pytest.mark.parametrize("folded", [False, True], ids=["standing, latch 0", "folded, latch 1"])
+async def test_a_robot_that_nothing_else_changed_keeps_its_posture_through_a_session_that_sends_no_frame(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch, folded: bool
+) -> None:
+    """The control of the hazards: when the latch is the last value that the robot received, the heartbeats change nothing,
+    which is what the latch is for (the docstring of `nebi.latch`)."""
+    if folded:
+        give_the_simulator_a_latch(monkeypatch, stand_up_fold=True)
+    sim.apply_joystick_state(JoystickState(stand_up_fold=False), from_ucp_wire=True)  # first word: no edge yet
+    if folded:
+        sim.apply_joystick_state(JoystickState(stand_up_fold=True), from_ucp_wire=True)  # the last value that nebi sent: 1
+    assert sim.posture_state == (RobotPostureState.FOLDED if folded else RobotPostureState.BALANCING)
+
+    frames, words = await tap_session(sim, monkeypatch)
+
+    assert frames == []
+    assert words and all(is_the_hold_word(word, latch=folded) for word in words)
+    assert sim.posture_state == (RobotPostureState.FOLDED if folded else RobotPostureState.BALANCING)
+
+
+async def test_known_hazard_a_robot_that_something_else_folded_is_stood_up_by_a_session_that_sends_no_frame(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The latch of the simulator's address is 0, so the heartbeats carry bit 59 at 0. The app folded the robot (it set the bit
+    to 1): the first heartbeat is a 1 -> 0 edge, which is a stand-up."""
+    sim.apply_joystick_state(JoystickState(stand_up_fold=False), from_ucp_wire=True)  # the app's first word: no edge yet
+    sim.apply_joystick_state(JoystickState(stand_up_fold=True), from_ucp_wire=True)  # the app folds the robot
+    assert sim.posture_state == RobotPostureState.FOLDED
+
+    frames, words = await tap_session(sim, monkeypatch)
+
+    assert frames == []  # nothing of the session's own
+    assert words and all(is_the_hold_word(word) for word in words)
+    assert sim.posture_state == RobotPostureState.BALANCING  # stood up
+
+
+async def test_known_hazard_a_robot_that_something_else_stood_up_is_folded_by_a_session_that_sends_no_frame(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last value that nebi sent to this robot was 1 (a fold), so its latch is 1 and the heartbeats carry bit 59 at 1. The
+    app stood the robot up since (it set the bit to 0): the first heartbeat is a 0 -> 1 edge, which is a fold. The session writes
+    nothing to the latch file."""
+    latch_file = give_the_simulator_a_latch(monkeypatch, stand_up_fold=True)
+    written = latch_file.read_text()
+    sim.apply_joystick_state(JoystickState(stand_up_fold=False), from_ucp_wire=True)  # the app's word: standing
+    assert sim.posture_state == RobotPostureState.BALANCING
+
+    frames, words = await tap_session(sim, monkeypatch)
+
+    assert frames == []
+    assert words and all(is_the_hold_word(word, latch=True) for word in words)
+    assert sim.posture_state == RobotPostureState.FOLDED  # folded
+    assert latch_file.read_text() == written
+
+
+async def test_known_hazard_a_pause_that_another_controller_set_is_released_by_a_session_that_sends_no_frame(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bit 58 of the heartbeats is 0. The simulator toggles the pause at each change of that bit, so a client that begins at 0
+    releases the pause of another controller, as GLOSSARY says a robot may do (`Pause`: not checked on an LZ100)."""
+    sim.apply_joystick_state(JoystickState(), from_ucp_wire=True)  # another controller's first word: no edge yet
+    sim.apply_joystick_state(JoystickState(estop=True), from_ucp_wire=True)  # it pauses the robot
+    assert sim.paused
+
+    frames, words = await tap_session(sim, monkeypatch)
+
+    assert frames == []
+    assert words and not any(word.estop for word in words)
+    assert not sim.paused  # released

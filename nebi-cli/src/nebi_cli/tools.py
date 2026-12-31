@@ -7,8 +7,9 @@ The former `nebi` CLI (minus `serve`, which is now `nebi-cockpit serve`), and `t
 `setup-wifi`, `pair-ble` and `sim` are also top-level (`nebi setup-wifi ...`); `status`, `discover` and `say` exist
 as agent commands with a different meaning (daemon status, quick discovery, agent speech), so their tool versions
 are reachable only as `nebi tools status|discover|say`. `tap` has no agent command: it records what the robot sends by
-itself and sends nothing that moves it (`tap.py` says what that settles, what it cannot do and how to run it). Output: JSON
-on stdout, progress on stderr.
+itself and sends no command of its own, though its session is a session like any other (`tap.py` says what that means, what
+the recording settles and what it cannot do, and `docs/protocol/passive-recording.md` how to run it). Output: JSON on stdout,
+progress on stderr.
 
 `pair-ble` and `setup-wifi` print `password_set` where the robot's hotspot (SoftAP) password would be; `--show-secrets` prints it.
 """
@@ -23,7 +24,6 @@ import json
 import math
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,27 @@ async def _run_sim(args: argparse.Namespace) -> None:
         await sim.stop()
 
 
+def _add_link_options(parser: argparse.ArgumentParser) -> None:
+    """The options that say which robot to connect to and how: those of `status` and `tap`."""
+    parser.add_argument("--robot-ip", default=SOFTAP_HOST)
+    parser.add_argument("--interface", default="", help="Bind sockets to OS interface (e.g. en7, wlan1)")
+    parser.add_argument("--ucp-port", type=int, default=9007)
+    parser.add_argument("--config-port", type=int, default=8010)
+    parser.add_argument("--media-port", type=int, default=8084)
+
+
+def _direct_client(args: argparse.Namespace, **kwargs: Any) -> AsyncNebiClient:
+    """The client for the link options: it connects over UDP to the address of `--robot-ip` and joins no network."""
+    return AsyncNebiClient(
+        host=args.robot_ip or SOFTAP_HOST,
+        ucp_port=args.ucp_port,
+        config_port=args.config_port,
+        media_port=args.media_port,
+        bind_interface=args.interface or None,
+        **kwargs,
+    )
+
+
 async def _run_status(args: argparse.Namespace) -> None:
     if args.flow != "direct":
         robot = await AsyncNebiClient.connect_flow(
@@ -100,13 +121,7 @@ async def _run_status(args: argparse.Namespace) -> None:
             bind_interface=args.interface or None,
         )
     else:
-        robot = AsyncNebiClient(
-            host=args.robot_ip or SOFTAP_HOST,
-            ucp_port=args.ucp_port,
-            config_port=args.config_port,
-            media_port=args.media_port,
-            bind_interface=args.interface or None,
-        )
+        robot = _direct_client(args)
         await robot.connect(start_joystick_stream=False, auto_start_video=False)
 
     try:
@@ -128,14 +143,8 @@ async def _run_tap(args: argparse.Namespace) -> None:
     except OSError as exc:
         raise SystemExit(f"Error: cannot write {path}: {exc.strerror or exc}") from exc
 
-    robot = AsyncNebiClient(
-        host=args.robot_ip or SOFTAP_HOST,
-        ucp_port=args.ucp_port,
-        config_port=args.config_port,
-        media_port=args.media_port,
-        bind_interface=args.interface or None,
-        auto_reconnect=False,  # a new session has a new bus, and a recording with a gap in it cannot be trusted
-    )
+    # No reconnection: a new session has a new bus, and a recording with a gap in it cannot be trusted.
+    robot = _direct_client(args, auto_reconnect=False)
     stop = asyncio.Event()
     handlers = contextlib.ExitStack()  # puts the signals back as they were
     limit = f"for {args.duration:g} s" if args.duration else "until Ctrl-C"
@@ -155,19 +164,8 @@ async def _run_tap(args: argparse.Namespace) -> None:
             else:
                 _err(f"[nebi] what was recorded before the error is in {path}")
         raise
-    report: dict[str, Any] = {
-        "ok": result.ok,
-        "file": str(path),
-        "started": datetime.fromtimestamp(result.started, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "seconds": result.seconds,
-        "stopped": result.stopped,
-        **({"detail": result.detail} if result.detail else {}),
-        "messages": sum(result.counts.values()),
-        "received": result.counts,
-        "sent": result.sent,
-    }
-    _print_json(report)
-    _err("[nebi] The file may hold network names, addresses and the serial number: read it before posting any part of it.")
+    _print_json(result.report(path))
+    _err(f"[nebi] {tap.FILE_WARNING}")
     if not result.ok:
         raise SystemExit(1)
 
@@ -297,18 +295,14 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
 
     p_stat = sub.add_parser("status", help="Connect to a Nebi robot via any local flow and print JSON telemetry")
     p_stat.add_argument("--flow", default="direct", choices=FLOW_CHOICES)
-    p_stat.add_argument("--robot-ip", default=SOFTAP_HOST)
-    p_stat.add_argument("--interface", default="", help="Bind sockets to OS interface (e.g. en7, wlan1)")
-    p_stat.add_argument("--ucp-port", type=int, default=9007)
-    p_stat.add_argument("--config-port", type=int, default=8010)
-    p_stat.add_argument("--media-port", type=int, default=8084)
+    _add_link_options(p_stat)
     p_stat.set_defaults(func=_async(_run_status))
 
     p_tap = sub.add_parser(
         "tap",
-        help="Record what the robot sends by itself, in a JSON-lines file, and send nothing that moves it",
+        help="Record what the robot sends by itself, in a JSON-lines file, and send no command of its own",
         description=tap.HELP,
-        epilog=tap.PROTOCOL_HELP,
+        epilog=tap.EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p_tap.add_argument(
@@ -325,11 +319,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
         metavar="FILE",
         help="The file to write: new, readable by you only, never replacing another (default: taps/ in ~/.cache/pynebi)",
     )
-    p_tap.add_argument("--robot-ip", default=SOFTAP_HOST)
-    p_tap.add_argument("--interface", default="", help="Bind sockets to OS interface (e.g. en7, wlan1)")
-    p_tap.add_argument("--ucp-port", type=int, default=9007)
-    p_tap.add_argument("--config-port", type=int, default=8010)
-    p_tap.add_argument("--media-port", type=int, default=8084)
+    _add_link_options(p_tap)
     p_tap.set_defaults(func=_async(_run_tap))
 
     p_disc = sub.add_parser("discover", help="Scan USB-NCM, Home Wi-Fi LAN, SoftAP, and BLE for Nebi robots")

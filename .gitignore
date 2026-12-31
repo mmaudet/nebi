@@ -27,6 +27,9 @@ media_token
 identity.json
 wifi.json
 *_latch.json
+# `nebi tools tap` recordings: they may hold network names, addresses and the serial number (its default folder and file names)
+taps/
+tap-*.jsonl
 
 # nebi-voice: downloaded tiny-voca model and rendered samples (the model is fetched at runtime, never committed)
 nebi-voice/models/

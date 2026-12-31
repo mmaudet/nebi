@@ -18,7 +18,7 @@ Layout:
   tools
     - `tools.py`         — `nebi tools ...` (and `nebi setup-wifi | pair-ble | sim`): local robot utilities that
                            do not go through the daemon (the former `nebi` CLI); `intercom_say.py` (`tools say`);
-                           `tap.py` (`tools tap`: what the robot sends by itself, as JSON lines, and nothing sent that moves it)
+                           `tap.py` (`tools tap`: what the robot sends by itself, as JSON lines, with no command of its own)
     - `runtime.py`       — AgentRuntime: composition root, dispatch (`call` / `invoke`)
     - `registry.py`      — `@command("name")` handlers grouped in CommandGroup classes
     - services           — `motion.py` (lock, epochs, bounded holds), `safety_ops.py` (carried check, speed cap),

@@ -1,4 +1,4 @@
-"""`nebi tools tap`: record what the robot sends by itself, and send nothing that moves it.
+"""`nebi tools tap`: record what the robot sends by itself. It sends no command of its own, but its session is like any other.
 
     nebi tools tap [--duration SECONDS] [--output FILE] [the connection options of `nebi tools status`, except --flow]
 
@@ -15,6 +15,8 @@ new, readable by its owner only, and never replaces another. It ends after `--du
 told otherwise, 0 for no limit) or on Ctrl-C, closed whole and flushed after every line, and the report on stdout gives the file,
 how it ended and the count of messages per topic, with the topics that the connection itself published. It also ends, and says
 so, when the link is lost: with a new session the bus is a new one, and a recording with a gap in it cannot be trusted.
+`--robot-ip` is the address of a robot that this computer can already reach: its hotspot (the default), the USB cable or its
+address on the home network. The tool joins no network and uses no Bluetooth (`AsyncNebiClient.connect`, `infer_flow`).
 
 What it sends. The connection publishes `/cmd/common/get_version_req` and `/cmd/robot/sn_req` when it opens, and
 `/status/hms/query_active` 0.3 s after it, and again after each HMS event, at most once in 2 s. Their answers are in the file,
@@ -22,37 +24,44 @@ since the recorder is listening before the connection opens. It sends no `/cmd/r
 end of the session included (`MotionController.neutral_at_session_end` in nebi-lib), and nothing under `/cmd/vt/`, so it starts
 no video. It connects over the direct link only: the other flows connect with the video and the joystick stream on.
 
-The UCP transport sends joystick words of its own. From the moment a session opens, its heartbeats and acknowledgements carry the
-hold word: the sticks centred, the latched bits as they were. So this session sends joystick words too, as `nebi tools status`
-does. Upstream's comment in `ucp.py` says that the robot publishes each of them as `/cmd/rc/joystick`, and nobody checked it on an
-LZ100. What the robot does with them is not checked, nor whether it streams video to a session that asked for none, since every
-word that nebi sends keeps the live view on (`docs/protocol/joystick-word.md`).
+What the transport sends all the same. The UCP transport sends joystick words of its own, in this session as in every nebi
+session, `nebi tools status` included: every heartbeat, every 200 ms, and every acknowledgement carries the hold word, with the
+sticks centred, the pause bit at 0 and the stand or fold bit at the value that nebi last sent to this robot, the first one before
+any posture report is read (`send_heartbeat_probe`, `apply_latch` and `prepare_new_session` in `nebi.transport.ucp`, and
+`nebi.latch`). So on a robot whose posture or pause something else changed since nebi last sent to it, the official app or a
+button of the robot or of the remote, connecting can stand it up, fold it or release the pause. The simulator does all three, and
+`tests/test_tools_tap.py` pins them as known hazards of the transport. Nobody checked it on an LZ100 with a session that sends no
+frame, but the code records two stand-ups of a real robot at a reconnect that began at the wrong value of the bit: the docstring
+of `nebi.latch` (seen 2026-11-16) and a comment in `nebi.transport.ucp` (2026-11-17). The docstring of `send_heartbeat_probe`
+says that the robot publishes each of these words as `/cmd/rc/joystick`, which nobody checked either, nor what the robot does
+with a session that sends no frame of nebi's motion layer. A change of the transport is a ticket of its own:
+`docs/protocol/joystick-word.md` says what is known.
 
-What the recording can settle on https://github.com/mmaudet/nebi/issues/75, if the protocol below is followed:
+What the recording can settle, if the protocol is followed: the six points of https://github.com/mmaudet/nebi/issues/75 that
+depend on what an LZ100 sends.
 
-- The unit of a box: whether `width` and `height` in `/data/tracking/target_data` are fractions of the image, as Mondo's
-  reference says (its `protocol-reference.en.md`), or something else.
-- The kind of a target: bit 0 of `reserved_state_flags` of an entry. Only an animal in view shows whether a pet sets it.
-- Whether `/status/function/status` arrives, and what it says next to `/status/scheduler/status`.
+- The unit of a box: whether `width` and `height` in `/data/tracking/target_data` are fractions of the image, as Mondo's reference
+  says (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), or something else.
+- The kind of a target: bit 0 of `reserved_state_flags` of an entry, which nebi reads as a pet. Only an animal in view shows
+  whether a pet sets it.
+- The function status: whether `/status/function/status` arrives, and what it says next to `/status/scheduler/status`.
 - The recording version: whether `/status/camera/status` carries `record_response_version` (field 27), and what it says.
-- What the target list holds with nobody in view, and what it keeps of a person who has left the image.
-- Whether `/status/hms/active_snapshot` answers the query of the connection, and what its severities and `recovery_state` say.
-  The query goes without a header only after https://github.com/mmaudet/nebi/issues/113, so the answer waits for it.
+- The severity of a fault: what the robot sends in `severity` (an event) and `severities` (a snapshot). Only if a fault is
+  active: the recording cannot make one.
+- The lost entry: what the target list keeps of a person who has left the image. Only if the robot keeps an entry while nothing
+  is selected, which is not verified (the entry of 4 s was seen during a Spotlight, https://github.com/mmaudet/nebi/issues/10).
+
+And, after https://github.com/mmaudet/nebi/issues/113, whether a snapshot (`/status/hms/active_snapshot`) answers the query of
+the connection, and what its `recovery_state` says. The query goes without a header only after that change, so the answer waits
+for it.
 
 What it cannot do. It lists only what nebi lists, so a topic that nebi does not know is dropped, not recorded. It cannot tell
 how bit 59 of the joystick word works, since that takes a joystick word of nebi's own, nor what 0, 1 and 2 select on
 `/cmd/tracking/model_switch_cmd` (the Detect numbers), since that takes a request, nor whether the robot stands up with the
 cable plugged in, since that takes a stand-up. Those checks stay on https://github.com/mmaudet/nebi/issues/10.
 
-The protocol. The robot has no other controller during the recording: no cockpit, no phone app, no `nebi up`. Note its posture
-(standing, seated or folded) and whether the cable is plugged in. Start the command before anyone is in view, and wait for the
-line on stderr that says that it is recording. One person stands still in view for 10 s, then leaves and stays out of view for
-10 s. With an animal, the same, alone, afterwards. Stop 10 s after the last one left. Note any fault that the robot reports,
-`0xF0030402` (control lost) above all: what it does with a session that sends no frame of nebi's motion layer is not checked.
-
-The file stays on this computer. It may hold the names of networks, addresses and the serial number of the robot (the answers to
-the queries of the connection, and the Wi-Fi and the network status): nobody checked what an LZ100 sends, so read it before you
-post any part of it, and post numbers only.
+The protocol, which starts with a precondition, and what to do with the file are in `docs/protocol/passive-recording.md`
+(`NOTE_URL`). Read it before you run the tool on a robot. `FILE_WARNING` is what the tool says about the file when it ends.
 """
 
 from __future__ import annotations
@@ -64,12 +73,14 @@ import math
 import os
 import signal
 import struct
+import textwrap
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -83,39 +94,54 @@ from nebi_cli.settings import CACHE_DIR
 DEFAULT_DURATION_S = 600.0
 MAX_BYTES = 256  # of one `bytes` field that the file keeps: audio and images would fill a disk
 
-# How a recording ended. The first two are what was asked for, the others are faults.
-DURATION, INTERRUPTED, LINK_LOST, WRITE_FAILED = "duration", "interrupted", "link_lost", "write_failed"
+NOTE_URL = "https://github.com/mmaudet/nebi/blob/main/docs/protocol/passive-recording.md"
+# What the tool says about its file, once: on stderr when it ends, and at the end of `--help`. It is the warning of issue 112 of
+# the fork, and what a robot's file holds was not checked: the other texts only point to this one.
+FILE_WARNING = (
+    "The file may hold network names, addresses and the serial number (not checked): read it before you post any part of it."
+)
 
-# What `nebi tools tap --help` says. The module's docstring is the full text, and README.md of nebi-cli gives the short form.
-HELP = """\
+
+class Stopped(StrEnum):
+    """How a recording ended. The first two are what was asked for, the others are faults."""
+
+    DURATION = "duration"
+    INTERRUPTED = "interrupted"
+    LINK_LOST = "link_lost"
+    WRITE_FAILED = "write_failed"
+
+
+# What `nebi tools tap --help` says. The module's docstring is the full text, and the note at NOTE_URL has the protocol.
+HELP = f"""\
 Record what the robot sends by itself: one JSON line for each message, with
 its arrival time, its topic, its sequence number and the fields that it sets.
-It connects over the direct link with no joystick stream and no video, and
-sends nothing that moves the robot: no joystick frame of nebi's motion layer
-(none at its end either) and nothing under /cmd/vt/. The heartbeats of the
-transport still carry their hold word, as in `nebi tools status`. It ends
-after --duration seconds, on Ctrl-C, or when the link is lost, and prints the
-file, how it ended and the count of messages per topic."""
+It sends no command of its own: no joystick stream, no video, no joystick
+frame of nebi's motion layer (none at its end either), nothing under /cmd/vt/.
+Its only messages are the three queries of the connection.
 
-PROTOCOL_HELP = """\
-protocol, for the recording that github.com/mmaudet/nebi/issues/75 waits for:
-  1. No other controller on the robot: no cockpit, no phone app, no
-     `nebi up`. Note its posture, and whether the cable is plugged in.
-  2. Start this command before anyone is in view, and wait for the line that
-     says that it is recording.
-  3. One person stands still in view for 10 s, then leaves and stays out of
-     view for 10 s.
-  4. With an animal: the same, alone, afterwards.
-  5. Press Ctrl-C 10 s after the last one left.
-  6. Note any fault that the robot reports, 0xF0030402 (control lost) above
-     all.
+But the heartbeats of the transport carry, as in every nebi session, the
+stand or fold value that nebi last sent to this robot, and no pause. On a
+robot that something else folded, stood up or paused since nebi last sent to
+it (the official app, a button), connecting can stand it up, fold it or
+release the pause. Seen on the simulator, not checked on an LZ100. Read the
+protocol, which starts with a precondition, before you run it:
+{NOTE_URL}
 
-It cannot check topics that nebi does not list, bit 59, the Detect numbers,
-or standing up with the cable plugged in.
+It ends after --duration seconds, on Ctrl-C, or when the link is lost, and
+prints the file, how it ended and the count of messages per topic."""
 
-The file stays on this computer. It may hold network names, addresses and the
-serial number (not checked): read it before you post any part of it, and post
-numbers only."""
+EPILOG = """\
+The recording settles the six points of github.com/mmaudet/nebi/issues/75
+that depend on what an LZ100 sends: the unit of a box, the kind flag (only
+with an animal in view), the function status, the recording version, the
+severity of a fault (only if a fault is active) and the lost entry (only if
+the robot keeps one while nothing is selected). After issue 113, it also says
+whether a snapshot answers the query of the connection.
+
+It cannot check topics that nebi does not list, bit 59, the Detect numbers, or
+standing up with the cable plugged in.
+
+""" + textwrap.fill(FILE_WARNING, 78)
 
 
 def message_fields(message: Message) -> dict[str, Any]:
@@ -131,12 +157,13 @@ def _value(field: FieldDescriptor, value: Any) -> Any:
 
 
 def _single(field: FieldDescriptor, value: Any) -> Any:
+    """One value of `field`, which is an item when the field is repeated."""
     if field.type == FieldDescriptor.TYPE_MESSAGE:
         return message_fields(value)
     if field.type == FieldDescriptor.TYPE_BYTES:
         return _hex(bytes(value))
     if field.type in (FieldDescriptor.TYPE_FLOAT, FieldDescriptor.TYPE_DOUBLE):
-        return _real(value, single=field.type == FieldDescriptor.TYPE_FLOAT)
+        return _real(value, float32=field.type == FieldDescriptor.TYPE_FLOAT)
     return value
 
 
@@ -146,14 +173,14 @@ def _hex(raw: bytes) -> str:
     return f"{raw[:MAX_BYTES].hex()}...({len(raw)} bytes)"
 
 
-def _real(value: float, *, single: bool) -> float | str:
+def _real(value: float, *, float32: bool) -> float | str:
     """`value` as JSON holds it. A 32-bit float has the fewest digits that read back as the same 32-bit float, so that 0.3 is not
     written as 0.30000001192092896. A number that is not finite is a text, as in the JSON of protobuf."""
     if math.isnan(value):
         return "NaN"
     if math.isinf(value):
         return "Infinity" if value > 0 else "-Infinity"
-    if single:
+    if float32:
         for digits in range(1, 10):
             short = float(f"{value:.{digits}g}")
             with contextlib.suppress(OverflowError):
@@ -204,10 +231,10 @@ class Recorder:
 
 @dataclass(frozen=True)
 class TapResult:
-    """How a recording went. `stopped` is DURATION or INTERRUPTED when it ended as asked, LINK_LOST or WRITE_FAILED when a fault
-    ended it (`detail` says which), and `seconds` is the time from the connection to the end."""
+    """How a recording went. `stopped` says how it ended (`detail` says which fault, when one did), `seconds` is the time from
+    the connection to the end, `counts` the messages written per topic and `sent` the messages that the connection published."""
 
-    stopped: str
+    stopped: Stopped
     detail: str
     seconds: float
     started: float
@@ -216,7 +243,21 @@ class TapResult:
 
     @property
     def ok(self) -> bool:
-        return self.stopped in (DURATION, INTERRUPTED)
+        return self.stopped in (Stopped.DURATION, Stopped.INTERRUPTED)
+
+    def report(self, path: Path) -> dict[str, Any]:
+        """What the command prints on stdout when a recording that went to `path` ends."""
+        return {
+            "ok": self.ok,
+            "file": str(path),
+            "started": datetime.fromtimestamp(self.started, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "seconds": self.seconds,
+            "stopped": self.stopped.value,
+            **({"detail": self.detail} if self.detail else {}),
+            "messages": sum(self.counts.values()),
+            "received": self.counts,
+            "sent": self.sent,
+        }
 
 
 async def record(
@@ -236,14 +277,14 @@ async def record(
     recorder does not listen to, so the recording ends at the first sign of one. `on_ready` is called once the connection is
     up."""
     ended = asyncio.Event()
-    outcome: list[tuple[str, str]] = []
+    outcome: list[tuple[Stopped, str]] = []
 
-    def end(stopped: str, detail: str = "") -> None:
+    def end(stopped: Stopped, detail: str = "") -> None:
         if not outcome:
             outcome.append((stopped, detail))
         ended.set()
 
-    recorder = Recorder(out, on_failure=lambda exc: end(WRITE_FAILED, f"{type(exc).__name__}: {exc}"))
+    recorder = Recorder(out, on_failure=lambda exc: end(Stopped.WRITE_FAILED, f"{type(exc).__name__}: {exc}"))
     sent: Counter[str] = Counter()
     started = time.time()
     forget = [
@@ -256,7 +297,7 @@ async def record(
         connected = time.monotonic()
         forget.append(client.add_stage_listener(lambda stage, detail, _error: _on_stage(stage, detail, end)))
         if not client.connected:
-            end(LINK_LOST, "the link was lost as the connection was made")
+            end(Stopped.LINK_LOST, "the link was lost as the connection was made")
         if on_ready is not None:
             on_ready()
 
@@ -264,7 +305,9 @@ async def record(
         if stop is not None:
             waiting.append(asyncio.ensure_future(stop.wait()))
         done, _pending = await asyncio.wait(waiting, timeout=duration, return_when=asyncio.FIRST_COMPLETED)
-        end(INTERRUPTED if done else DURATION)  # the first ending stays: a fault that came first is not turned into this
+        end(
+            Stopped.INTERRUPTED if done else Stopped.DURATION
+        )  # the first ending stays: a fault that came first is not turned into this
         seconds = time.monotonic() - connected
     finally:
         for future in waiting:
@@ -278,14 +321,14 @@ async def record(
     )
 
 
-def _on_stage(stage: ConnectionStage, detail: str, end: Callable[[str, str], None]) -> None:
+def _on_stage(stage: ConnectionStage, detail: str, end: Callable[[Stopped, str], None]) -> None:
     if stage in (ConnectionStage.ERROR, ConnectionStage.RECONNECTING):
-        end(LINK_LOST, detail)
+        end(Stopped.LINK_LOST, detail)
 
 
 def create_file(path: Path) -> TextIO:
-    """`path` opened for writing: new, readable by its owner only (it may hold network names and the serial number), and never
-    in place of another file or a link. `FileExistsError` says that something is there."""
+    """`path` opened for writing: new, readable by its owner only (see `FILE_WARNING`), and never in place of another file or a
+    link. `FileExistsError` says that something is there."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         return os.fdopen(fd, "w", encoding="utf-8")

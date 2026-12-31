@@ -187,12 +187,14 @@ class MotionController(DomainController):
 
     def neutral_at_session_end(self) -> int:
         """`neutral()` for the end of a session (`close()`, a lost link, a hand-off to another link): the sticks are centred in
-        every case, and the closing neutral frame goes out only if this session sent a frame. The robot has nothing to be told to
-        stop that it was never told to do, so a session that only listens (`nebi tools status`, `nebi tools tap`) ends without
-        any frame of this layer, as it began. Returns the frame's sequence number, 0 when none went out.
+        every case, and the closing neutral frame goes out only if this session sent a frame. That is nebi's reasoning, and
+        nobody checked it on a robot: the closing frame ends what this layer started, and a session that sent no frame of this
+        layer started nothing with it, so a session that only listens (`nebi tools status`, `nebi tools tap`) ends without any,
+        as it began. What the robot does with a session that sends no frame is not checked either
+        (https://github.com/mmaudet/nebi/issues/10). Returns the frame's sequence number, 0 when none went out.
 
         The transport's own heartbeats are not frames of this layer: they carry the hold word until the link is closed
-        (`UcpEndpointSession.send_heartbeat_probe`)."""
+        (`UcpEndpointSession.send_heartbeat_probe`), with the stand or fold value that nebi last sent to this robot."""
         if self._baseline_sent:
             return self.neutral()
         self._centre()

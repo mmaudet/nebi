@@ -298,7 +298,8 @@ def overview_text() -> str:
         "",
         "local tools (direct robot link, no daemon; `nebi tools --help`):",
         "  nebi setup-wifi | pair-ble | sim    nebi tools status | discover | say | tap",
-        "  nebi tools tap records what the robot sends by itself and sends nothing that moves it (`nebi tools tap --help`)",
+        "  nebi tools tap records what the robot sends by itself. It sends no command of its own, but connecting can stand up,",
+        "  fold or unpause a robot that something else changed since nebi last sent to it: read `nebi tools tap --help`",
     ]
     return "\n".join(lines)
 

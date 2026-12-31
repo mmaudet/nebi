@@ -29,6 +29,12 @@ RECORD_ACTION_STOP = 2  # 2 = stop (legacy trigger path maps "not start" to 2 as
 ZOOM_MIN_X = 1.0  # camera service accepts zoom_data 10..20 (tenths)
 ZOOM_MAX_X = 2.0
 
+# Why `take_photo` refuses. It is written once: the message of the error is this text, and the cockpit's route says it too.
+PHOTO_REFUSAL_REASON = (
+    "Mondo's reference lists the still-photo command as reserved and not yet active: the robot would neither take the photo "
+    "nor report an error, so nebi does not send it."
+)
+
 
 def _request_id_ms(bits: int) -> int:
     """Millisecond wall-clock request id truncated to `bits` (what the app sends)."""
@@ -109,7 +115,7 @@ class CameraController(DomainController):
 
     @property
     def photo_supported(self) -> bool:
-        """False: nebi sends no still-photo request, because the reference marks it reserved (see `take_photo`)."""
+        """False: nebi sends no still-photo request (see `take_photo`)."""
         return False
 
     def _on_camera_status(self, _topic: str, msg: Any, _seq: int) -> None:
@@ -133,19 +139,17 @@ class CameraController(DomainController):
         return self._bus.publish("/cmd/camera/unified_cmd", cmd_type=int(cmd_type), **fields)
 
     async def take_photo(self, raw: bool = False) -> NoReturn:
-        """Always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`: nebi sends no still-photo request.
+        """Always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`, with `PHOTO_REFUSAL_REASON` as its message.
 
-        Mondo Robotics' reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`,
-        `/cmd/camera/unified_cmd`) marks `cmd_type` 0x0001 "Take photo" as reserved: a planned feature that is not active in the
-        current firmware. `unified_cmd` is one-way, so the robot would return no error to show that nothing was taken. Nobody has
-        checked a photo request on an LZ100. Upstream's own reading of an LZ110 on V26.10.28, with no date, was that its camera
-        has no still-photo handler (the comment block above) and reports `cur_snap_width=0`. Grab a frame from the live video
-        stream instead (cockpit: `GET /api/video/snapshot.jpg`) or record a short clip.
+        nebi sends no still-photo request. It would be `cmd_type` 0x0001 of `/cmd/camera/unified_cmd` (Mondo Robotics' reference,
+        https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), and nobody has checked it on an LZ100. Upstream's
+        own reading of an LZ110 on V26.10.28, with no date, was that its camera has no still-photo handler (the "Firmware facts"
+        comment above) and reports `cur_snap_width=0`. Grab a frame from the live video stream instead (cockpit:
+        `GET /api/video/snapshot.jpg`) or record a short clip.
         """
         raise NebiError(
             "CAMERA_PHOTO_UNSUPPORTED",
-            "nebi sends no still-photo request: Mondo's reference marks the take-photo command as reserved, a planned feature "
-            "that is not active in the current firmware, and the robot would return no error.",
+            PHOTO_REFUSAL_REASON,
             stage="camera",
             recoverable=False,
             hint="Save a frame from the live video stream instead (cockpit: GET /api/video/snapshot.jpg), "

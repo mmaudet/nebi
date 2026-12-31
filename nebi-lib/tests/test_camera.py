@@ -13,7 +13,7 @@ import time
 import pytest
 
 from nebi import AsyncNebiClient
-from nebi.domains.camera import CameraController
+from nebi.domains.camera import PHOTO_REFUSAL_REASON, CameraController
 from nebi.exceptions import NebiError
 from nebi.sim.topics import dispatch_app_topic
 from nebi.simulator import MockNebiRobot
@@ -55,11 +55,17 @@ def test_unified_cmd_is_headerless_and_dropped_with_header() -> None:
     assert robot.zoom_x == 1.5
 
 
+def test_the_reason_for_refusing_a_photo_is_in_nebis_words_and_names_mondos_reference() -> None:
+    assert PHOTO_REFUSAL_REASON == (
+        "Mondo's reference lists the still-photo command as reserved and not yet active: the robot would neither take the photo "
+        "nor report an error, so nebi does not send it."
+    )
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raw", [False, True])
-async def test_a_photo_is_refused_with_the_reason_of_the_reference_and_nothing_is_published(raw: bool) -> None:
-    """The reference marks the take-photo command reserved, and says that the robot would return no error to a request.
-    Nobody has checked it on an LZ100, so the refusal must not say that this robot's camera has no handler for it."""
+async def test_a_photo_is_refused_with_that_reason_and_nothing_is_published(raw: bool) -> None:
+    """Nobody has checked a photo request on an LZ100, so the refusal must not say that this robot's camera has no handler."""
     sim = MockNebiRobot(ucp_port=0, http_port=0, video_fps=10)
     await sim.start()
     try:
@@ -72,9 +78,7 @@ async def test_a_photo_is_refused_with_the_reason_of_the_reference_and_nothing_i
             assert err.code == "CAMERA_PHOTO_UNSUPPORTED"
             assert err.recoverable is False
             assert err.details == {"raw_requested": raw}
-            assert "reserved" in err.message
-            assert "not active in the current firmware" in err.message
-            assert "no error" in err.message
+            assert err.message == PHOTO_REFUSAL_REASON
             assert "no photo handler" not in err.message  # what an LZ110 did on V26.10.28 is not known of the LZ100
             assert "/api/video/snapshot.jpg" in err.hint
             assert published == []

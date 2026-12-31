@@ -1,10 +1,10 @@
 """`nebi photo` still refuses, and nothing that nebi-cli says offers it any more.
 
-Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/camera/unified_cmd`) marks the
-take-photo command reserved: a planned feature that is not active in the current firmware, and one-way, so the robot would return
-no error. nebi sends none, and nobody has checked it on an LZ100 (https://github.com/mmaudet/nebi/issues/75). The command stays,
-so that whoever asks for a photo is told why there is none. The guide, the examples of the command and the capabilities that
-`nebi info` lists no longer offer one.
+Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/camera/unified_cmd`) lists the
+take-photo command as reserved. nebi sends none, and nobody has checked it on an LZ100 (https://github.com/mmaudet/nebi/issues/75).
+The command stays, so that whoever asks for a photo is told why there is none: the reason is the one that nebi-lib writes once
+(`PHOTO_REFUSAL_REASON`, which a test of nebi-lib pins), and these tests ask for the code and for the name of the reference. The
+guide, the examples of the command and the capabilities that `nebi info` lists no longer offer a photo.
 
 The command refuses first: it neither asks the camera nor lists anything on the robot's media server. The tests watch what the
 simulator is sent: a command for the camera on the bus, and a request for its media over HTTP.
@@ -79,14 +79,12 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[Daemon]:
 
 
 @pytest.mark.parametrize("args", [{}, {"download": "./shot.jpg"}])
-def test_photo_refuses_with_the_reason_of_the_reference_and_sends_nothing_to_the_simulator(daemon: Daemon, args: dict[str, str]) -> None:
+def test_photo_refuses_naming_the_reference_and_sends_nothing_to_the_simulator(daemon: Daemon, args: dict[str, str]) -> None:
     r = daemon("photo", **args)
 
     assert r["ok"] is False
     assert r["error"]["code"] == "CAMERA_PHOTO_UNSUPPORTED"
-    assert "reserved" in r["error"]["message"]
-    assert "not active in the current firmware" in r["error"]["message"]
-    assert "no photo handler" not in r["error"]["message"]  # what an LZ110 did on V26.10.28 is not known of the LZ100
+    assert "Mondo's reference" in r["error"]["message"]
     assert "/api/video/snapshot.jpg" in r["error"]["hint"]
     assert daemon.camera_commands() == []
     assert daemon.media_requests() == []  # no listing of the photos on the robot either

@@ -457,8 +457,8 @@ The live video as MJPEG (`multipart/x-mixed-replace`), for a viewer that cannot 
 
 ### `POST /api/camera/photo`
 
-Always refused: nebi sends no still-photo request. Mondo's reference marks that command reserved, a planned feature that
-is not active in the current firmware, and the robot would return no error. Whether an LZ100 acts on it was not checked
+Always refused. Mondo's reference lists the still-photo command as reserved and not yet active: the robot would neither
+take the photo nor report an error, so nebi does not send it. Whether an LZ100 acts on that command was not checked
 (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip.
 
 Errors:

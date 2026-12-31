@@ -34,6 +34,7 @@ from nebi.catalog.registry import CATALOG
 from nebi.catalog.topics import TOPICS
 from nebi.client import AsyncNebiClient
 from nebi.exceptions import NebiHandshakeError
+from nebi.md_ts import MdTsIdentityStore
 from nebi.simulator import MockNebiRobot
 from nebi.types import JoystickState, SpeedGear, StuntDirection
 from nebi_cli import cli, tap, tools
@@ -46,6 +47,14 @@ async def wait_until(predicate: Callable[[], object], timeout: float = 10.0) -> 
     while not predicate():
         assert time.monotonic() < deadline, "it did not happen in time"
         await asyncio.sleep(0.02)
+
+
+@pytest.fixture(autouse=True)
+def nothing_of_the_user_is_used(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Neither the identity file nor the stand or fold latch of the user is read or written, whatever a test connects to."""
+    monkeypatch.setattr("nebi.client.DEFAULT_IDENTITY_STORE", MdTsIdentityStore(in_memory=True))
+    monkeypatch.setattr(tools, "DEFAULT_IDENTITY_STORE", MdTsIdentityStore(in_memory=True))
+    monkeypatch.setenv("PYNEBI_LATCH_FILE", str(tmp_path / "latch.json"))
 
 
 @pytest.fixture()

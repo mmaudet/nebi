@@ -208,9 +208,8 @@ def _on_status_uwb_rc_status_list(t: RobotTelemetrySnapshot, d: Any) -> None:
 HMS_KIND_RAISE = 1
 HMS_KIND_CLEAR = 2
 HMS_EVENT_HISTORY = 20
-# A snapshot has a `recovery_state` (0 invalid, 1 recovering, 2 ready) and a `ret_code` (0 success, 1 invalid filter, 2 capacity
-# exceeded), as Mondo's reference gives them (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`,
-# `/status/hms/active_snapshot`). Only a ready snapshot that succeeded replaces the active faults.
+# The `recovery_state` of a ready HMS snapshot and the `ret_code` of a query that worked. What a snapshot needs to replace the
+# active faults is in the docstring of `_on_status_hms_active_snapshot`.
 HMS_RECOVERY_READY = 2
 HMS_RET_SUCCESS = 0
 
@@ -248,27 +247,26 @@ def hms_alert(code: int, instance: int, *, module_id: int = 0, source: str = "sn
 def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
     """Authoritative active set (answer to /status/hms/query_active, or the simulator). Keeps raise times.
 
-    Mondo's reference ties the clearing of faults to the state of the snapshot: one that is not ready cannot clear what was known
-    before, and a query that failed says nothing about the faults, which is not the same as an empty list. So a snapshot replaces
-    the active set only when its `recovery_state` is 2 (ready) and its `ret_code` is 0 (success). Any other snapshot, an empty
-    one included, leaves the set as it was and logs a warning with both values.
+    Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/status/hms/active_snapshot`) ties
+    the clearing of faults to the state of the HMS snapshot: one that is not ready cannot clear what was known before, and a query
+    that failed says nothing about the faults, which is not the same as an empty list. So an HMS snapshot replaces the active set
+    when its `recovery_state` is 2 (ready), or absent, and its `ret_code` is 0 (success). Any other one, an empty one included,
+    leaves the set as it was and logs a warning with both values.
 
-    `recovery_state` is `optional`, so its absence shows. A snapshot that leaves it out still replaces the set, and logs that
-    the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the absence would
-    leave a robot that never sets the field with no way to show a fault that was already active at connection
-    (https://github.com/mmaudet/nebi/issues/113)."""
+    `recovery_state` is `optional`, so its absence shows. A snapshot that leaves it out is read as ready, and the decoder logs
+    that the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the absence
+    would leave a robot that never sets the field with no way to show a fault that was already active at connection. A missing
+    `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113)."""
     recovery_state = _reported(d, "recovery_state", int)
+    if recovery_state is None:
+        logger.info("HMS snapshot without recovery_state (the field was absent): read as 2, ready")
+        recovery_state = HMS_RECOVERY_READY
     ret_code = int(d.ret_code)
-    if recovery_state not in (None, HMS_RECOVERY_READY) or ret_code != HMS_RET_SUCCESS:
+    if recovery_state != HMS_RECOVERY_READY or ret_code != HMS_RET_SUCCESS:
         logger.warning(
-            "HMS snapshot ignored, the active faults stay as they were: recovery_state %s, ret_code %d "
-            "(only recovery_state 2 with ret_code 0 replaces them)",
-            "absent" if recovery_state is None else recovery_state,
-            ret_code,
+            "HMS snapshot ignored, the active faults stay as they were: recovery_state %d, ret_code %d", recovery_state, ret_code
         )
         return
-    if recovery_state is None:
-        logger.info("HMS snapshot without recovery_state (the field was absent): taken as ready")
     codes = list(d.fault_codes)
     insts = list(d.instance_ids)
     mods = list(d.module_ids)

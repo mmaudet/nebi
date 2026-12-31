@@ -305,11 +305,12 @@ class SystemController(LedController, WifiController):
     async def query_active_faults(self, timeout: float = 2.0) -> dict[str, Any]:
         """Ask the robot's health monitor for the authoritative active fault set (`/status/hms/query_active` -> `active_snapshot`).
 
-        The query goes without a `header`, as Mondo's reference asks of a one-way message. The client's telemetry decoder
-        applies the snapshot to `telemetry.hms_alerts` as it arrives, but only one that is ready and succeeded; this returns
-        the raw codes and the `ret_code` of whatever came back. Raises `NebiRpcTimeoutError` when the robot does not answer,
-        which also happens when its snapshot carries a sequence number of its own, since the bus drops a reply that matches no
-        waiting request: not checked on an LZ100 (https://github.com/mmaudet/nebi/issues/113)."""
+        The query goes without a `header`, as Mondo's reference asks (https://github.com/Mondo-Robotics/Beni-SDK,
+        `protocol-reference.en.md`). The client's telemetry decoder applies the HMS snapshot to `telemetry.hms_alerts` as it
+        arrives, as `_on_status_hms_active_snapshot` says; this returns the raw codes and the `ret_code` of whatever came back.
+        Raises `NebiRpcTimeoutError` when the robot does not answer, which also happens when its HMS snapshot carries a
+        sequence number of its own, since the bus drops a reply that matches no waiting request: not checked on an LZ100
+        (https://github.com/mmaudet/nebi/issues/113)."""
         req_id = int(time.time() * 1000) & 0xFFFFFFFFFFFF
         rsp = await self._bus.request(
             "/status/hms/query_active",

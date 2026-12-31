@@ -145,16 +145,18 @@ def test_a_snapshot_that_is_not_ready_or_that_failed_leaves_the_active_faults_an
     assert f"recovery_state {recovery_state}, ret_code {ret_code}" in text
 
 
-def test_a_snapshot_that_failed_and_leaves_out_recovery_state_leaves_the_active_faults_and_warns_with_both_values(
+def test_a_snapshot_that_failed_and_leaves_out_recovery_state_logs_the_absence_once_and_leaves_the_active_faults(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """The absence is read as ready and logged where it is read, so the warning that follows gives the 2 that was read."""
     telemetry = with_active(CHARGING, BATTERY_UNDER_10)
     with caplog.at_level(logging.INFO, logger="nebi.telemetry"):
         apply_topic_message(telemetry, SNAPSHOT, snapshot_data(recovery_state=None, ret_code=1))
     assert active(telemetry) == ["0xF0010004", "0xF0010006"]
-    [(level, text)] = said(caplog)
-    assert level == "WARNING"
-    assert "recovery_state absent, ret_code 1" in text
+    [(absence_level, absence_text), (level, text)] = said(caplog)
+    assert (absence_level, level) == ("INFO", "WARNING")
+    assert "recovery_state" in absence_text and "absent" in absence_text
+    assert "recovery_state 2, ret_code 1" in text
 
 
 def test_a_snapshot_that_is_not_ready_leaves_the_faults_that_a_ready_one_then_replaces() -> None:

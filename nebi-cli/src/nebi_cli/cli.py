@@ -297,7 +297,8 @@ def overview_text() -> str:
         "exit codes: " + ", ".join(f"{k}={v.split(' (')[0]}" for k, v in S.EXIT_CODES.items()),
         "",
         "local tools (direct robot link, no daemon; `nebi tools --help`):",
-        "  nebi setup-wifi | pair-ble | sim    nebi tools status | discover | say",
+        "  nebi setup-wifi | pair-ble | sim    nebi tools status | discover | say | tap",
+        "  nebi tools tap records what the robot sends by itself and sends nothing that moves it (`nebi tools tap --help`)",
     ]
     return "\n".join(lines)
 

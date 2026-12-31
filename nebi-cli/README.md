@@ -62,11 +62,25 @@ Utilities that talk to the robot (or the cockpit's intercom) directly, without t
 | `nebi status` | `nebi tools status` | `nebi status` is the agent's daemon/link status |
 | `nebi discover` | `nebi tools discover` | `nebi discover` (agent, same scan, robots only) also exists |
 | `nebi say` | `nebi tools say` | cockpit intercom TTS test; `nebi say` is agent speech |
+| (new) | `nebi tools tap` | records what the robot sends by itself, as JSON lines, and sends nothing that moves it (below) |
 
 Tools keep their old flags and output (JSON on stdout, progress on stderr), with one change: `nebi pair-ble` and
 `nebi setup-wifi` print `password_set` instead of the robot's hotspot (SoftAP) password, wherever the result carries it
 (as in the cockpit's status). Add `--show-secrets` to print it. The home Wi-Fi password is never printed.
 Tools are not allowed inside `nebi run`.
+
+`nebi tools tap` is new. It writes one JSON line for each message that the robot sends by itself (arrival time, topic,
+sequence number, and the fields that the message sets: a field that it leaves out is not written, one set to 0 is) to a
+file that only you can read, `~/.cache/pynebi/taps/tap-<time>.jsonl` unless you give `-o FILE`, and prints the count per
+topic. It ends after `--duration` seconds (600; 0 for no limit), on Ctrl-C, or when the link is lost. It connects over the
+direct link with no joystick stream and no video, and sends no joystick frame of nebi's motion layer (none at the end of
+the session either) and nothing under `/cmd/vt/`: its own messages are the queries of the connection. The heartbeats of the
+transport still carry their hold word, as in `nebi tools status`; what the robot does with them is not checked on an LZ100.
+What the person and the animal do during a recording, and for how long, is in `nebi tools tap --help`. The recording
+settles points of https://github.com/mmaudet/nebi/issues/75 (the unit of a box, the kind flag, the function status, the
+recording version, what the target list keeps); it cannot check topics that nebi does not list, bit 59, the Detect
+numbers, or standing up with the cable plugged in. The file stays on your computer and may hold network names, addresses
+and the serial number (not checked): read it before you post any part of it.
 
 ## Text-to-speech
 
@@ -132,7 +146,7 @@ extension still loads where nebi-cockpit is absent.
 
 See the module map in `src/nebi_cli/__init__.py`: spec layer (`spec.py` is the single
 source of truth for commands, `command_table.py`), thin client (`cli.py`), agent API + daemon (`daemon.py`,
-`cockpit_ext.py`), runtime and command groups (`runtime.py`, `*_ops.py`), local tools (`tools.py`, `intercom_say.py`).
+`cockpit_ext.py`), runtime and command groups (`runtime.py`, `*_ops.py`), local tools (`tools.py`, `tap.py`, `intercom_say.py`).
 New `nebi` command: one entry in `command_table.py` plus a method decorated with `@command("name")`.
 
 ## Development

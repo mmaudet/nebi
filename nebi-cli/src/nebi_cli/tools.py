@@ -1,12 +1,14 @@
 """`nebi tools ...`: local robot utilities that talk to the robot (or a cockpit) directly, not via the agent daemon.
 
-The former `nebi` CLI (minus `serve`, which is now `nebi-cockpit serve`):
+The former `nebi` CLI (minus `serve`, which is now `nebi-cockpit serve`), and `tap`, which is new:
 
-    nebi tools sim | status | discover | pair-ble | say | setup-wifi
+    nebi tools sim | status | discover | pair-ble | say | setup-wifi | tap
 
 `setup-wifi`, `pair-ble` and `sim` are also top-level (`nebi setup-wifi ...`); `status`, `discover` and `say` exist
 as agent commands with a different meaning (daemon status, quick discovery, agent speech), so their tool versions
-are reachable only as `nebi tools status|discover|say`. Output: JSON on stdout, progress on stderr.
+are reachable only as `nebi tools status|discover|say`. `tap` has no agent command: it records what the robot sends by
+itself and sends nothing that moves it (`tap.py` says what that settles, what it cannot do and how to run it). Output: JSON
+on stdout, progress on stderr.
 
 `pair-ble` and `setup-wifi` print `password_set` where the robot's hotspot (SoftAP) password would be; `--show-secrets` prints it.
 """
@@ -15,10 +17,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
 import json
+import math
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +33,7 @@ from nebi.exceptions import NebiError
 from nebi.md_ts import DEFAULT_IDENTITY_STORE
 from nebi.network import discover_robots, get_current_wifi_ssid, list_network_interfaces
 from nebi.types import SOFTAP_HOST, ConnectionStage
+from nebi_cli import tap
 
 FLOW_CHOICES = ["direct", "auto", "lan_sta", "usb_ncm", "softap", "ble_bootstrap"]
 BUTTON_PROMPT = ">>> ACTION REQUIRED: {} <<<"
@@ -109,6 +115,61 @@ async def _run_status(args: argparse.Namespace) -> None:
         _print_json({"ping": ping, "telemetry": robot.telemetry.to_dict()})
     finally:
         await robot.close()
+
+
+async def _run_tap(args: argparse.Namespace) -> None:
+    path = Path(args.output) if args.output else tap.default_output()
+    if not args.output:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        out = tap.create_file(path)
+    except FileExistsError:
+        raise SystemExit(f"Error: {path} exists already: give another --output, or remove it.") from None
+    except OSError as exc:
+        raise SystemExit(f"Error: cannot write {path}: {exc.strerror or exc}") from exc
+
+    robot = AsyncNebiClient(
+        host=args.robot_ip or SOFTAP_HOST,
+        ucp_port=args.ucp_port,
+        config_port=args.config_port,
+        media_port=args.media_port,
+        bind_interface=args.interface or None,
+        auto_reconnect=False,  # a new session has a new bus, and a recording with a gap in it cannot be trusted
+    )
+    stop = asyncio.Event()
+    handlers = contextlib.ExitStack()  # puts the signals back as they were
+    limit = f"for {args.duration:g} s" if args.duration else "until Ctrl-C"
+
+    def ready() -> None:
+        # From here Ctrl-C ends the recording whole. Before, it stops the connection, as in `nebi tools status`.
+        handlers.callback(tap.stop_on_signals(stop))
+        _err(f"[nebi] recording to {path} {limit}: start now. Ctrl-C ends it.")
+
+    try:
+        with out, handlers:
+            result = await tap.record(robot, out, duration=args.duration or None, stop=stop, on_ready=ready)
+    except BaseException:
+        if path.is_file():
+            if path.stat().st_size == 0:  # nothing was recorded: no file to look for
+                path.unlink()
+            else:
+                _err(f"[nebi] what was recorded before the error is in {path}")
+        raise
+    report: dict[str, Any] = {
+        "ok": result.ok,
+        "file": str(path),
+        "started": datetime.fromtimestamp(result.started, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "seconds": result.seconds,
+        "stopped": result.stopped,
+        **({"detail": result.detail} if result.detail else {}),
+        "messages": sum(result.counts.values()),
+        "received": result.counts,
+        "sent": result.sent,
+    }
+    _print_json(report)
+    _err("[nebi] The file may hold network names, addresses and the serial number: read it before posting any part of it.")
+    if not result.ok:
+        raise SystemExit(1)
 
 
 async def _run_discover(args: argparse.Namespace) -> None:
@@ -208,6 +269,16 @@ def _cmd_say(args: argparse.Namespace) -> None:
     main_say(args)
 
 
+def _seconds(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds") from None
+    if not 0 <= value < math.inf:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds, 0 or more")
+    return value
+
+
 def _async(fn: Callable[[argparse.Namespace], Any]) -> Callable[[argparse.Namespace], None]:
     return lambda args: asyncio.run(fn(args))
 
@@ -232,6 +303,34 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_stat.add_argument("--config-port", type=int, default=8010)
     p_stat.add_argument("--media-port", type=int, default=8084)
     p_stat.set_defaults(func=_async(_run_status))
+
+    p_tap = sub.add_parser(
+        "tap",
+        help="Record what the robot sends by itself, in a JSON-lines file, and send nothing that moves it",
+        description=tap.HELP,
+        epilog=tap.PROTOCOL_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p_tap.add_argument(
+        "--duration",
+        type=_seconds,
+        default=tap.DEFAULT_DURATION_S,
+        metavar="SECONDS",
+        help="Stop this long after the connection is up (default: %(default)g; 0: until Ctrl-C)",
+    )
+    p_tap.add_argument(
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="The file to write: new, readable by you only, never replacing another (default: taps/ in ~/.cache/pynebi)",
+    )
+    p_tap.add_argument("--robot-ip", default=SOFTAP_HOST)
+    p_tap.add_argument("--interface", default="", help="Bind sockets to OS interface (e.g. en7, wlan1)")
+    p_tap.add_argument("--ucp-port", type=int, default=9007)
+    p_tap.add_argument("--config-port", type=int, default=8010)
+    p_tap.add_argument("--media-port", type=int, default=8084)
+    p_tap.set_defaults(func=_async(_run_tap))
 
     p_disc = sub.add_parser("discover", help="Scan USB-NCM, Home Wi-Fi LAN, SoftAP, and BLE for Nebi robots")
     p_disc.add_argument("--timeout", type=float, default=2.0)
@@ -276,7 +375,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     return parser
 
 
-TOOL_NAMES = ("sim", "status", "discover", "pair-ble", "say", "setup-wifi")
+TOOL_NAMES = ("sim", "status", "discover", "pair-ble", "say", "setup-wifi", "tap")
 TOP_LEVEL_TOOLS = ("setup-wifi", "pair-ble", "sim")  # no clash with an agent command: also `nebi <tool>`
 
 

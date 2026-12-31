@@ -47,5 +47,6 @@ def test_the_detect_menu_is_off_and_says_that_it_is_not_verified(cockpit, page, 
     expect(detect).to_be_visible()
     expect(detect).to_be_disabled()
     expect(detect).to_have_attribute("title", re.compile(r"not verified", re.IGNORECASE))
+    expect(detect).to_have_attribute("title", re.compile(r"Mondo's reference"))
     expect(page.locator("#select-pnl-mode")).to_be_enabled()  # the menu next to it is another matter
     assert page_log.sent("POST", "/api/tracking/target_type") == []

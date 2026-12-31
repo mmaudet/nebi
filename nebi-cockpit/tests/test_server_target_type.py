@@ -31,7 +31,7 @@ def test_the_schema_of_the_body_says_that_the_topic_is_not_in_the_reference_and_
 
     value = words(schema["properties"]["value"]["description"])
     assert "/cmd/tracking/model_switch_cmd" in value
-    assert "not in the reference" in value
+    assert "not in Mondo's reference" in value
     assert "what 0, 1 and 2 select was not checked" in value
     for label in ("people", "pets"):
         assert label not in value  # the labels of the page were nebi's guess
@@ -42,6 +42,6 @@ def test_the_description_of_the_route_says_the_same_and_that_the_menu_is_off() -
         description = client.get("/openapi.json").json()["paths"]["/api/tracking/target_type"]["post"]["description"]
 
     text = words(description)
-    assert "not in the reference" in text
+    assert "not in Mondo's reference" in text
     assert "what its numbers select was not checked" in text
     assert "keeps its Detect menu off" in text

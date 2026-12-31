@@ -105,7 +105,7 @@ def test_the_command_table_gives_photo_no_example_and_says_that_it_is_refused() 
 
     assert list(entry["examples"]) == []
     assert "Refused with CAMERA_PHOTO_UNSUPPORTED" in entry["summary"]
-    assert "reserved" in entry["summary"]
+    assert "Mondo's reference" in entry["summary"]
     assert "full-resolution" not in entry["summary"]
 
 

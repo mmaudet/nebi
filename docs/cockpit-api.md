@@ -467,8 +467,10 @@ Errors:
 
 ### `POST /api/camera/record/start`
 
-Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for its reply,
-`status` for what the camera reports.
+Start recording a video on the robot. The answer comes once the robot confirmed: `confirmed_by` is `rsp` for a reply
+that says the recording is on, which only a camera that declared `record_response_version` 2 gives, and `status` for
+what the camera reports. Any other reply keeps the wait for the camera status, and without it in time the error is
+`RECORD_STATE_UNCONFIRMED`.
 
 Errors:
 

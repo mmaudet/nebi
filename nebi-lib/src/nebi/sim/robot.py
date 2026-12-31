@@ -161,6 +161,10 @@ class MockNebiRobot:
         self.wb_kelvin: int = 5500
         self.pre_record_enabled: bool = False
         self.recording: bool = False
+        # `record_response_version` of its camera status: 2, the reply to a recording request comes after the work and carries the
+        # state that the camera is in (recording after a start, idle after a stop). None leaves the field out, as a camera that
+        # declares nothing does. An LZ100's version was not recorded (https://github.com/mmaudet/nebi/issues/114).
+        self.record_response_version: int | None = 2
         self.rec_started_at: float = 0.0
         self.rec_frames: list[Image.Image] = []
         self.rec_highlights: list[float] = []

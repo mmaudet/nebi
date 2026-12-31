@@ -86,6 +86,7 @@ def publish_slow_telemetry(robot: MockNebiRobot) -> None:
         "/status/camera/status",
         rec_state=1 if robot.recording else 0,
         recording_state=1 if robot.recording else 0,
+        record_response_version=robot.record_response_version,
         rec_duration_s=rec_dur,
         zoom_data=round(robot.zoom_x * 10.0),  # tenths, like the camera service
         eis_status=robot.eis_level if robot.eis_enabled else 0,

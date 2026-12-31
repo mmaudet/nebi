@@ -107,6 +107,25 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   change. (code, `sit` and `stand` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) The dead-man layers and
   this latch are described in the [nebi README](../../nebi-lib/README.md#architecture).
 
+## A session that does not drive
+
+- A session sends joystick words even when nothing drives. The transport puts one in each heartbeat, every 200 ms,
+  and in each acknowledgement. While the controller has sent no word for 0.25 s, that word is the hold word: the sticks
+  centred and the one-shot triggers cleared, with the stand or fold bit, the pause bit, the gear, the height and the
+  roll as they were. So every session of nebi sends words, `nebi tools status` and `nebi tools tap` included, and the
+  simulator's `last_joystick_ts` moves for any client. (code, `send_heartbeat_probe`, `send_ack_only`,
+  `joystick_hold_word` and `JOYSTICK_HOLD_AFTER_S` in [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py); ran on the
+  simulator, 2026-12-31; [issue 112][i112])
+- Upstream's comment says that the robot publishes each of these words as `/cmd/rc/joystick`. (assumption, the
+  docstring of `send_heartbeat_probe`) Nobody checked it on an LZ100.
+- A frame of the motion layer is a word that `MotionController` sends: a stick, a stand or a fold, a stunt, a pause, or
+  the neutral frame at the end of a session that sent a frame before. `close()`, a lost link and the hand-off to the
+  home network send that neutral frame only when the session sent a frame, with the stream or with one command. A
+  session that sent none ends with the hold words alone. Before [issue 112][i112] the neutral frame went out whatever
+  the session had done. (code, `neutral_at_session_end` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py), `_teardown_session_only` and `_on_ucp_link_lost` in
+  [`client.py`](../../nebi-lib/src/nebi/client.py); ran on the simulator, 2026-12-31; [issue 112][i112])
+
 ## Where nebi differs
 
 - Channels 1 and 2. The reference calls bits 11 to 21 turning speed and bits 22 to 32 gimbal yaw. nebi calls them
@@ -147,6 +166,9 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   all during a pause, so none was tried (after [issue 93][i93] and [its record on issue 10][i10c]).
 - Whether a pause survives a reconnection that keeps bit 58 at 1 (after [issue 19][i19]).
 - Whether the robot reads bits 58 and 59 as levels or as changes.
+- What the robot does with a session whose joystick words are all hold words, as those of `nebi tools status` and `nebi
+  tools tap` are, and whether it reports a fault for it, `0xF0030402` ("Control lost") above all (after
+  [issue 112][i112] and [issue 10][i10]).
 - Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
   remote or the phone app set. nebi assumes both, so it listens to the robot for half a second before it sends a stop
   that waited.
@@ -161,3 +183,4 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 [i72]: https://github.com/mmaudet/nebi/issues/72
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i93]: https://github.com/mmaudet/nebi/issues/93
+[i112]: https://github.com/mmaudet/nebi/issues/112

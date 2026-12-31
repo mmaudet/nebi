@@ -107,6 +107,22 @@ release.
   words of the source (#107).
 - nebi-cli: `nebi status` has `carried_source`, whether the daemon has nebi's own carried-state source on, and
   `saved_carried_source`, whether `nebi up --carried-source` is saved, with or without a daemon (#107).
+- nebi-cli: `nebi tools tap` writes one JSON line for each message that the robot sends by itself: the arrival time,
+  the topic, the sequence number and the fields that the message sets. A field that it leaves out is not written, so
+  an optional field that is absent is not read as 0, and one that is set to 0 is. The file is new and readable by its
+  owner only, in `taps/` of `~/.cache/pynebi` unless `-o FILE` says otherwise, and the command prints the count of
+  messages per topic, received and sent. It ends after `--duration` seconds (600; 0 for no limit) or on Ctrl-C, and
+  also when the link is lost or a write fails, and then it exits with 1. It connects over the direct link with no
+  joystick stream and no video, and sends no joystick frame of the motion layer and nothing under `/cmd/vt/`: its own
+  messages are the three of the connection, `/cmd/common/get_version_req`, `/cmd/robot/sn_req` and
+  `/status/hms/query_active`. The heartbeats of the transport still carry their hold word, as they do for `nebi tools
+  status`, and what the robot does with it is not checked. It is the recording that
+  https://github.com/mmaudet/nebi/issues/75 waits for, and its help and the docstring of `tap.py` say which points it
+  can settle (the unit of a box, the kind flag, the function status, the recording version, what the target list
+  keeps, and whether a snapshot answers the query of the connection), what it cannot (topics that nebi does not list,
+  bit 59, the Detect numbers, standing up with the cable plugged in), the protocol to follow, and that the file may
+  hold network names, addresses and the serial number (not checked), so that it is read before any part of it is
+  posted. Tried on the simulator (#112).
 
 ### Changed
 
@@ -179,6 +195,13 @@ release.
   capabilities of `nebi info`, the shortcut help and the empty album of the cockpit do not mention them, and
   `nebi photo` refuses before it lists anything on the robot's media server. The command, the route and the key P stay
   (#111).
+- nebi-lib: `close()`, a lost link and the hand-off to the home network end a session that sent no joystick frame
+  without one. They sent a neutral frame whatever the session had done, so `nebi tools status` ended with a frame of the
+  motion layer although it had sent none. `MotionController.neutral_at_session_end()` centres the sticks and sends the
+  frame only when the session sent one before, with the stream or with one command, so a session that drove still ends
+  with its neutral frame; `neutral()` is as it was. The heartbeats of the transport carry the hold word in every
+  session, so the simulator's `last_joystick_ts` moves for any client. What the robot does with a session that sends no
+  frame of the motion layer is not checked (#112).
 
 ### Removed
 

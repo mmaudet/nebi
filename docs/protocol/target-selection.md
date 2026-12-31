@@ -85,12 +85,14 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 ## Not checked
 
 - What the LZ100 sends for the width and the height of a box. The reference says fractions of the image. A passive
-  recording of the list, one of the checks that wait for the robot, reads the units. ([comment 5 of issue 10][c5])
+  recording of the list, one of the checks that wait for the robot, reads the units: `nebi tools tap` makes it.
+  ([comment 5 of issue 10][c5] and [issue 112][i112])
 - What 0, 1 and 2 select on `/cmd/tracking/model_switch_cmd`, and what the robot answers (`ret_code` and
   `current_target_type`). The Detect menu stays off until this is checked. ([comment 5 of issue 10][c5])
 - A selection by id with a non-zero id.
 - A person who comes back into view within 4 s of being lost.
-- What the list holds with nobody in view.
+- What the list holds with nobody in view, and whether bit 0 of `reserved_state_flags`, which nebi reads as a pet, is
+  set when an animal is in view: the same recording reads both ([issue 112][i112]).
 - Manual and the cancel of the selection sent together, the cancel before the robot answers Manual: what `nebi stop`,
   `nebi unfollow` and the end of a follow do. ([issue 10][i10] records them one after the other.)
 
@@ -103,3 +105,4 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 [c5]: https://github.com/mmaudet/nebi/issues/10#issuecomment-8246433721
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i111]: https://github.com/mmaudet/nebi/issues/111
+[i112]: https://github.com/mmaudet/nebi/issues/112

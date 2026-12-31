@@ -678,7 +678,8 @@ class AsyncNebiClient:
 
     def _on_ucp_link_lost(self, reason: str) -> None:
         # SAFETY CRITICAL: zero any latched joystick velocity on link loss (also mid-handshake), so nothing resumes.
-        self.motion.neutral()
+        # A session that sent no frame (`nebi tools status`, `nebi tools tap`) has none to cancel, and sends none now.
+        self.motion.neutral_at_session_end()
         self.motion.session_ended()
         if self._closing or not self._connected:
             # Mid-handshake: connect() is still running and will fail/time out on its own; spawning a reconnect
@@ -702,7 +703,8 @@ class AsyncNebiClient:
 
     async def _teardown_session_only(self) -> None:
         await self.system.stop()
-        self.motion.neutral()  # last frame out is neutral, and nothing stale resumes on the next session
+        # Last frame out is neutral, and nothing stale resumes on the next session. A session that sent no frame ends without one.
+        self.motion.neutral_at_session_end()
         await self.motion.stop_joystick_stream()
         await self._close_link()
         await self.config_http.close()

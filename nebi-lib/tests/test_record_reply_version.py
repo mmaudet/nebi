@@ -362,11 +362,12 @@ async def test_on_a_camera_that_does_not_declare_version_2_the_status_ends_the_c
         async with AsyncNebiClient(**sim.client_kwargs()) as robot:
             await camera_that_declares(robot, version)
 
+            # The `state` of a result that the status ends is nebi's own, 1 and 0, as it was before #114 (see `_record_txn`)
             started = await robot.camera.start_recording()
-            assert (started["confirmed_by"], started["recording"]) == ("status", True)
+            assert (started["confirmed_by"], started["state"], started["recording"]) == ("status", 1, True)
 
             stopped = await robot.camera.stop_recording()
-            assert (stopped["confirmed_by"], stopped["recording"]) == ("status", False)
+            assert (stopped["confirmed_by"], stopped["state"], stopped["recording"]) == ("status", 0, False)
         topics = [topic for topic, _msg in received]
         assert sum(topic.endswith("/cmd/camera/record_req") for topic in topics) == 2, "the simulator heard both requests"
         legacy = [

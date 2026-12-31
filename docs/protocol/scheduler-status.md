@@ -24,11 +24,14 @@ About ten times a second, with a robot standing and one person in view. (observe
 - nebi sets `telemetry.is_locked` from this status alone. A status that leaves the field out reads as standing, as a
   number that is missing reads 0, and the refusals of `stand` and of driving read the value as before. (code,
   `_on_status_scheduler_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 114][i114])
-- `/status/function/status` has an `is_locked` field too. The reference does not list that topic, so nothing says that
-  the two agree. nebi keeps the function status's value apart, in `telemetry.function_status_is_locked`, which nothing
-  reads: `nebi state --full` and `telemetry` of `GET /api/status` show it. It is empty until a function status that
-  carries the field arrives, it follows the latest one, so that a status that leaves the field out empties it, and it is
-  empty again when the session ends, as `is_paused` is. The simulator sends no function status. (code,
+- `/status/function/status` has an `is_locked` field too. (code, `FunctionStatusData` in
+  [`function_status.proto`](../../nebi-lib/proto/md/protocol/status/function_status.proto))
+- The [reference][ref] has no entry for that topic, so nothing says that its `is_locked` agrees with the one of the
+  scheduler status. (inferred from a search of the reference for the topic, made on 2026-12-31)
+- nebi keeps the function status's value apart, in `telemetry.function_status_is_locked`, which nothing reads:
+  `nebi state --full` and `telemetry` of `GET /api/status` show it. It is empty until a function status that carries
+  the field arrives, it follows the latest one, so that a status that leaves the field out empties it, and it is empty
+  again when the session ends, as `is_paused` is. The simulator sends no function status. (code,
   `_on_status_function_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `_teardown_session_only` in
   [`client.py`](../../nebi-lib/src/nebi/client.py); [issue 114][i114])
 - `is_paused` is 0 in normal operation and 1 under an emergency stop. (documented, [scheduler status][sched]) It follows
@@ -121,6 +124,7 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
   scheduler status. `nebi state --full` shows both, and the [recording of what the robot sends by
   itself](passive-recording.md) settles it ([issue 114][i114]).
 
+[ref]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md
 [sched]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/scheduler/status
 [req]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide

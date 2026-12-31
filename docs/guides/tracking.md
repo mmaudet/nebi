@@ -31,8 +31,10 @@ seconds later, and says so in a warning. (code, the follow watchdog below)
 
 If it fails, `TARGET_NOT_IN_VIEW` means that the number is not in the list, that the list is older than 2 seconds, or
 that the robot reports that target as lost: nothing is sent then, and the message says which. Run `nebi targets` again,
-or `nebi look --annotate` for a picture with the boxes, their numbers and a grid. `SELECTION_REFUSED` means that the
-robot refused. (code, `lock_target` in `nebi.domains.tracking`; [target selection note](../protocol/target-selection.md))
+which leaves out the entries that the robot reports as lost, or `nebi look --annotate` for a picture with the boxes,
+their numbers and a grid. `SELECTION_REFUSED` means that the robot refused. (code, `lock_target` in
+`nebi.domains.tracking` and `targets` in `nebi_cli.perceive_ops`;
+[target selection note](../protocol/target-selection.md))
 
 On an LZ100, tracking started within half a second of the selection. (observed, 2026-12-19 and 2026-12-20,
 [target selection note](../protocol/target-selection.md))

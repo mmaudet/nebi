@@ -498,7 +498,8 @@ class HmsAlert:
 
     code: str
     instance: int
-    severity: str
+    severity: str  # the word that shows, which `hms_alert` in nebi.telemetry settles
+    table_severity: str  # the word of nebi's fault table for this code, whatever the robot sent
     message_en: str
     recovery_kind: str  # "info" | "auto" | "confirm" | "user" (see catalog/faults.py)
     timestamp: float = field(default_factory=time.time)  # wall time the fault was (last) raised

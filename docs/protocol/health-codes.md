@@ -53,6 +53,24 @@ explained in the [index](README.md).
   sends. A snapshot without `ret_code` counts as a success, as protobuf reads a missing number. (code,
   `_on_status_hms_active_snapshot`, and `HmsActiveSnapshotData` in
   [`hms_active_snapshot.proto`](../../nebi-lib/proto/md/protocol/status/hms_active_snapshot.proto); [issue 113][i113])
+- An event carries one severity number, and a snapshot carries a `severities` list that runs in step with its codes, so
+  the third number goes with the third code. The numbers are 0 for info, 1 for warning, 2 for error and 3 for fatal.
+  (documented, [event][event] and [snapshot][snap]) The user guide has an app vet a snapshot before it relies on it, and
+  the severities are part of what it looks at: a number for each fault, and none above 3. (documented,
+  [user guide][ug-hms])
+- nebi shows the robot's word in `severity` when the fault comes with a number from 0 to 3: the `severity` of an event,
+  or the entry of `severities` at the index of the fault. It shows the word of its own table when the event leaves
+  `severity` out (the field is `optional` in `HmsEventBroadcastData`), when the snapshot's list has no entry at that
+  index, or when the number is above 3. The table's word, `Warning` for a code that the table does not know, is always in
+  `table_severity`, next to it, and the way out (`recovery_kind` and its hint) always comes from the table. A snapshot
+  gives each fault the word of its own entry. It does not keep the number of an earlier event, so a fault that an event
+  raised with a number shows the table's word in a snapshot that has none for it. Since nebi asks for the full list after
+  each event, the word that an event gave a fault can change a moment later, to the snapshot's. The entries of the log of
+  events carry both words. (code, `Severity` in [`faults.py`](../../nebi-lib/src/nebi/catalog/faults.py), `hms_alert`,
+  `_on_status_hms_event_broadcast` and `_on_status_hms_active_snapshot` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), `HmsEventBroadcastData` in
+  [`hms_event_broadcast.proto`](../../nebi-lib/proto/md/protocol/status/hms_event_broadcast.proto), and their tests in
+  [`test_hms_severity.py`](../../nebi-lib/tests/test_hms_severity.py); [issue 115][i115])
 - The robot does not send the full list unless asked. This is what a comment in the code says, with no robot,
   firmware or date. (code, `_schedule_hms_refresh`) When the robot does not answer, the cockpit shows the faults built
   from the events it received since it connected, and says so. (code, `api_hms_refresh` in
@@ -67,9 +85,10 @@ and handled by nebi, and it is not checked on the robot.
 
 - A severity (info, warning, error, fatal) and a way out for each code. The way out is one of four: nothing to do (18
   codes), clears by itself (32), needs an acknowledgement (3) or needs you to fix the cause (5). The public list gives
-  neither. The robot does send a severity with an event and with a list, and nebi ignores it. (code, `FAULTS` and
-  `fault_summary` in [`faults.py`](../../nebi-lib/src/nebi/catalog/faults.py), `hms_alert` in
-  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py))
+  neither. The reference gives an event and a list a severity of their own, and nebi shows that one when it comes. The
+  table's severity is the fallback, and it also stays in `table_severity`. (code, `FAULTS` and `fault_summary` in
+  [`faults.py`](../../nebi-lib/src/nebi/catalog/faults.py), `hms_alert` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); [issue 115][i115])
 - 58 codes in all. Nine are not in the public list: `0xF0010010` (cooling fan), `0xF0010011` (too hot), `0xF0010012`
   (log export in progress), `0xF0040009` and `0xF004000A` (battery wear and failure), `0xF008000C` (obstacle avoidance
   limiting the drive), and `0xF0090002` to `0xF0090004` (lens and camera calibration). They have been in the table since
@@ -96,8 +115,15 @@ and handled by nebi, and it is not checked on the robot.
 
 ## Where nebi differs
 
-- The severity and the way out come from nebi's table, and not from the robot. A robot that reports another severity
-  shows the table's. ([issue 75][i75])
+- The way out comes from nebi's table, and not from the robot. The severity is the robot's word when the fault comes
+  with a number from 0 to 3, and the table's word otherwise, which also stays in `table_severity`. A robot that reports
+  another severity than the table's therefore shows its own, and nebi does not correct it. (code, `hms_alert`;
+  [issue 75][i75], [issue 115][i115])
+- nebi runs none of the user guide's checks on the lists of a snapshot. It does not compare the number of severities with
+  the number of faults, and it does not refuse a number above 3: a snapshot with too few severities, or with such a
+  number, still replaces the active faults, and the faults concerned show the table's word, in `severity` as in
+  `table_severity`. A short `instance_ids` or `module_ids` list reads as 0, as it did before. (documented,
+  [user guide][ug-hms]; code, `_on_status_hms_active_snapshot`; [issue 115][i115])
 - nebi takes an HMS snapshot that leaves out `recovery_state` for a ready one, although the reference wants a snapshot to
   be ready before it clears anything. It logs that the field was absent. (documented, [snapshot][snap]; code,
   `_on_status_hms_active_snapshot`; [issue 113][i113])
@@ -121,6 +147,15 @@ and handled by nebi, and it is not checked on the robot.
   [`zenoh_bus.py`](../../nebi-lib/src/nebi/transport/zenoh_bus.py))
 - What `recovery_state` and `ret_code` hold in the snapshot of an LZ100, and whether the robot sets `recovery_state` at
   all. The recording of `nebi tools tap` shows it: see [recording what the robot sends by itself](passive-recording.md).
+- Which severities an LZ100 sends with its events and in its snapshots, and whether they agree with nebi's table. A fault
+  that the table calls fatal can read another word, and one that the table does not call fatal, an unknown code
+  included, can read fatal. The recording shows the numbers, if a fault is active while the tool runs. ([issue 115][i115])
+- Whether an LZ100 sets `severity` in an event of severity 0 (info), or leaves the field out. nebi reads an event that
+  leaves it out as one without a number of the robot's, and shows the table's word. If the robot's encoder skips a field
+  whose value is 0, an info event would read so, and would show the table's word, whatever it is. (assumption; code,
+  `_on_status_hms_event_broadcast`) The recording keeps a field that a message sets to 0, and leaves out one that it
+  does not set, so it shows which, once the robot sends an event with that number. (code, `message_fields` in
+  [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py))
 - What an LZ100 does when nebi acknowledges a fault.
 - Where the nine extra codes come from.
 - Whether an LZ100 stands up with the charging cable plugged in, and whether `0xF0010004` shows then. nebi refuses to
@@ -141,3 +176,4 @@ and handled by nebi, and it is not checked on the robot.
 [c5]: https://github.com/mmaudet/nebi/issues/10#issuecomment-8246433721
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i113]: https://github.com/mmaudet/nebi/issues/113
+[i115]: https://github.com/mmaudet/nebi/issues/115

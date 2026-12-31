@@ -6,6 +6,7 @@ import math
 import time
 from typing import TYPE_CHECKING
 
+from nebi.catalog.faults import Severity, fault_summary
 from nebi.catalog.registry import CATALOG
 from nebi.types import CameraSubMode, MissionId, RobotPostureState, TargetState
 
@@ -149,8 +150,16 @@ def publish_slow_telemetry(robot: MockNebiRobot) -> None:
         )
 
 
+def _table_severity_number(code: int, instance: int) -> int:
+    """The number of the severity that nebi's fault table gives a fault: 1, "Warning", for a code that it does not know."""
+    return int(Severity.from_word(fault_summary(code, instance)[0]))
+
+
 def publish_hms_event(robot: MockNebiRobot, code: int, instance: int, kind: int) -> None:
-    """Like the robot's health monitor: one /status/hms/event_broadcast per raise (kind 1) / clear (kind 2)."""
+    """Like the robot's health monitor: one /status/hms/event_broadcast per raise (kind 1) / clear (kind 2).
+
+    `severity` is the table's, as a number, so that a simulated fault reads as the table says. What an LZ100 sends in it was not
+    recorded (https://github.com/mmaudet/nebi/issues/115)."""
     if not robot.bus.is_open:
         return
     robot.hms_event_offset += 1
@@ -161,7 +170,7 @@ def publish_hms_event(robot: MockNebiRobot, code: int, instance: int, kind: int)
         fault_code=code & 0xFFFFFFFF,
         instance_id=instance,
         kind=kind,
-        severity=2,
+        severity=_table_severity_number(code, instance),
         timestamp_ms=int(time.time() * 1000),
         state_revision=robot.hms_event_offset,
     )
@@ -189,7 +198,7 @@ def publish_hms_action_request(robot: MockNebiRobot, code: int, instance: int) -
 def publish_hms_snapshot(robot: MockNebiRobot, seq_num: int | None = None, request_id: int = 0) -> None:
     """The active set; like the real robot, only sent as the answer to /status/hms/query_active. The HMS snapshot sets
     `recovery_state` 2 and `ret_code` 0, which `_on_status_hms_active_snapshot` accepts to replace the active faults. What an
-    LZ100 sends in either was not recorded."""
+    LZ100 sends in either was not recorded. `severities` are the table's, as an event's `severity` is (`publish_hms_event`)."""
     if not robot.bus.is_open:
         return
     robot.bus.publish(
@@ -200,7 +209,7 @@ def publish_hms_snapshot(robot: MockNebiRobot, seq_num: int | None = None, reque
         module_ids=[1 for _ in robot.hms_active_codes],
         fault_codes=[c for c, _ in robot.hms_active_codes],
         instance_ids=[i for _, i in robot.hms_active_codes],
-        severities=[2 for _ in robot.hms_active_codes],
+        severities=[_table_severity_number(code, instance) for code, instance in robot.hms_active_codes],
         recovery_state=2,
         ret_code=0,
     )

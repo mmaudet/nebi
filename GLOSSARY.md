@@ -54,8 +54,15 @@ hold of 3 to 5 seconds, and that serves both BLE and Zenoh (`md_ts/__init__.py`,
 **HMS**:
 The robot's health management system, which raises and clears faults, each a code `0xF0MMNNNN` (`MM` is the subsystem;
 the robot may send it split as a module id and a 16-bit code, which nebi joins as `(module_id << 16) | code`) with an
-instance number. nebi's fault table gives each code a severity (Info, Warning, Error, Fatal) and a way of clearing
-(`info`, `auto`, `confirm`, `user`) (`catalog/faults.py`, `telemetry.py`).
+instance number. nebi's fault table gives each code a way of clearing (`info`, `auto`, `confirm`, `user`) and a severity,
+the one that nebi shows when the robot sends none of its own (`catalog/faults.py`, `telemetry.py`).
+
+**Severity**:
+How serious a fault is: Info, Warning, Error or Fatal. Mondo's reference numbers them 0 to 3, in an HMS event and in each
+entry of a snapshot's `severities`. `HmsAlert.severity` is the word of that number when the robot sent one from 0 to 3, and
+the word of nebi's table when it sent none, or one above 3. `HmsAlert.table_severity` is always the table's word, "Warning"
+for a code that the table does not know (`catalog/faults.py` `Severity`, `telemetry.py` `hms_alert`, `types.py` `HmsAlert`,
+`docs/protocol/health-codes.md`).
 
 ### Manual control
 

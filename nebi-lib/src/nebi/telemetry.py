@@ -9,11 +9,11 @@ from __future__ import annotations
 import logging
 import socket as _socket
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from enum import IntEnum
 from typing import Any, TypeVar
 
-from nebi.catalog.faults import RECOVERY_HINTS
+from nebi.catalog.faults import RECOVERY_HINTS, Severity
 from nebi.catalog.registry import CATALOG
 from nebi.domains._base import decode_fixed_str
 from nebi.types import (
@@ -38,6 +38,7 @@ TopicDecoder = Callable[[RobotTelemetrySnapshot, Any], None]
 TOPIC_DECODERS: dict[str, TopicDecoder] = {}
 
 _T = TypeVar("_T")
+_D = TypeVar("_D")
 
 
 def topic_decoder(topic: str) -> Callable[[TopicDecoder], TopicDecoder]:
@@ -60,6 +61,11 @@ def _enum_name(enum_cls: type[IntEnum], value: int, unknown_prefix: str) -> str:
 def _reported(data: Any, field: str, as_type: Callable[[Any], _T]) -> _T | None:
     """An optional field of a status as `as_type` reads it, or None when the status leaves it out: not reported is not 0."""
     return as_type(getattr(data, field)) if data.HasField(field) else None
+
+
+def _entry(values: Sequence[Any], idx: int, default: _D) -> int | _D:
+    """Entry `idx` of one of the parallel lists of a snapshot, or `default` when the list is shorter than the list of codes."""
+    return int(values[idx]) if idx < len(values) else default
 
 
 _SUBMODE_ENUMS: dict[int, tuple[type[IntEnum], str]] = {
@@ -228,21 +234,37 @@ def _epoch_ms(v: int) -> bool:
     return 1_000_000_000_000 <= v < 10_000_000_000_000
 
 
-def hms_alert(code: int, instance: int, *, module_id: int = 0, source: str = "snapshot", ts: float | None = None) -> HmsAlert:
+def hms_alert(
+    code: int,
+    instance: int,
+    *,
+    module_id: int = 0,
+    robot_severity: int | None = None,
+    source: str = "snapshot",
+    ts: float | None = None,
+) -> HmsAlert:
     """Decode one fault into an `HmsAlert` via the fault table (`catalog/faults.py`).
 
     Supports both full 32-bit fault codes (`0xF0MMNNNN`) and split `(module_id, 16-bit fault_code)`
     per the official SDK formula `complete_code = (module_id << 16) | fault_code`.
+
+    The severity that shows is the robot's, when it sent a number from 0 to 3 (`robot_severity`, see `Severity`), and the word of
+    nebi's table when it sent none, or one outside that range. `table_severity` is always the table's word, and `recovery_kind`
+    always comes from the table. The number belongs to the message that reports the fault: a snapshot does not take the number
+    of an earlier event (https://github.com/mmaudet/nebi/issues/115, and `docs/protocol/health-codes.md`).
     """
     full_code = int(code) & 0xFFFFFFFF
     if 0 < full_code <= 0xFFFF and int(module_id) > 0:
         full_code = ((int(module_id) & 0xFFFF) << 16) | full_code
     decoded = CATALOG.decode_hms(full_code, int(instance))
     rk = decoded["recovery_kind"]
+    table_severity = decoded["severity"]
+    robot = Severity.from_robot(robot_severity)
     return HmsAlert(
         code=decoded["code"],
         instance=int(instance),
-        severity=decoded["severity"],
+        severity=robot.word if robot is not None else table_severity,
+        table_severity=table_severity,
         message_en=decoded["message_en"],
         recovery_kind=rk,
         timestamp=ts if ts is not None else time.time(),
@@ -265,7 +287,9 @@ def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
     `recovery_state` is `optional`, so its absence shows. An HMS snapshot that leaves it out is read as ready, and the decoder
     logs that the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the
     absence would leave a robot that never sets the field with no way to show a fault that was already active at connection.
-    A missing `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113)."""
+    A missing `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113).
+
+    A fault's severity is the entry of `severities` at its own index, or none when the list is shorter: see `hms_alert`."""
     recovery_state = _reported(d, "recovery_state", int)
     if recovery_state is None:
         logger.info("HMS snapshot without recovery_state (the field was absent): read as 2, ready")
@@ -279,12 +303,13 @@ def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
     codes = list(d.fault_codes)
     insts = list(d.instance_ids)
     mods = list(d.module_ids)
+    sevs = list(d.severities)
     firsts = list(d.first_assert_ts)
     prev = {(a.code, a.instance): a for a in t.hms_alerts}
     alerts: list[HmsAlert] = []
     for idx, fcode in enumerate(codes):
-        inst = int(insts[idx]) if idx < len(insts) else 0
-        alert = hms_alert(int(fcode), inst, module_id=int(mods[idx]) if idx < len(mods) else 0)
+        inst = _entry(insts, idx, 0)
+        alert = hms_alert(int(fcode), inst, module_id=_entry(mods, idx, 0), robot_severity=_entry(sevs, idx, None))
         old = prev.get((alert.code, alert.instance))
         if old is not None:
             alert.timestamp = old.timestamp
@@ -297,12 +322,15 @@ def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
 
 @topic_decoder("/status/hms/event_broadcast")
 def _on_status_hms_event_broadcast(t: RobotTelemetrySnapshot, d: Any) -> None:
+    """One fault event: a cleared one removes the fault, any other kind raises it.
+
+    `severity` is `optional`: an event that leaves it out gives `hms_alert` no number, which is not a 0."""
     code = int(d.fault_code) & 0xFFFFFFFF
     inst = int(d.instance_id)
     kind = int(d.kind)
     ts_ms = int(d.timestamp_ms)
     ts = ts_ms / 1000.0 if _epoch_ms(ts_ms) else time.time()  # robot clock may be unsynced / monotonic
-    alert = hms_alert(code, inst, module_id=int(d.module_id), source="event", ts=ts)
+    alert = hms_alert(code, inst, module_id=int(d.module_id), robot_severity=_reported(d, "severity", int), source="event", ts=ts)
     action = "cleared" if kind == HMS_KIND_CLEAR else "raised"
     key = (alert.code, alert.instance)
     rest = [a for a in t.hms_alerts if (a.code, a.instance) != key]
@@ -315,6 +343,7 @@ def _on_status_hms_event_broadcast(t: RobotTelemetrySnapshot, d: Any) -> None:
         "instance": inst,
         "kind": kind,
         "severity": alert.severity,
+        "table_severity": alert.table_severity,
         "message": alert.message_en,
         "module_id": int(d.module_id),
         "offset": int(d.offset),

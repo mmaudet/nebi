@@ -1,11 +1,11 @@
 """An entry that the robot reports as lost (`target_state` 2) is neither listed, drawn nor clickable on the page.
 
-See https://github.com/mmaudet/nebi/issues/114. Mondo Robotics' reference (https://github.com/Mondo-Robotics/Beni-SDK) gives
-`target_state` 2 to the selected target that was lost, and `lock_target` refuses such an entry. The simulator never loses a
-target by itself, and the page gets its telemetry from a server of its own, so each test hands the page a list of targets that
-carries a lost entry, and reads what the page does with it. The page replaces its telemetry many times a second, so each call
-does its work in one synchronous step: it gives the page the list, reads what the page shows, and puts back any telemetry
-that it replaced.
+See https://github.com/mmaudet/nebi/issues/114. A `target_state` of 2 is the selected target after the robot lost it (Mondo
+Robotics' reference, https://github.com/Mondo-Robotics/Beni-SDK), and `lock_target` refuses such an entry. The simulator never
+loses a target by itself, and the page gets its telemetry from a server of its own, so each test hands the page a list of
+targets that carries a lost entry, and reads what the page does with it. The page replaces its telemetry many times a second,
+so each call does its work in one synchronous step: it gives the page the list, reads what the page shows, and puts back any
+telemetry that it replaced.
 """
 
 from __future__ import annotations

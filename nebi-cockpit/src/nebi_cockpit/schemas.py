@@ -170,7 +170,10 @@ class TrajectoryPlayBody(_Body):
 
 
 class LockTargetBody(_Body):
-    target_id: int = Field(description="The `target_id` of one of the `telemetry.targets`.")
+    target_id: int = Field(
+        description="The `target_id` of one of the `telemetry.targets` that the robot does not report as lost "
+        "(`target_state` 2): a lost one is refused with `TARGET_NOT_IN_VIEW`."
+    )
     # the point that was clicked: with two targets of the same id, the nearest one is taken
     x: float | None = None
     y: float | None = None

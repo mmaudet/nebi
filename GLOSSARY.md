@@ -61,9 +61,19 @@ instance number. nebi's fault table gives each code a severity (Info, Warning, E
 
 **Joystick word**:
 The 64-bit word that carries the whole manual control state: the sticks, roll, body height, jump, flip, posture command
-and speed gear, the pause bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it as the
-8-byte payload of UCP channel 0, which the robot publishes to `/cmd/rc/joystick`, or publishes it on that topic itself
-when no UCP session is open (`types.py`, `transport/ucp.py`, `domains/motion.py`).
+and speed gear, the pause bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it as the 8-byte payload
+of UCP channel 0, or publishes it on `/cmd/rc/joystick` itself when no UCP session is open. A docstring of upstream's code
+says that the robot publishes the words of channel 0 to `/cmd/rc/joystick`, which nobody checked on an LZ100 (`types.py`,
+`transport/ucp.py` `send_heartbeat_probe`, `domains/motion.py`).
+
+**Frame of the motion layer**:
+A joystick word that `MotionController` hands to the transport, by `UcpEndpointSession.send_joystick_word` or, with no UCP
+session, on `/cmd/rc/joystick`: a stick, a stand or a fold, a stunt, a pause, or the neutral frame that ends a session that
+sent a frame before. The transport's own heartbeats and acknowledgements are not frames of this layer. They carry the hold
+word in every session, with the stand/fold bit at the last value that nebi sent to this robot and the pause bit at 0, so a
+session that sends no frame still sends words, and those can stand up, fold or unpause a robot that something else changed
+since. The simulator does all three, and nobody checked it on an LZ100 (`domains/motion.py` `send_joystick_once` and
+`neutral_at_session_end`, `transport/ucp.py`, `docs/protocol/joystick-word.md`).
 
 **Stand/fold latch**:
 Bit 59 of the joystick word, a latched switch and not a button: a 0 to 1 edge folds the robot, a 1 to 0 edge stands it
@@ -258,3 +268,11 @@ started with `--allow-maintenance` (`nebi-cockpit/src/nebi_cockpit/deps.py`).
 services they share. It runs inside the user's cockpit or inside the standalone daemon that `nebi up` starts, so that the
 command line shares the cockpit's one robot link, and every motion it runs is bounded and ends with the sticks at neutral
 (`nebi-cli/src/nebi_cli/runtime.py`, `nebi-cli/src/nebi_cli/daemon.py`).
+
+**Tap**:
+`nebi tools tap`, the command that records what the robot sends by itself: one JSON line for each message, with its
+arrival time, its topic, its sequence number and the fields that it sets, in a file that only its owner can read. It sends
+no command of its own: no joystick stream, no video, no frame of the motion layer and nothing under `/cmd/vt/`, and its
+only messages are the three queries of the connection. It is not read-only all the same, since the heartbeats of the
+transport still carry the hold word, so it must run only on a robot that nothing else has changed since nebi last sent to
+it (`nebi-cli/src/nebi_cli/tap.py`, `docs/protocol/passive-recording.md`).

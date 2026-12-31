@@ -179,12 +179,31 @@ class MotionController(DomainController):
     def neutral(self) -> int:
         """Centre all sticks (lx, ly, rx, ry, roll). Updates the latched state even while disconnected, so nothing
         resumes after a reconnect; sends immediately when a link is up. Also ends a timed turn."""
-        self._end_turn("stopped" if self._link_is_up() else "link_lost")
-        self._zero_axes()
+        self._centre()
         try:
             return self.send_joystick_once()
         except Exception:  # offline / bus closed: the latched state is what matters
             return 0
+
+    def neutral_at_session_end(self) -> int:
+        """`neutral()` for the end of a session (`close()`, a lost link, a hand-off to another link): the sticks are centred in
+        every case, and the closing neutral frame goes out only if this session sent a frame. That is nebi's reasoning, and
+        nobody checked it on a robot: the closing frame ends what this layer started, and a session that sent no frame of this
+        layer started nothing with it, so a session that only listens (`nebi tools status`, `nebi tools tap`) ends without any,
+        as it began. What the robot does with a session that sends no frame is not checked either
+        (https://github.com/mmaudet/nebi/issues/10). Returns the frame's sequence number, 0 when none went out.
+
+        The transport's own heartbeats are not frames of this layer: they carry the hold word until the link is closed
+        (`UcpEndpointSession.send_heartbeat_probe`), with the stand or fold value that nebi last sent to this robot."""
+        if self._baseline_sent:
+            return self.neutral()
+        self._centre()
+        return 0
+
+    def _centre(self) -> None:
+        """End a timed turn and centre every axis, which sends nothing."""
+        self._end_turn("stopped" if self._link_is_up() else "link_lost")
+        self._zero_axes()
 
     def _zero_axes(self) -> None:
         """Centre every motion axis (both sticks and body roll)."""

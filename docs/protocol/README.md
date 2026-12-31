@@ -13,7 +13,8 @@ link to them and never copy from them: each fact is written here in our own word
 - [Camera sub-modes and mission acknowledgement](camera-sub-modes.md): Manual, Spotlight, Follow, and what the robot's
   answer to a request proves.
 - [Selecting a target](target-selection.md): the three ways to select, how to cancel, what the robot reports back.
-- [The joystick word](joystick-word.md): the 64-bit number that drives the robot, its pause bit and its stand/fold bit.
+- [The joystick word](joystick-word.md): the 64-bit number that drives the robot, its pause bit and its stand/fold bit,
+  and the words that a session sends when it does not drive.
 - [Scheduler status](scheduler-status.md): the topic that says which mode the robot is in, and whether it stands.
 - [Health codes](health-codes.md): how a fault code is built, what nebi's table adds, how a fault clears.
 - [Recordings](recordings.md): starting and stopping one, and the one that a hand gesture starts.
@@ -23,6 +24,8 @@ link to them and never copy from them: each fact is written here in our own word
   anti-rollback fuses it burns, how an update reaches a robot, and what nobody checked.
 - [Carried state](carried-state.md): how nebi can tell that the robot is lifted, carried or shoved, from its pitch, roll
   and speed, where the limits come from, and what nobody checked.
+- [Recording what the robot sends by itself](passive-recording.md): the protocol of `nebi tools tap`, which starts with a
+  precondition, what a session sends when it drives nothing, and what the file can settle.
 
 ## How a fact is written
 

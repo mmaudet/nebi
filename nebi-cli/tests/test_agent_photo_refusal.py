@@ -6,8 +6,8 @@ no error. nebi sends none, and nobody has checked it on an LZ100 (https://github
 so that whoever asks for a photo is told why there is none. The guide, the examples of the command and the capabilities that
 `nebi info` lists no longer offer one.
 
-The command lists the photos on the robot's media server before it asks the camera for one: that is a read over HTTP, which these
-tests do not watch. What they watch is what the robot is sent on the bus, where a request for a photo would go.
+The command refuses first: it neither asks the camera nor lists anything on the robot's media server. The tests watch what the
+simulator is sent: a command for the camera on the bus, and a request for its media over HTTP.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 import nebi.sim.robot as sim_robot
 from nebi_cli import spec as S
@@ -26,12 +27,26 @@ from nebi_cli.cli import build_parser
 from nebi_cli.daemon import create_agent_app
 
 
+class SeenPaths:
+    """ASGI wrapper noting the path of every HTTP request that reaches the simulator's HTTP app."""
+
+    def __init__(self, app: ASGIApp, paths: list[str]) -> None:
+        self.app = app
+        self.paths = paths
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            self.paths.append(scope["path"])
+        await self.app(scope, receive, send)
+
+
 @dataclass
 class Daemon:
-    """The daemon on the simulator, and the topics that the simulator received."""
+    """The daemon on the simulator, the topics that the simulator received and the paths of the HTTP requests that it got."""
 
     http: TestClient
     received: list[str]
+    requested: list[str]
 
     def __call__(self, command: str, **args: Any) -> dict[str, Any]:
         return dict(self.http.post("/agent/call", json={"command": command, "args": args}).json())
@@ -39,26 +54,32 @@ class Daemon:
     def camera_commands(self) -> list[str]:
         return [topic for topic in self.received if topic.startswith("/cmd/camera/")]
 
+    def media_requests(self) -> list[str]:
+        return [path for path in self.requested if path.startswith("/media/")]
+
 
 @pytest.fixture()
 def daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[Daemon]:
     received: list[str] = []
+    requested: list[str] = []
     dispatch = sim_robot.dispatch_app_topic
+    build_http_app = sim_robot.build_http_app
 
     def recording(robot: Any, topic: str, msg: Any, seq: int) -> None:
         received.append(topic)
         dispatch(robot, topic, msg, seq)
 
     monkeypatch.setattr(sim_robot, "dispatch_app_topic", recording)
+    monkeypatch.setattr(sim_robot, "build_http_app", lambda robot: SeenPaths(build_http_app(robot), requested))
     app, _runtime = create_agent_app(port=0)
     with TestClient(app) as http:
-        session = Daemon(http, received)
+        session = Daemon(http, received, requested)
         assert session("connect", sim=True)["ok"]
         yield session
 
 
 @pytest.mark.parametrize("args", [{}, {"download": "./shot.jpg"}])
-def test_photo_refuses_with_the_reason_of_the_reference_and_sends_no_camera_command(daemon: Daemon, args: dict[str, str]) -> None:
+def test_photo_refuses_with_the_reason_of_the_reference_and_sends_nothing_to_the_simulator(daemon: Daemon, args: dict[str, str]) -> None:
     r = daemon("photo", **args)
 
     assert r["ok"] is False
@@ -68,6 +89,7 @@ def test_photo_refuses_with_the_reason_of_the_reference_and_sends_no_camera_comm
     assert "no photo handler" not in r["error"]["message"]  # what an LZ110 did on V26.10.28 is not known of the LZ100
     assert "/api/video/snapshot.jpg" in r["error"]["hint"]
     assert daemon.camera_commands() == []
+    assert daemon.media_requests() == []  # no listing of the photos on the robot either
 
 
 def test_the_guide_no_longer_offers_a_photo() -> None:

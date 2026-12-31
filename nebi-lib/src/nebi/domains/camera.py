@@ -7,7 +7,7 @@ import contextlib
 import logging
 import math
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from nebi.catalog.registry import CATALOG, CameraProfileSpec
 from nebi.domains._base import DomainController, decode_fixed_str, int_fields
@@ -132,7 +132,7 @@ class CameraController(DomainController):
         """Publish one `CameraUnifiedCmd` (headerless; unset fields are sent as explicit zeros by the transport)."""
         return self._bus.publish("/cmd/camera/unified_cmd", cmd_type=int(cmd_type), **fields)
 
-    async def take_photo(self, raw: bool = False) -> int:
+    async def take_photo(self, raw: bool = False) -> NoReturn:
         """Always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`: nebi sends no still-photo request.
 
         Mondo Robotics' reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`,

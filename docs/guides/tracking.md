@@ -118,7 +118,7 @@ Not checked on a robot:
 - The watchdog: [issue 10][i10] records no page closed and no `nebi follow` killed on a robot. It does not say either
   whether `nebi follow`, `nebi track`, `nebi unfollow` and `nebi stop` were used. They ran on the simulator for this
   guide.
-- What the Detect and Positioning menus of the Follow tab do. See
+- What the Detect and Positioning menus of the Follow tab do. The Detect menu is off in the page until it is checked. See
   [Where nebi differs](../protocol/target-selection.md#where-nebi-differs).
 
 [i10]: https://github.com/mmaudet/nebi/issues/10

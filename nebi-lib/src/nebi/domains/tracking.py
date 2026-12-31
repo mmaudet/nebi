@@ -243,7 +243,12 @@ class TrackingController(DomainController):
         return await self.update_tracking_param(param_id=2, value=1.0 if enabled else 0.0, timeout=timeout)
 
     async def switch_target_type(self, target_type: int, timeout: float = 2.0) -> dict[str, Any]:
-        """Switch detector target type (`TrackingStatus.target_type`: `0=person`, `1=dog`)."""
+        """Ask the robot to look for another type of target, with `/cmd/tracking/model_switch_cmd`.
+
+        That topic is not in the reference (see the head of this module), so what 0, 1 and 2 select was not checked on a robot
+        (https://github.com/mmaudet/nebi/issues/75). The `target_type` of the tracking status is another matter: the reference
+        gives it numbers of its own, and nobody checked that this command takes the same ones.
+        """
         return await self._request_ints(
             "/cmd/tracking/model_switch_cmd",
             "/cmd/tracking/model_switch_cmd_ack",

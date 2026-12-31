@@ -52,9 +52,13 @@ FAULTS: dict[int, FaultSpec] = {
     0xF0010001: FaultSpec("Warning", INFO, "Internal storage is running out; delete or move media."),
     0xF0010002: FaultSpec("Warning", INFO, "SD card is running out of space; delete or move media."),
     0xF0010003: FaultSpec("Error", AUTO, "Storage is mounted over USB; some functions are paused."),
-    0xF0010004: FaultSpec("Error", AUTO, "Charging cable plugged in; standing up is blocked."),
+    # 0xF0010004 and 0xF0010006 say what the public list says and no more: Mondo's reference does not say that charging blocks
+    # standing up or that a battery under 10% restricts driving. `stand()` refuses a robot that charges and is locked on nebi's
+    # own rule (ROBOT_CHARGING_LOCKED), and whether an LZ100 stands up with the cable plugged in is a check on
+    # https://github.com/mmaudet/nebi/issues/10.
+    0xF0010004: FaultSpec("Error", AUTO, "Charging through a wired connection."),
     0xF0010005: FaultSpec("Warning", AUTO, "Battery under 25%; jumps are restricted."),
-    0xF0010006: FaultSpec("Warning", AUTO, "Battery under 10%; driving is restricted."),
+    0xF0010006: FaultSpec("Warning", AUTO, "Battery under 10%."),
     0xF0010007: FaultSpec("Error", USER, "Available space on current storage is below 1 GiB."),
     0xF0010008: FaultSpec("Error", AUTO, "SD card removed during recording."),
     0xF0010009: FaultSpec("Error", INFO, "Robot is powering off."),

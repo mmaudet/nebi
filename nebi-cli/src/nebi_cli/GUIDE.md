@@ -111,8 +111,7 @@ React to the world without polling hard:
     # event types: target_appeared, target_lost, posture_changed, mission_changed, fault_raised,
     # fault_cleared, battery_low, docked_changed, charging_changed, connected_changed, degraded_changed...
 
-Take and fetch a photo:
-    nebi photo --download ./photo.jpg            # full-resolution, stored on the robot as well
+Take a picture:
     nebi look -o ./quick.jpg                     # instant low-res frame from the live stream
 
 Express yourself:
@@ -221,7 +220,7 @@ Examples: `posture=BALANCING`, `battery<20`, `targets>=1`, `docked=true,charging
 - `drive` closes the loop on wheel odometry when available (`feedback: "odometry"`), otherwise it
   estimates by time (`feedback: "dead_reckoning"` + warning).
 - `turn` is timed open-loop (about ±15%). For precise alignment, turn in small steps and re-look.
-- `look` is the live stream (≈640–960 px wide); `photo` is full resolution but slower.
+- `look` is the live stream (≈640–960 px wide).
 - `track` returns at once and keeps nothing alive: the lock is released after 2 s unless a cockpit page is open on the
   daemon's server, a `nebi follow` runs, or `POST /api/control/heartbeat` arrives at least every 2 s (its reply warns of it).
   `follow` sends those heartbeats itself, so it ends within 2 s when it is killed or frozen (frozen while it starts: 2 s

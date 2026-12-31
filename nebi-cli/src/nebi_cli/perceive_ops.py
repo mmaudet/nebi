@@ -313,7 +313,7 @@ class PerceiveCommands(CommandGroup):
             "capabilities": {
                 "drive": "forward/backward/strafe, yaw, ~0-2 m/s",
                 "posture": "stand/sit, height 8-14cm, jump, flips",
-                "camera": "gimbal pitch, photo, video, zoom, live FPV",
+                "camera": "gimbal pitch, video, zoom, live FPV",
                 "vision": "person/pet detection, tracking, Spotlight (the camera keeps a target in frame)",
                 "dock": "autonomous return-to-dock & charging",
                 "led_eyes": bool(t.led_direct_supported),

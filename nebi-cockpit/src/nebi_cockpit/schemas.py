@@ -202,7 +202,10 @@ class SoundEffectBody(_Body):
 
 
 class TargetTypeBody(_Body):
-    value: UInt32 = Field(description="The cockpit's page sends 0 for people and pets, 1 for people only, 2 for pets only.")
+    value: UInt32 = Field(
+        description="The type of target to look for. The command that takes it, `/cmd/tracking/model_switch_cmd`, is not in "
+        "Mondo's reference, so what 0, 1 and 2 select was not checked."
+    )
 
 
 class GameStartBody(_Body):

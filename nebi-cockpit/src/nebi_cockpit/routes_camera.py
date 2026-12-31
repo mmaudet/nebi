@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
-from nebi.domains.camera import ZOOM_MAX_X, ZOOM_MIN_X
+from nebi.domains.camera import PHOTO_REFUSAL_REASON, ZOOM_MAX_X, ZOOM_MIN_X
 from nebi_cockpit.deps import ClientDep, ManagerDep
 from nebi_cockpit.errors import error_responses
 from nebi_cockpit.schemas import (
@@ -48,10 +48,15 @@ async def api_video_mjpeg(manager: ManagerDep) -> StreamingResponse:
 # --- Camera ---
 
 
-@camera.post("/photo", responses=error_responses("CAMERA_PHOTO_UNSUPPORTED"))
+@camera.post(
+    "/photo",
+    responses=error_responses("CAMERA_PHOTO_UNSUPPORTED"),
+    description=f"Always refused. {PHOTO_REFUSAL_REASON} Whether an LZ100 acts on that command was not checked "
+    "(https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip.",
+)
 async def api_photo(client: ClientDep) -> dict[str, Any]:
-    """Always refused: nebi asks for no still photo, because an older firmware ignored that request. Whether yours does was not
-    checked (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip."""
+    """Refuse a photo: `take_photo` always raises. The description of the route, in the API page, is made from the same
+    `PHOTO_REFUSAL_REASON` as the error that it raises."""
     return {"ok": True, "seq": await client.camera.take_photo()}
 
 

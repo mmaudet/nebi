@@ -2,69 +2,25 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from nebi_cli import spec as S
 from nebi_cli.errors import CACHE_DIR, AgentError
 from nebi_cli.registry import Args, CommandGroup, command
 
-if TYPE_CHECKING:
-    from nebi.client import AsyncNebiClient
-
 logger = logging.getLogger(__name__)
 
-PHOTO_LIST_WAIT_S = 8.0  # how long `photo` waits for the new file to show up in the media list
 MEDIA_KEEP = ("file_id", "filename", "file_type", "size_bytes", "duration_s", "created_at", "width", "height")
-
-
-def _files(listing: dict[str, Any]) -> list[dict[str, Any]]:
-    """Media list replies carry `files` (newer firmware) or `items`."""
-    return [f for f in (listing.get("files", []) or listing.get("items", [])) if isinstance(f, dict)]
-
-
-async def _photo_ids(c: AsyncNebiClient) -> set[Any]:
-    try:
-        return {f.get("file_id") for f in _files(await c.media.list_files(limit=20, file_type="photo"))}
-    except Exception:  # listing may need auth on some firmwares: then every listed file counts as new
-        logger.debug("media list failed", exc_info=True)
-        return set()
 
 
 class CameraCommands(CommandGroup):
     @command("photo")
     async def photo(self, a: Args) -> dict[str, Any]:
-        c = self.client()
-        warnings: list[str] = a["_warnings"]
-        before = await _photo_ids(c)
-        await c.camera.take_photo()
-        new: dict[str, Any] | None = None
-        deadline = time.monotonic() + PHOTO_LIST_WAIT_S
-        while time.monotonic() < deadline:
-            await asyncio.sleep(0.5)
-            try:
-                lst = await c.media.list_files(limit=20, file_type="photo")
-            except Exception:
-                logger.debug("media list failed", exc_info=True)
-                break
-            fresh = [f for f in _files(lst) if f.get("file_id") not in before]
-            if fresh:
-                new = fresh[0]
-                break
-        res: dict[str, Any] = {"captured": True, "file": new}
-        if new is None:
-            warnings.append("Photo command sent but the new file did not show up in the media list (yet).")
-            res["summary"] = "photo taken (file not listed yet)"
-        else:
-            res["summary"] = f"photo taken: {new.get('filename') or new.get('file_id')}"
-            if a.get("download") and new.get("file_id"):
-                p = await c.media.save_file(new["file_id"], Path(a["download"]))
-                res["downloaded"] = str(p.resolve())
-                res["summary"] += f", saved to {res['downloaded']}"
-        return res
+        # `take_photo` always raises CAMERA_PHOTO_UNSUPPORTED. It comes first, before anything is listed on the robot's media
+        # server, so that nothing is sent to the robot, and `--download` is refused with the same answer: there is no photo to save.
+        await self.client().camera.take_photo()
 
     @command("record")
     async def record(self, a: Args) -> dict[str, Any]:

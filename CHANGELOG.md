@@ -172,6 +172,13 @@ release.
   30.0, roll 0.0 degrees)).`, and the text of an unknown carried state, with the hint of `CARRIED_UNKNOWN`, names `nebi up
   --carried-source` and says that it only tells when the robot is carried. The idle life still does body moves only when
   the carried state is known to be not carried, which nebi's own source never says (#107).
+- nebi-cockpit: the Detect menu of the Follow tab is off, with a title that says it is not verified. The topic that it
+  sends is not in Mondo's reference, and what 0, 1 and 2 select was not checked. The route and the command still send
+  the number that they are given (#111).
+- nebi-cli and nebi-cockpit: photos are no longer offered. The guide of `nebi`, the examples of `nebi photo`, the
+  capabilities of `nebi info`, the shortcut help and the empty album of the cockpit do not mention them, and
+  `nebi photo` refuses before it lists anything on the robot's media server. The command, the route and the key P stay
+  (#111).
 
 ### Removed
 
@@ -226,6 +233,30 @@ release.
 - nebi-ai: its tests no longer save pictures of the simulator in `~/.cache/pynebi/snapshots`, where `nebi look` keeps
   the real robot's. They use a folder of their own, removed when the run ends. nebi-ai is frozen (ADR 0001): the change
   is in its tests only, as an exception (#89).
+- nebi-lib: the hint of `RECORD_STATE_UNCONFIRMED` says that the outcome is unknown and that the robot may take up to
+  80 s to answer, as Mondo's reference says of a request that times out. It said to retry once, where the reference asks
+  that neither the request nor its opposite is sent again automatically. The hint now tells the caller to watch
+  `recording` and to send nothing again until it is stable, which is nebi's own advice and not the reference's. The
+  hints of the rejected requests are as they were (#111).
+- nebi-lib: the texts of the faults `0xF0010004` and `0xF0010006` are "Charging through a wired connection." and
+  "Battery under 10%.", the meaning that the public list gives. They added that standing up is blocked and that driving
+  is restricted, which no document says. `stand()` still refuses a robot that charges and is locked, with
+  `ROBOT_CHARGING_LOCKED`, and whether an LZ100 stands up with the cable plugged in was not checked (#111).
+- nebi-lib, nebi-cli and nebi-cockpit: the refusal of a still photo, `CAMERA_PHOTO_UNSUPPORTED`, gives one reason,
+  `PHOTO_REFUSAL_REASON`: Mondo's reference lists the still-photo command as reserved and not yet active, so the robot
+  would neither take the photo nor report an error. It said that the camera has no photo handler, which only an undated
+  comment about one LZ110 supports. The error and the route give that reason, the Photo button of the cockpit names the
+  reference, and the README of nebi-lib no longer says that there are no still photos on LZ110 firmware (#111).
+- nebi-lib and nebi-cockpit: the docstring of `switch_target_type`, the description of the body of
+  `POST /api/tracking/target_type` and the description of the route gave the numbers of the tracking status to the
+  command, and labels that nobody had checked. They say that Mondo's reference does not list the topic and that what 0,
+  1 and 2 select was not checked (#111).
+- The protocol notes say that the width and the height of a box are fractions of the image, as the reference gives them,
+  where `target-selection.md` said that the reference gives pixels, and put what an LZ100 sends under "Not checked".
+  `joystick-word.md` says that the raise before the lowering of bit 59 does nothing on a folded robot, whichever the
+  robot follows, and that the answer to "level or change" would only let `stand` drop it (an assumption). The notes on
+  recordings and health codes follow the code, and the note on recordings says which part of the hint of
+  `RECORD_STATE_UNCONFIRMED` is the reference's and which is nebi's own advice (#111).
 
 ### Security
 

@@ -20,7 +20,8 @@ def app_client(monkeypatch, tmp_path):
 
 def test_media_listing_and_status(app_client) -> None:
     app, client = app_client
-    app.state.manager.simulator.capture_photo()  # firmware has no photo command; seed one directly
+    # nebi sends no photo request (Mondo's reference lists the command as reserved), so a photo is seeded in the simulator
+    app.state.manager.simulator.capture_photo()
     status = client.get("/api/media/status").json()
     assert status["ok"] and status["state"] == "ok" and status["stats"]["photos"] >= 2
 

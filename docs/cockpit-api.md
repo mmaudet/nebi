@@ -369,13 +369,14 @@ Errors:
 
 ### `POST /api/tracking/target_type`
 
-Choose what the robot looks for. In the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers
-this command takes was not checked (https://github.com/mmaudet/nebi/issues/75).
+Choose what the robot looks for. The command that this route sends, `/cmd/tracking/model_switch_cmd`, is not in Mondo's
+reference, so what its numbers select was not checked (https://github.com/mmaudet/nebi/issues/75). Mondo's reference
+gives 0 for a person and 1 for a dog only in the robot's status. The cockpit's page keeps its Detect menu off.
 
 Body:
 
-- `value`: integer, 0 to 4294967295, required. The cockpit's page sends 0 for people and pets, 1 for people only, 2 for
-  pets only.
+- `value`: integer, 0 to 4294967295, required. The type of target to look for. The command that takes it,
+  `/cmd/tracking/model_switch_cmd`, is not in Mondo's reference, so what 0, 1 and 2 select was not checked.
 
 ### `GET /api/tracking/pnl_mode`
 
@@ -456,8 +457,9 @@ The live video as MJPEG (`multipart/x-mixed-replace`), for a viewer that cannot 
 
 ### `POST /api/camera/photo`
 
-Always refused: nebi asks for no still photo, because an older firmware ignored that request. Whether yours does was not
-checked (https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip.
+Always refused. Mondo's reference lists the still-photo command as reserved and not yet active: the robot would neither
+take the photo nor report an error, so nebi does not send it. Whether an LZ100 acts on that command was not checked
+(https://github.com/mmaudet/nebi/issues/75). Use `/api/video/snapshot.jpg`, or record a clip.
 
 Errors:
 

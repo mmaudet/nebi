@@ -163,7 +163,7 @@
             <button data-view="camera" class="active">Camera</button>
           </div>
           <div class="btn-row toolbar-capture">
-            <button class="btn btn-primary" id="btn-photo" disabled title="Still photos are not supported by this robot firmware (camera has no photo capture). Record a clip, or grab a live frame via /api/video/snapshot.jpg."><svg class="i"><use href="#i-camera"/></svg> Photo</button>
+            <button class="btn btn-primary" id="btn-photo" disabled title="nebi sends no still-photo request: Mondo's reference lists the command as reserved. Record a clip, or grab a live frame via /api/video/snapshot.jpg."><svg class="i"><use href="#i-camera"/></svg> Photo</button>
             <button class="btn btn-record" id="btn-record" title="Start / stop recording (R)"><span class="rec-icon"></span> <span id="btn-record-txt">Record</span></button>
             <button class="btn btn-light btn-icon" id="btn-highlight" title="Tag a highlight in the active recording (H)"><svg class="i"><use href="#i-star"/></svg></button>
             <button class="btn btn-light btn-icon" id="btn-unlock-target" title="Unlock tracked target (U)"><svg class="i"><use href="#i-unlock"/></svg></button>
@@ -357,7 +357,7 @@
             <div class="grid-2">
               <div class="field">
                 <label for="select-target-type">Detect</label>
-                <select id="select-target-type" class="select">
+                <select id="select-target-type" class="select" disabled title="Not verified: Mondo's reference does not list the command that this menu sends, and what its values select was not checked on a robot.">
                   <option value="0">People + pets</option>
                   <option value="1">People only</option>
                   <option value="2">Pets only</option>
@@ -858,7 +858,6 @@
           <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Yaw</dd>
           <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Gimbal pitch</dd>
           <dt><kbd>T</kbd></dt><dd>Hold to talk (intercom)</dd>
-          <dt><kbd>P</kbd></dt><dd>Take photo</dd>
           <dt><kbd>R</kbd></dt><dd>Start / stop recording</dd>
           <dt><kbd>H</kbd></dt><dd>Mark highlight</dd>
           <dt><kbd>U</kbd></dt><dd>Unlock target</dd>

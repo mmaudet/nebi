@@ -49,10 +49,11 @@ and handled by nebi, and it is not checked on the robot.
   (log export in progress), `0xF0040009` and `0xF004000A` (battery wear and failure), `0xF008000C` (obstacle avoidance
   limiting the drive), and `0xF0090002` to `0xF0090004` (lens and camera calibration). They have been in the table since
   the first commit of the upstream project, and nothing records where they come from. (code, `FAULTS`)
-- A short consequence in the text of three codes. `0xF0010005` says jumps are restricted, which the reference says too.
-  (documented, [camera modes][guide]) `0xF0010004` says that standing up is blocked while the cable is plugged in, and
-  `0xF0010006` says that driving is restricted below 10 %. The reference says neither of these two: for the battery it
-  says that jumps and flips are off below 10 %. (code, `FAULTS`)
+- A short consequence in the text of one code. `0xF0010005` says jumps are restricted, which the reference says too.
+  (documented, [camera modes][guide]) The texts of `0xF0010004` and `0xF0010006` say what the public list says and no
+  more: charging through a wired connection, and a battery under 10 %. No document says that charging blocks standing
+  up, and for the battery the reference says that jumps and flips are off, and nothing of driving. (documented,
+  [fault list][hms] and [camera modes][guide]; code, `FAULTS` and its test)
 
 ## How a fault clears
 
@@ -71,13 +72,16 @@ and handled by nebi, and it is not checked on the robot.
 
 - The severity and the way out come from nebi's table, and not from the robot. A robot that reports another severity
   shows the table's. ([issue 75][i75])
-- The texts of `0xF0010004` and `0xF0010006` go further than the public list. ([issue 75][i75])
 
 ## Not checked
 
 - Whether an LZ100 sends each fault as one number or as two.
 - What an LZ100 does when nebi acknowledges a fault.
 - Where the nine extra codes come from.
+- Whether an LZ100 stands up with the charging cable plugged in, and whether `0xF0010004` shows then. nebi refuses to
+  stand up a robot that charges and is locked, with `ROBOT_CHARGING_LOCKED`, which is its own rule: the reference does
+  not say that charging blocks standing up. (code, `stand` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) The check waits for the robot. ([comment 5 of issue 10][c5])
 
 [hms]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/hms-fault-codes.en.md
 [event]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/event_broadcast
@@ -85,4 +89,5 @@ and handled by nebi, and it is not checked on the robot.
 [query]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/query_active
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
 [i10]: https://github.com/mmaudet/nebi/issues/10
+[c5]: https://github.com/mmaudet/nebi/issues/10#issuecomment-8246433721
 [i75]: https://github.com/mmaudet/nebi/issues/75

@@ -132,7 +132,10 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   [`ws_routes.py`](../../nebi-cockpit/src/nebi_cockpit/ws_routes.py); [issue 72][i72])
 - The reference words bit 59 as a request. nebi's code treats a change of the bit as the trigger, and raises it for a
   moment before it lowers it. (code, comments in `stand` and `sit`) Whether the LZ100 follows the level or the change
-  was not recorded. ([issue 75][i75])
+  was not recorded. ([issue 75][i75]) On a folded robot, the raise before the lowering does nothing, whichever it follows:
+  a raised bit asks for a fold and the robot is folded already. The answer would only let `stand` drop the raise, which
+  it could if the robot follows the level and could not if it follows the change. (assumption; code, `stand` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py))
 
 ## Not checked
 

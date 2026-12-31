@@ -111,6 +111,22 @@ def test_stand_refuses_without_fresh_posture():
     assert ei.value.code == "POSTURE_UNKNOWN"
 
 
+def test_stand_refuses_a_robot_that_charges_and_is_locked_and_sends_nothing():
+    """nebi's own rule, which Mondo's reference does not give: whether an LZ100 stands up with the cable plugged in is a check
+    that waits for the robot (https://github.com/mmaudet/nebi/issues/10). The text of `0xF0010004` no longer says that standing
+    up is blocked, and `stand()` still refuses."""
+    tel = RobotTelemetrySnapshot()
+    tel.charging = True
+    tel.is_locked = True
+    tel.robot_state_ts = time.monotonic()  # a posture report that is fresh, so that the refusal is not POSTURE_UNKNOWN
+    m, ucp = _controller(tel)
+    m.joystick.stand_up_fold = True  # folded
+    with pytest.raises(NebiError) as ei:
+        asyncio.run(m.stand())
+    assert ei.value.code == "ROBOT_CHARGING_LOCKED"
+    assert ucp.words == []
+
+
 def test_telemetry_defaults_are_not_fabricated():
     t = RobotTelemetrySnapshot()
     assert t.posture_name == "UNKNOWN" and t.robot_state == -1 and t.wifi_ssid == "" and t.serial_number == ""

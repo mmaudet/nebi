@@ -25,8 +25,8 @@ export async function loadTrajectories() {
 
 // ---------------------------------------------------------------- camera
 
-// Still photos: the robot firmware has no photo capture (button is disabled in index.html); the API answers 501
-// CAMERA_PHOTO_UNSUPPORTED with a hint, which `post` toasts if the button is ever re-enabled.
+// Still photos: nebi sends no photo request (Mondo's reference lists the command as reserved), and the button is disabled in
+// index.html. The API answers 501 CAMERA_PHOTO_UNSUPPORTED with a hint, which `post` toasts if the button is ever re-enabled.
 on("btn-photo", "click", () => post("/api/camera/photo", {}, "Photo saved to album"));
 on("btn-record", "click", async () => {
   if (!state.recording) {

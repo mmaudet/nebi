@@ -6,8 +6,9 @@ the buttons and the commands. How the statuses and sources are written is explai
 
 ## The list of targets
 
-- The list holds at most 5 targets. Each has an id from 0 to 255, the centre of its box (0 to 1, from the top left of
-  the image) and a state: candidate, tracked or lost. (documented, [target data][data])
+- The list holds at most 5 targets. Each has an id from 0 to 255, the centre of its box, the width and the height of
+  the box, and a state: candidate, tracked or lost. The centre, the width and the height are fractions of the image, from
+  0 to 1, the centre counted from the top left. (documented, [target data][data])
 - With one person in view, the list arrives at least 17 times a second. With nobody in view: not recorded. (observed,
   LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
 - When the person walks out of view, the list keeps their last entry for about 4 s, with a box that no longer moves.
@@ -58,29 +59,35 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 - A non-zero `result` raises `SELECTION_REFUSED`. (code, `lock_target`)
 - The answer to a cancel is not checked: nobody tried what the robot says when nothing is selected. (code,
   `unlock_target`)
+- It reads the width and the height of a box as fractions of the image, as the reference gives them. The cockpit's click
+  test uses them so, and `nebi targets` guesses a distance from the height (`distance_estimated` is true). (code,
+  `_on_data_tracking_target_data` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py))
 
 ## Where nebi differs
 
-- The size of a box. The reference gives `width` and `height` in pixels. nebi reads them as fractions of the image: the
-  cockpit's click test uses them so, and `nebi targets` guesses a distance from the height (`distance_estimated` is
-  true). (code, `_on_data_tracking_target_data` in
-  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py)) What the LZ100 sends was not checked. ([issue 75][i75])
 - The kind of a target. nebi calls a target a pet when bit 0 of `reserved_state_flags` is set. The reference says to
   ignore those flags. This is an assumption, and nobody checked it on a robot. (code, same function;
   [issue 75][i75])
 - A person who left the image stays in the list for 4 s, with a frozen box, and nebi's test of the age of the list does
   not reject that entry. Nobody tried to select it. (assumption; observed for the list, see above;
   [issue 75][i75])
-- The Detect menu of the Follow tab sends 0, 1 or 2 on `/cmd/tracking/model_switch_cmd`, a topic that the reference does
-  not list. Its labels are "People + pets" for 0, "People only" for 1 and "Pets only" for 2. The reference reports the
-  type of a tracked target as 0 for a person and 1 for a dog, and so does the docstring of `switch_target_type`.
-  (documented, [tracking status][status]; code, `switch_target_type` in
-  [`tracking.py`](../../nebi-lib/src/nebi/domains/tracking.py) and the `select-target-type` menu in
-  [`index.html`](../../nebi-cockpit/src/nebi_cockpit/static/index.html)) Not checked on a robot.
-  ([issue 75][i75])
+- The Detect menu of the Follow tab. It sent 0, 1 or 2 on `/cmd/tracking/model_switch_cmd`, a topic that the reference
+  does not list, and called them "People + pets", "People only" and "Pets only". Those labels were nebi's guess. The only
+  type that the reference gives is in the tracking status: 0 for a person and 1 for a dog.
+  (documented, [tracking status][status]) The menu is now off in the page, with a title that says it is not verified,
+  and `switch_target_type`, its route and the body of the route say that nobody checked what 0, 1 and 2 select. The
+  simulator reads 0 as all, 1 as people and 2 as pets, and puts that number in the target type of its own tracking
+  status, which is nebi's choice too. (code, `switch_target_type` in
+  [`tracking.py`](../../nebi-lib/src/nebi/domains/tracking.py), the `select-target-type` menu in
+  [`index.html`](../../nebi-cockpit/src/nebi_cockpit/static/index.html) and `target_type_filter` in
+  [`robot.py`](../../nebi-lib/src/nebi/sim/robot.py); [issue 75][i75] and [issue 111][i111]) Not checked on a robot.
 
 ## Not checked
 
+- What the LZ100 sends for the width and the height of a box. The reference says fractions of the image. A passive
+  recording of the list, one of the checks that wait for the robot, reads the units. ([comment 5 of issue 10][c5])
+- What 0, 1 and 2 select on `/cmd/tracking/model_switch_cmd`, and what the robot answers (`ret_code` and
+  `current_target_type`). The Detect menu stays off until this is checked. ([comment 5 of issue 10][c5])
 - A selection by id with a non-zero id.
 - A person who comes back into view within 4 s of being lost.
 - What the list holds with nobody in view.
@@ -93,4 +100,6 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 [status]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/tracking/status
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
 [i10]: https://github.com/mmaudet/nebi/issues/10
+[c5]: https://github.com/mmaudet/nebi/issues/10#issuecomment-8246433721
 [i75]: https://github.com/mmaudet/nebi/issues/75
+[i111]: https://github.com/mmaudet/nebi/issues/111

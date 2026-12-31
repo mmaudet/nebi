@@ -7,7 +7,7 @@ import contextlib
 import logging
 import math
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from nebi.catalog.registry import CATALOG, CameraProfileSpec
 from nebi.domains._base import DomainController, decode_fixed_str, int_fields
@@ -28,6 +28,12 @@ RECORD_ACTION_START = 1  # camera service record txn: (action - 1) <= 1 accepted
 RECORD_ACTION_STOP = 2  # 2 = stop (legacy trigger path maps "not start" to 2 as well)
 ZOOM_MIN_X = 1.0  # camera service accepts zoom_data 10..20 (tenths)
 ZOOM_MAX_X = 2.0
+
+# Why `take_photo` refuses. It is written once: the message of the error is this text, and the cockpit's route says it too.
+PHOTO_REFUSAL_REASON = (
+    "Mondo's reference lists the still-photo command as reserved and not yet active: the robot would neither take the photo "
+    "nor report an error, so nebi does not send it."
+)
 
 
 def _request_id_ms(bits: int) -> int:
@@ -109,7 +115,7 @@ class CameraController(DomainController):
 
     @property
     def photo_supported(self) -> bool:
-        """False: this firmware's camera has no still-photo capture (see `take_photo`)."""
+        """False: nebi sends no still-photo request (see `take_photo`)."""
         return False
 
     def _on_camera_status(self, _topic: str, msg: Any, _seq: int) -> None:
@@ -132,16 +138,18 @@ class CameraController(DomainController):
         """Publish one `CameraUnifiedCmd` (headerless; unset fields are sent as explicit zeros by the transport)."""
         return self._bus.publish("/cmd/camera/unified_cmd", cmd_type=int(cmd_type), **fields)
 
-    async def take_photo(self, raw: bool = False) -> int:
-        """Still-photo capture is NOT available on this firmware: always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`.
+    async def take_photo(self, raw: bool = False) -> NoReturn:
+        """Always raises `NebiError(CAMERA_PHOTO_UNSUPPORTED)`, with `PHOTO_REFUSAL_REASON` as its message.
 
-        The camera's `CameraUnifiedCmd` handling ignores the CAPTURE bit (only zoom, highlight, EIS,
-        profile, RAW debug dump and legacy record/exposure) and the camera reports `cur_snap_width=0`. Grab a frame
-        from the live video stream instead (cockpit: `GET /api/video/snapshot.jpg`) or record a short clip.
+        nebi sends no still-photo request. It would be `cmd_type` 0x0001 of `/cmd/camera/unified_cmd` (Mondo Robotics' reference,
+        https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), and nobody has checked it on an LZ100. Upstream's
+        own reading of an LZ110 on V26.10.28, with no date, was that its camera has no still-photo handler (the "Firmware facts"
+        comment above) and reports `cur_snap_width=0`. Grab a frame from the live video stream instead (cockpit:
+        `GET /api/video/snapshot.jpg`) or record a short clip.
         """
         raise NebiError(
             "CAMERA_PHOTO_UNSUPPORTED",
-            "Still-photo capture is not supported by this robot firmware (the camera has no photo handler).",
+            PHOTO_REFUSAL_REASON,
             stage="camera",
             recoverable=False,
             hint="Save a frame from the live video stream instead (cockpit: GET /api/video/snapshot.jpg), "
@@ -209,7 +217,10 @@ class CameraController(DomainController):
             "RECORD_STATE_UNCONFIRMED",
             f"Recording {verb} was sent but neither a reply nor the camera status confirmed it within {timeout:.1f}s.",
             stage="camera",
-            hint="Watch telemetry `recording` (camera status rec_state); retry once if it did not change.",
+            # The unknown outcome and the 80 s come from Mondo's reference (`record_req`), which asks only that the request or its
+            # opposite is not sent again automatically. The rest of the hint is nebi's own advice, decided on issue 75.
+            hint="The outcome is unknown: the robot may take up to 80 s to answer. Watch telemetry `recording` "
+            "(camera status rec_state), and send nothing again until it is stable.",
             details={"action": action, "request_id": request_id, "was_recording": was_recording},
         )
 

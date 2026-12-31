@@ -187,8 +187,9 @@ async def api_follow_mode(body: FollowModeBody, client: ClientDep) -> dict[str, 
 
 @tracking.post("/target_type")
 async def api_target_type(body: TargetTypeBody, client: ClientDep) -> dict[str, Any]:
-    """Choose what the robot looks for. In the robot's status, 0 is a person and 1 a dog, says Mondo's reference. Which numbers
-    this command takes was not checked (https://github.com/mmaudet/nebi/issues/75)."""
+    """Choose what the robot looks for. The command that this route sends, `/cmd/tracking/model_switch_cmd`, is not in the
+    reference, so what its numbers select was not checked (https://github.com/mmaudet/nebi/issues/75). The reference gives 0 for
+    a person and 1 for a dog only in the robot's status. The cockpit's page keeps its Detect menu off."""
     return await client.tracking.switch_target_type(body.value)
 
 

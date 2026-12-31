@@ -253,10 +253,10 @@ def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
     when its `recovery_state` is 2 (ready), or absent, and its `ret_code` is 0 (success). Any other one, an empty one included,
     leaves the set as it was and logs a warning with both values.
 
-    `recovery_state` is `optional`, so its absence shows. A snapshot that leaves it out is read as ready, and the decoder logs
-    that the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the absence
-    would leave a robot that never sets the field with no way to show a fault that was already active at connection. A missing
-    `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113)."""
+    `recovery_state` is `optional`, so its absence shows. An HMS snapshot that leaves it out is read as ready, and the decoder
+    logs that the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the
+    absence would leave a robot that never sets the field with no way to show a fault that was already active at connection.
+    A missing `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113)."""
     recovery_state = _reported(d, "recovery_state", int)
     if recovery_state is None:
         logger.info("HMS snapshot without recovery_state (the field was absent): read as 2, ready")

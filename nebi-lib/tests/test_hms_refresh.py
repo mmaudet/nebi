@@ -28,7 +28,7 @@ async def wait_until(predicate: Callable[[], object], timeout: float = 3.0, inte
     return True
 
 
-def queries_that_failed(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+def failed_query_log_entries(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
     """The (level, text) of what the client logged about a query of the active faults that failed."""
     return [
         (record.levelname, record.getMessage())
@@ -47,12 +47,12 @@ async def test_a_refresh_whose_query_fails_logs_a_warning_and_leaves_the_active_
     caplog.set_level(logging.DEBUG, logger="nebi.client")
     try:
         async with AsyncNebiClient(**sim.client_kwargs()) as robot:  # the refresh of the connection asks 0.3 s later
-            sim.inject_hms_fault("0xF0080003", 0)  # an event: the fault is known although no snapshot comes
+            sim.inject_hms_fault("0xF0080003", 0)  # an event: the fault is known although no HMS snapshot comes
             assert await wait_until(lambda: [alert.code for alert in robot.telemetry.hms_alerts] == ["0xF0080003"])
 
-            assert await wait_until(lambda: queries_that_failed(caplog), timeout=8.0)  # the query waits 2 s for an answer
+            assert await wait_until(lambda: failed_query_log_entries(caplog), timeout=8.0)  # the query waits 2 s for an answer
 
-            [(level, text)] = queries_that_failed(caplog)
+            [(level, text)] = failed_query_log_entries(caplog)
             assert level == "WARNING"
             assert "timed out after 2.0s" in text  # the error
             assert "rest on events alone" in text
@@ -75,7 +75,7 @@ async def test_a_query_that_ends_because_the_client_closes_stays_at_debug_level(
         async with AsyncNebiClient(**sim.client_kwargs()):
             await asyncio.wait_for(asked.wait(), timeout=5.0)  # the query is out, and nobody answers it
         # the closing of the client ends the query that waits, and the refresh says so
-        assert await wait_until(lambda: queries_that_failed(caplog))
-        assert [level for level, _text in queries_that_failed(caplog)] == ["DEBUG"]
+        assert await wait_until(lambda: failed_query_log_entries(caplog))
+        assert [level for level, _text in failed_query_log_entries(caplog)] == ["DEBUG"]
     finally:
         await sim.stop()

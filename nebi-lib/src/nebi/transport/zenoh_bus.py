@@ -51,9 +51,13 @@ HEADERLESS_TOPICS = frozenset(
         "/cmd/led/ctrl_oneway",
         "/cmd/hms/action_request",
         "/cmd/hms/action_response",
-        # These two rest on Mondo's reference alone (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`,
-        # "Protobuf Framing"), which lists them among the one-way messages that must omit `header` completely. Not confirmed
-        # on hardware: nobody recorded what an LZ100 does with either, with a header or without one (issue 113).
+        # Mondo's documents class these two as one-way messages, which have no paired response, and say that the firmware
+        # rejects a `header` on such a message, an empty one included. Both the quick start of the protocol reference and the
+        # user guide name these two topics in their lists of such messages:
+        # https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#3-application-messages-datachannel
+        # https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/MONDO%20SDK%20User%20Guide.en.md#331-outer-envelope
+        # Not confirmed on hardware: nobody has checked what an LZ100 does with either, with a header or without one
+        # (https://github.com/mmaudet/nebi/issues/113).
         "/status/hms/query_active",
         "/cmd/rc/joystick_calib_req",
     }

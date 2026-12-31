@@ -63,8 +63,9 @@ def test_led_and_hms_action_response_are_headerless():
 
 @pytest.mark.asyncio
 async def test_the_hms_query_goes_without_a_header():
-    """Mondo's reference lists /status/hms/query_active among the one-way messages that must omit `header` (not confirmed on an
-    LZ100: https://github.com/mmaudet/nebi/issues/113)."""
+    """In Mondo's reference this query is a one-way message, and such a message carries no `header` at all
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). Not checked on an LZ100:
+    https://github.com/mmaudet/nebi/issues/113."""
     bus = _bus()
     system = SystemController(bus, config_http=None, ota_http=None)  # the query needs neither HTTP client
     with pytest.raises(NebiRpcTimeoutError):  # a fake session never answers
@@ -81,8 +82,9 @@ async def test_the_hms_query_goes_without_a_header():
 
 @pytest.mark.asyncio
 async def test_the_joystick_calibration_request_goes_without_a_header():
-    """Mondo's reference lists /cmd/rc/joystick_calib_req among the one-way messages that must omit `header` (not confirmed on an
-    LZ100: https://github.com/mmaudet/nebi/issues/113)."""
+    """In Mondo's reference the calibration request is a one-way message, and such a message carries no `header` at all
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). Not checked on an LZ100:
+    https://github.com/mmaudet/nebi/issues/113."""
     bus = _bus()
     await MotionController(bus).calibrate_joystick(action=2, receiver_type=7, receiver_index=0x11)
     key, raw = bus._session.puts[-1]
@@ -92,7 +94,8 @@ async def test_the_joystick_calibration_request_goes_without_a_header():
 
 
 def test_a_request_of_the_same_family_as_the_calibration_still_carries_its_sequence_number():
-    """The two topics are listed one by one: a paired request of the same family keeps the number that pairs it with its answer."""
+    """The two topics are listed one by one: a paired request of the same family keeps the number that pairs it with its
+    answer."""
     bus = _bus()
     bus.publish("/cmd/rc/vibration_get_req", receiver_type=7, receiver_index=1)
     key, raw = bus._session.puts[-1]

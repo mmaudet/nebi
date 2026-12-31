@@ -373,9 +373,9 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "photo",
         "camera",
-        "Take a full-resolution photo on the robot's storage; optionally download it.",
-        (Arg("download", "path", "Also download the new photo to this local path."),),
-        ("nebi photo", "nebi photo --download ./shot.jpg"),
+        "Refused with CAMERA_PHOTO_UNSUPPORTED: the reference marks the take-photo command reserved. Use `look` or `record`.",
+        (Arg("download", "path", "Ignored: nothing is taken."),),
+        (),
         timeout_s=45.0,
     ),
     Cmd(

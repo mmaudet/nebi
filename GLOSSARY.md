@@ -161,10 +161,12 @@ flag for it. Only the simulator ties the two, by reporting the flag at 1 in sub-
 `docs/protocol/scheduler-status.md`).
 
 **Target**:
-A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id and a box in image
-coordinates from 0 to 1. `lock_target` takes the id of one of them and selects it by the position of its box, and
-`lock_point` selects a point in the video; `unlock_target` cancels the selection (`types.py` `DetectedTarget`,
-`domains/tracking.py`).
+A person or pet that the robot's vision reports on `/data/tracking/target_data`, with an id, a box in image
+coordinates from 0 to 1 and a state: 0 an ordinary candidate, 1 the target that the user selected, 2 that target lost.
+`lock_target` takes the id of one of them and selects it by the position of its box, and `lock_point` selects a point in
+the video; `unlock_target` cancels the selection. An entry in state 2 counts as not in view: `lock_target` refuses it,
+`nebi follow` skips it and the cockpit neither lists, draws nor lets a click select it (`types.py` `DetectedTarget`
+and `TARGET_STATE_LOST`, `domains/tracking.py`, `docs/protocol/target-selection.md`).
 
 **Telemetry snapshot**:
 The client's live copy of the robot's state, `RobotTelemetrySnapshot`, which a decoder registered for each topic updates

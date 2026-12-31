@@ -102,9 +102,9 @@ It settles six of the points of [issue 75][i75] that depend on what an LZ100 sen
   ignore those flags. (code, same function; documented, [target data][data]) The recording shows the flags of each
   entry, but only an animal in view shows whether a pet sets the bit: a person alone says nothing of it.
 - The function status. Whether `/status/function/status` arrives, and what its fields hold, next to
-  `/status/scheduler/status`. nebi also takes `is_locked` from the function status, a topic that the reference does not
-  list. (code, `_on_status_function_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); see
-  [scheduler status](scheduler-status.md))
+  `/status/scheduler/status`. The reference does not list that topic. nebi keeps its `is_locked` apart from the one of
+  the scheduler status, and reads it nowhere. (code, `_on_status_function_status` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py); see [scheduler status](scheduler-status.md))
 - The recording version. Whether `/status/camera/status` carries field 27, `record_response_version`, and which value:
   0 is not declared, 1 admits a request without doing it and 2 does it. (documented; see [recordings](recordings.md))
 - The severity of a fault. What the robot sends in `severity` of an event and in `severities` of a snapshot, against the

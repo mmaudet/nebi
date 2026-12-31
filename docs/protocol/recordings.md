@@ -26,9 +26,25 @@ explained in the [index](README.md).
 ## What nebi does
 
 - It sends action 1 or 2 with a new request id, and waits for 6 s (start) or 8 s (stop). It stops waiting when a reply
-  to this request has result 0, or when the camera status shows the wanted state. A late reply to an earlier request
-  is ignored. (code, `_record_txn`, `start_recording` and `stop_recording` in
+  to this request says that the action is done, or when the camera status shows the wanted state. A late reply to an
+  earlier request is ignored. (code, `_record_txn`, `start_recording` and `stop_recording` in
   [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py))
+- A reply says that the action is done only when the camera declared version 2 in its status, the result is 0 and the
+  state of the reply is the one that ends the action: recording (2) after a start, idle (0) after a stop. The version is
+  the one of the latest camera status, and a status that leaves the field out declares nothing, so a new connection
+  starts with none. A reply that leaves the state out does not count. (code, `_reply_says_done` and
+  `_on_camera_status` in [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py); the version and the states:
+  documented, [answer][rsp] and [camera status][status]; a reply without a state: assumption, since the reference
+  defines success by the state)
+- Any other reply with result 0 is not taken for a confirmation: nebi logs it once at info level with the version and
+  the state, does not change what it believes the camera is doing, and goes on waiting for the camera status. A status
+  that shows the wanted state ends the call. Without one in time, the call raises `RECORD_STATE_UNCONFIRMED`, whose
+  details then also hold `record_response_version` and `reply_state`. (code, `_record_txn`; [issue 114][i114])
+- nebi has no path for version 1: it sends `record_req` and never the older command that the reference has the caller
+  send after the admission for that version. (code, `_record_txn`, `start_recording` and `stop_recording`; documented,
+  [request][req]) On a camera of version 1, a start would end on the camera status if that camera records on the
+  request alone, and in `RECORD_STATE_UNCONFIRMED` if it waits for the older command. (assumption: the reference says
+  that this version only admits the request, and nobody tried a camera of version 1)
 - A result other than 0 raises `RECORD_START_REJECTED` or `RECORD_STOP_REJECTED`, unless the status already shows the
   wanted state. No reply and no status in time raises `RECORD_STATE_UNCONFIRMED`. (code, `_record_txn`)
 - The hint of `RECORD_STATE_UNCONFIRMED` says that the outcome is unknown and that the robot may take up to 80 s to
@@ -81,16 +97,20 @@ explained in the [index](README.md).
 
 ## Where nebi differs
 
-- nebi counts a result of 0 as done. It reads neither the `state` of the answer nor the declared version. (code,
-  `_record_txn`) On a version 1 camera, nebi would report a start that was only admitted, and it never sends the older
-  command. Which version an LZ100 declares was not recorded. ([issue 75][i75])
+- Until [issue 114][i114], nebi counted a result of 0 as done, whatever the `state` of the answer and the declared
+  version, so that on a camera of version 1 it would have reported a start that was only admitted. It now counts it only
+  as the reference says for version 2, and leaves every other case to the camera status (see "What nebi does"). Which
+  version an LZ100 declares was not recorded. (code, `_record_txn`; [issue 75][i75])
 - nebi sends no photo request, and the reference lists a command for one. The reference marks it reserved and not yet
   active, so the robot would give no error either way. Whether an LZ100 takes a photo with it was not checked.
   (documented, [camera command][unified]; [issue 75][i75])
 
 ## Not checked
 
-- Which recording version the LZ100 declares, and whether `nebi record start` and `stop` work on it.
+- Which recording version the LZ100 declares, and whether `nebi record start` and `stop` work on it. The
+  [passive recording](passive-recording.md) shows the version. With version 1, whether the camera records on the
+  request alone, or waits for the older command that nebi does not send.
+- What state the answer of an LZ100 carries after a start and after a stop, and whether it leaves the state out.
 - Whether a setting turns the gesture recording off.
 - Which poses start it, and whether it belongs to the robot's own interaction layer (`ego_active` in the
   [scheduler status](scheduler-status.md)).
@@ -101,4 +121,5 @@ explained in the [index](README.md).
 [status]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/camera/status
 [unified]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/camera/unified_cmd
 [i75]: https://github.com/mmaudet/nebi/issues/75
+[i114]: https://github.com/mmaudet/nebi/issues/114
 [c1]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7875957580

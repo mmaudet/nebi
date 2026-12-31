@@ -129,6 +129,19 @@ release.
   topics that nebi does not list, bit 59, the Detect numbers or standing up with the cable plugged in. The command says
   when it ends that the file may hold private details, so that it is read before any part of it is posted. Tried on the
   simulator (#112).
+- nebi-lib, nebi-cockpit and nebi-cli: the telemetry keeps `function_status_is_locked`, the `is_locked` of
+  `/status/function/status`, a topic that Mondo's reference does not list. It is null until a function status that
+  carries the field arrives, follows the latest status (one that leaves the field out empties it) and is null again when
+  the session ends. Nothing reads it: `telemetry` of `GET /api/status` has it and `nebi state --full` shows it, so that
+  the passive recording of `nebi tools tap` can be compared with `is_locked`. The simulator sends no function status
+  (#114).
+- nebi-lib: `DetectedTarget.target_state`, the state that the robot gives an entry of `/data/tracking/target_data`: 0 an
+  ordinary candidate, 1 the target that the user selected, 2 that target lost (`TARGET_STATE_LOST`). It reads 0 when the
+  entry leaves the state out. `telemetry.targets` of `GET /api/status` has it; `nebi targets` does not show it (#114).
+- nebi-lib: the simulator declares `record_response_version` 2 in its camera status, and answers a recording request
+  with the state 2 after a start and 0 after a stop. `MockNebiRobot.record_response_version` sets the version, or leaves
+  it out with `None`, and a box that a test gives the simulator with a `"target_state"` of its own is sent with that
+  state, which is how a test makes the robot report a lost entry. The simulator never loses a target by itself (#114).
 
 ### Changed
 
@@ -208,6 +221,30 @@ release.
   with its neutral frame; `neutral()` is as it was. The heartbeats of the transport carry the hold word in every
   session, so the simulator's `last_joystick_ts` moves for any client. What the robot does with a session that sends no
   frame of the motion layer is not checked (#112).
+- nebi-lib: `telemetry.is_locked` comes from the scheduler status alone, as Mondo's reference defines it. The function
+  status used to write it too, so that whichever of the two topics arrived last decided it; its value now goes to
+  `function_status_is_locked`, which nothing reads. A scheduler status that leaves `is_locked` out still reads as
+  standing, and the refusals of `stand()` and of driving read `is_locked` as before. For beni-voice, which reads
+  `telemetry.is_locked` from `GET /api/status`: that value is now the scheduler status's alone, and a robot that sends
+  a function status with another `is_locked` no longer flips it. What an LZ100 sends on the function status was not
+  recorded (#114).
+- nebi-lib: a recording start or stop ends on the reply to its request only when the camera declared
+  `record_response_version` 2 in its status and the reply has `ret_code` 0 and the state that the reference gives for
+  that version: 2 (recording) after a start, 0 (idle) after a stop. Any other reply with `ret_code` 0 is logged once and
+  leaves the call waiting for the camera status, and without a status that shows the wanted state in time the call
+  raises `RECORD_STATE_UNCONFIRMED`, whose details then also hold `record_response_version` and `reply_state`. Such a
+  reply does not change what nebi believes the camera is doing, so a highlight is still refused while the latest camera
+  status says that nothing records. Every reply with `ret_code` 0 used to count as done, whatever the version and the
+  state, which on a camera of version 1 reported a start that was only admitted. nebi has no path for version 1: it
+  never sends the older command that the reference has the caller send after the admission. The other `ret_code`
+  values are as they were. Which version an LZ100 declares was not recorded (#114).
+- nebi-lib, nebi-cli and nebi-cockpit: an entry that the robot reports as lost, `target_state` 2, is not in view for
+  selection. `lock_target` raises `TARGET_NOT_IN_VIEW` for it, with a message that says the robot reported it lost, and
+  sends nothing; `nebi follow` picks the person to lock among the entries that are not lost, and answers `NO_TARGET`
+  when all are; the cockpit leaves it out of the list of targets, draws no box for it, and takes a click on its box for
+  a click on the picture. `nebi targets`, `nebi look` and `nebi state --full` still list every entry, without its state,
+  and the count in `nebi state` includes it. What state the entry of a person who left the image carries during its 4 s
+  was not recorded, so nothing says that this hides that entry (#114).
 
 ### Removed
 

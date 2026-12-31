@@ -9,6 +9,8 @@ the buttons and the commands. How the statuses and sources are written is explai
 - The list holds at most 5 targets. Each has an id from 0 to 255, the centre of its box, the width and the height of
   the box, and a state: candidate, tracked or lost. The centre, the width and the height are fractions of the image, from
   0 to 1, the centre counted from the top left. (documented, [target data][data])
+- The state is 0 for an ordinary candidate, 1 for the target that the user selected and 2 for that target lost.
+  (documented, [target data][data])
 - With one person in view, the list arrives at least 17 times a second. With nobody in view: not recorded. (observed,
   LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10])
 - When the person walks out of view, the list keeps their last entry for about 4 s, with a box that no longer moves.
@@ -57,6 +59,17 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 - When it selects a target, a list older than 2 s counts as "nothing in view", and `TARGET_NOT_IN_VIEW` answers. At 17
   lists a second or more, an older list is not what the robot sees now. (code, `TARGET_LIST_MAX_AGE_S`)
 - A non-zero `result` raises `SELECTION_REFUSED`. (code, `lock_target`)
+- It keeps the state of each entry, which reads 0 when the entry leaves it out. An entry in state 2 is not in view for
+  `lock_target`: `TARGET_NOT_IN_VIEW` answers, with a message that says that the robot reported the target lost, and
+  nothing is sent. When two entries share an id, the nearest to the point, or the first, is taken among those that are
+  not lost. (code, `lock_target` and `_on_data_tracking_target_data`; [issue 114][i114])
+- `nebi follow` picks the person to lock among the entries that are not lost, and answers `NO_TARGET` when every entry
+  is, with nothing sent. The cockpit leaves a lost entry out of its list of targets, draws no box for it, and takes a
+  click on its box for a click on the picture, which selects the point. `nebi targets`, `nebi look` and `nebi state
+  --full` still list every entry, without its state, and the count in `nebi state` includes it. The commands that look
+  at a person, and the events, read the list as they did. (code, `follow` in
+  [`locomotion_ops.py`](../../nebi-cli/src/nebi_cli/locomotion_ops.py) and `targetsInView` in
+  [`core.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/core.js); [issue 114][i114])
 - The answer to a cancel is not checked: nobody tried what the robot says when nothing is selected. (code,
   `unlock_target`)
 - It reads the width and the height of a box as fractions of the image, as the reference gives them. The cockpit's click
@@ -68,9 +81,11 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 - The kind of a target. nebi calls a target a pet when bit 0 of `reserved_state_flags` is set. The reference says to
   ignore those flags. This is an assumption, and nobody checked it on a robot. (code, same function;
   [issue 75][i75])
-- A person who left the image stays in the list for 4 s, with a frozen box, and nebi's test of the age of the list does
-  not reject that entry. Nobody tried to select it. (assumption; observed for the list, see above;
-  [issue 75][i75])
+- A person who left the image stays in the list for 4 s, with a frozen box. nebi's test of the age of the list does not
+  reject that entry, and its test of the state rejects it only if the robot marks it lost, with state 2. What state
+  that entry carries was not recorded, and nobody tried to select it. A rule for a box that does not move waits for the
+  passive recording of the list. (assumption; observed for the list, see above; [issue 75][i75],
+  [issue 112][i112] and [issue 114][i114])
 - The Detect menu of the Follow tab. It sent 0, 1 or 2 on `/cmd/tracking/model_switch_cmd`, a topic that the reference
   does not list, and called them "People + pets", "People only" and "Pets only". Those labels were nebi's guess. The only
   type that the reference gives is in the tracking status: 0 for a person and 1 for a dog.
@@ -90,6 +105,10 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 - What 0, 1 and 2 select on `/cmd/tracking/model_switch_cmd`, and what the robot answers (`ret_code` and
   `current_target_type`). The Detect menu stays off until this is checked. ([comment 5 of issue 10][c5])
 - A selection by id with a non-zero id.
+- What state the entry of a person who left the image carries during its 4 s, and whether an LZ100 ever sends an entry
+  in state 2. The same recording reads it ([issue 112][i112] and [issue 114][i114]).
+- What the robot answers to the selection of an entry that it reports lost. The reference gives `result` 2 for a target
+  that is not available or was lost, and nebi sends nothing for such an entry.
 - A person who comes back into view within 4 s of being lost.
 - What the list holds with nobody in view. The same recording reads it ([issue 112][i112]).
 - Whether the robot keeps the entry of a person who left the image while nothing is selected. The entry of 4 s was seen
@@ -109,3 +128,4 @@ Spotlight at the scheduler status. (documented, [answer][ack] and [camera modes]
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i111]: https://github.com/mmaudet/nebi/issues/111
 [i112]: https://github.com/mmaudet/nebi/issues/112
+[i114]: https://github.com/mmaudet/nebi/issues/114

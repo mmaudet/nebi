@@ -14,8 +14,8 @@ explained in the [index](README.md).
 - What a result of 0 means depends on a version that the camera declares in its status. Version 1: the request was only
   admitted, and the caller then sends the older command that really starts or stops. Version 2: the action is done, a
   start needs the state 2 and a stop the state 0. Version 0: not declared. A request that times out has an unknown
-  outcome: the caller should neither send it again nor send the reverse action. (documented, [request][req],
-  [answer][rsp] and [camera status][status])
+  outcome: the caller should not send it again, or send the reverse action, automatically. (documented,
+  [request][req], [answer][rsp] and [camera status][status])
 - The camera status says whether it records: `rec_state` 1 is a formal recording, and `recording_state` tells idle (0),
   formal recording (1) and pre-recording or preparing (2). `rec_state` alone cannot tell a pre-recording. (documented,
   [camera status][status])
@@ -32,8 +32,11 @@ explained in the [index](README.md).
 - A result other than 0 raises `RECORD_START_REJECTED` or `RECORD_STOP_REJECTED`, unless the status already shows the
   wanted state. No reply and no status in time raises `RECORD_STATE_UNCONFIRMED`. (code, `_record_txn`)
 - The hint of `RECORD_STATE_UNCONFIRMED` says that the outcome is unknown and that the robot may take up to 80 s to
-  answer. It tells the caller to watch the `recording` telemetry and to send nothing again until it is stable, which is
-  what the reference asks after a request that times out. (code, `_record_txn`; documented, [request][req])
+  answer, which is what the reference says of a request that times out. (code, `_record_txn`; documented,
+  [request][req])
+- The hint then tells the caller to watch the `recording` telemetry and to send nothing again until it is stable. That
+  advice is nebi's own, decided on [issue 75][i75]. The reference asks only that neither the request nor its opposite is
+  sent again automatically. (code, `_record_txn`; documented, [request][req])
 - It counts the camera as recording when `rec_state` or `recording_state` is 1. (code, `_on_camera_status` in
   [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py))
 - `nebi events` reports each change as `recording_changed`, with the old and the new value. (code, `TelemetryWatcher` in
@@ -59,27 +62,31 @@ explained in the [index](README.md).
 
 ## Photos
 
-- The reference lists a command that takes one photo, and marks it reserved: a planned feature that the current
-  firmware does not act on. The command is one-way, so the robot would return no error to say so. (documented,
-  [camera command][unified])
-- nebi sends no photo request. `take_photo` refuses with `CAMERA_PHOTO_UNSUPPORTED`, and so does `nebi photo`, and the
-  message gives the reference's reason above. The guide of the `nebi` command, its table, `nebi info` and the shortcut
-  help of the cockpit no longer offer photos. (code, `take_photo` in
-  [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py))
+- The reference lists a command that takes one photo, and marks it reserved and not yet active. The command is
+  one-way, so the robot would return no error either way. (documented, [camera command][unified])
+- nebi sends no photo request. `take_photo` refuses with `CAMERA_PHOTO_UNSUPPORTED`, and so does `nebi photo`, which
+  asks the robot for nothing before it refuses, with or without `--download`. The message is `PHOTO_REFUSAL_REASON`: one
+  sentence that gives the reason above and names the reference. The guide of the `nebi` command, its table, `nebi info`,
+  the shortcut help and the empty album of the cockpit no longer offer photos. (code, `take_photo` and
+  `PHOTO_REFUSAL_REASON` in [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py), and `photo` in
+  [`camera_ops.py`](../../nebi-cli/src/nebi_cli/camera_ops.py))
 - A comment in the code says that the camera of an LZ110 on V26.10.28 had no handler for a photo and reported a photo
   width of 0, with no date. It comes from upstream, and nebi no longer gives it as the reason, since nobody checked an
   LZ100. (code, the "Firmware facts" comment and `take_photo` in
   [`camera.py`](../../nebi-lib/src/nebi/domains/camera.py))
-- A frame of the live video does the job: `GET /api/video/snapshot.jpg` on the cockpit, or `nebi look`.
+- A frame of the live video gives a picture without a photo command: the cockpit serves the latest one as a JPEG at
+  `GET /api/video/snapshot.jpg`, and `nebi look` saves one. (code, `api_video_snapshot` in
+  [`routes_camera.py`](../../nebi-cockpit/src/nebi_cockpit/routes_camera.py), and `look` in
+  [`perceive_ops.py`](../../nebi-cli/src/nebi_cli/perceive_ops.py))
 
 ## Where nebi differs
 
 - nebi counts a result of 0 as done. It reads neither the `state` of the answer nor the declared version. (code,
   `_record_txn`) On a version 1 camera, nebi would report a start that was only admitted, and it never sends the older
   command. Which version an LZ100 declares was not recorded. ([issue 75][i75])
-- nebi sends no photo request, and the reference lists a command for one. The reference marks it reserved and not active
-  in the current firmware, so the robot would give no error either way. Whether an LZ100 takes a photo with it was not
-  checked. (documented, [camera command][unified]; [issue 75][i75])
+- nebi sends no photo request, and the reference lists a command for one. The reference marks it reserved and not yet
+  active, so the robot would give no error either way. Whether an LZ100 takes a photo with it was not checked.
+  (documented, [camera command][unified]; [issue 75][i75])
 
 ## Not checked
 

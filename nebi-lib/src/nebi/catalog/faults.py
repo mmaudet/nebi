@@ -1,13 +1,20 @@
 """Health (HMS) fault table: fault code -> severity, how it clears, and a short English summary.
 
 A fault code is `0xF0MMNNNN`: `MM` is the reporting subsystem (see `SUBSYSTEMS`), `NNNN` the fault within it.
-The robot sends the code and an instance number (which motor, which firmware component, ...); everything else
-comes from this table. Unknown codes fall back to a generic summary for their subsystem.
+The robot sends the code and an instance number (which motor, which firmware component, ...), and with an event or a snapshot
+a severity number (`SEVERITY_WORDS`). The summary and the way a fault clears come from this table, and so does the severity
+word when the robot sends no number from 0 to 3 (`hms_alert` in `nebi.telemetry` decides). Unknown codes fall back to a
+generic summary for their subsystem, with the severity "Warning".
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+# The words of a severity, at the index of the number that the robot sends: 0 info, 1 warning, 2 error, 3 fatal
+# (https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/event_broadcast).
+# They are also the words of `FaultSpec.severity`.
+SEVERITY_WORDS: tuple[str, ...] = ("Info", "Warning", "Error", "Fatal")
 
 # How a fault goes away (`recovery`).
 INFO = "info"        # notice only, nothing to do

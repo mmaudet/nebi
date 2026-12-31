@@ -57,7 +57,10 @@ class NebiCatalog:
         return self._cls_cache[norm]
 
     def decode_hms(self, code: int | str, instance: int = 0) -> dict[str, Any]:
-        """Describe a health fault: code (`0x...`), instance, severity, English message and recovery kind."""
+        """Describe a health fault: code (`0x...`), instance, severity, English message and recovery kind.
+
+        The severity is the word of nebi's table, and not the one that a robot sends with a fault: `nebi.telemetry.hms_alert`
+        takes that one into account, and keeps this one as `table_severity`."""
         if isinstance(code, str):
             s = code.strip()
             code = int(s[2:] if s.lower().startswith("0x") else s, 16)

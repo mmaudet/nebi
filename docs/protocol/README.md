@@ -5,8 +5,8 @@ something different. One short note per topic. They are for people who change ne
 it acts as it does. To use nebi, read the [guides](../guides/) instead.
 
 Mondo Robotics publishes the robot's protocol in its [Beni-SDK repository](https://github.com/Mondo-Robotics/Beni-SDK):
-a [protocol reference][ref] and a [list of health fault codes][hms]. Those documents are all rights reserved. The notes
-link to them and never copy from them: each fact is written here in our own words.
+a [protocol reference][ref], a [user guide][ug] and a [list of health fault codes][hms]. Those documents are all rights
+reserved. The notes link to them and never copy from them: each fact is written here in our own words.
 
 ## Notes
 
@@ -15,6 +15,8 @@ link to them and never copy from them: each fact is written here in our own word
 - [Selecting a target](target-selection.md): the three ways to select, how to cancel, what the robot reports back.
 - [The joystick word](joystick-word.md): the 64-bit number that drives the robot, its pause bit and its stand/fold bit,
   and the words that a session sends when it does not drive.
+- [Joystick calibration](joystick-calibration.md): the request that starts or stops the calibration of a remote
+  controller's joystick, how nebi sends it, and what nobody checked.
 - [Scheduler status](scheduler-status.md): the topic that says which mode the robot is in, and whether it stands.
 - [Health codes](health-codes.md): how a fault code is built, what nebi's table adds, how a fault clears.
 - [Recordings](recordings.md): starting and stopping one, and the one that a hand gesture starts.
@@ -56,5 +58,6 @@ This fork's reference robot is an LZ100 on firmware V26.11.19.01. What was check
    what was tried, how often and when stays in the note.
 
 [ref]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md
+[ug]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/MONDO%20SDK%20User%20Guide.en.md
 [hms]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/hms-fault-codes.en.md
 [i10]: https://github.com/mmaudet/nebi/issues/10

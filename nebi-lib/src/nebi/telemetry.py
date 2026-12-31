@@ -163,8 +163,9 @@ def _on_data_tracking_target_data(t: RobotTelemetrySnapshot, d: Any) -> None:
     for item in raw_targets:
         tid = int(item.id)
         label = "pet" if (int(item.reserved_state_flags) & 1) else "person"
-        # target_state: 0=candidate, 1=tracked, 2=lost
-        locked = int(item.target_state) == 1 or (t.tracking_active and tid == t.locked_target_id)
+        # target_state: 0=candidate, 1=tracked, 2=lost (`TARGET_STATE_LOST`)
+        target_state = int(item.target_state)
+        locked = target_state == 1 or (t.tracking_active and tid == t.locked_target_id)
         targets.append(
             DetectedTarget(
                 target_id=tid,
@@ -176,6 +177,7 @@ def _on_data_tracking_target_data(t: RobotTelemetrySnapshot, d: Any) -> None:
                 height=round(float(item.height), 4),
                 distance_m=round(max(0.6, 1.35 / max(0.08, float(item.height))), 2),
                 locked=locked,
+                target_state=target_state,
             )
         )
     t.targets = targets

@@ -1,4 +1,4 @@
-import { $, api, on, state, titleCase, toast, wsUrl } from "./core.js";
+import { $, api, on, state, targetsInView, titleCase, toast, wsUrl } from "./core.js";
 
 // Live video: /ws/video JPEG frames painted on a canvas, the HUD overlay (horizon, reticle, AI target
 // boxes) and click-to-track on the video stage.
@@ -88,8 +88,8 @@ export function drawHudOverlay() {
   hudCtx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
   hudCtx.stroke();
 
-  // AI target boxes
-  for (const tgt of t.targets || []) {
+  // AI target boxes (not the entry of a target that the robot reports as lost)
+  for (const tgt of targetsInView(t)) {
     const bw = tgt.width * w;
     const bh = tgt.height * h;
     const bx = tgt.cx * w - bw / 2;
@@ -135,7 +135,8 @@ function stagePointToFrame(ev) {
 
 on("video-stage", "click", async (ev) => {
   const { x, y } = stagePointToFrame(ev);
-  const hit = (state.telemetry?.targets || []).find(
+  // A click on the box of a lost target is a click on the picture: `lock_target` would refuse it.
+  const hit = targetsInView(state.telemetry).find(
     (t) => Math.abs(x - t.cx) <= t.width / 2 && Math.abs(y - t.cy) <= t.height / 2
   );
   try {

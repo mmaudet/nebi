@@ -17,6 +17,7 @@ from nebi.domains._mission import request_mission, require_applied
 from nebi.exceptions import NebiError
 from nebi.types import (
     NO_TARGET_ID,
+    TARGET_STATE_LOST,
     CameraSubMode,
     DetectedTarget,
     MissionId,
@@ -124,7 +125,9 @@ class TrackingController(DomainController):
 
         Two targets can share an id: with a point (`x` and `y`), the one with that id nearest to it is taken. The list of
         detections must be recent (`TARGET_LIST_MAX_AGE_S`). A target that is not in it raises `TARGET_NOT_IN_VIEW` and
-        nothing is sent; a non-zero `result` in the robot's acknowledgement raises `SELECTION_REFUSED`.
+        nothing is sent, and so does one that the robot reports as lost (`target_state` `TARGET_STATE_LOST`): the reference
+        defines that state as the selected target lost, and gives `result` 2 for a target that is unavailable or lost. A non-zero
+        `result` in the robot's acknowledgement raises `SELECTION_REFUSED`.
         """
         if (x is None) != (y is None):
             raise ValueError("lock_target: give both x and y, or neither")
@@ -140,12 +143,17 @@ class TrackingController(DomainController):
                 hint="Wait for the camera to report what it sees, then select a target or a point of the image.",
                 details={"target_id": tid, "in_view": [], "detections_age_s": None if age is None else round(age, 1)},
             )
-        same_id = [t for t in detections if t.target_id == tid]
+        # An entry that the robot reports as lost is neither offered nor accepted: the reference answers the selection of a
+        # target that is unavailable or lost with `result` 2, so nebi sends nothing for it.
+        in_view = [t for t in detections if t.target_state != TARGET_STATE_LOST]
+        same_id = [t for t in in_view if t.target_id == tid]
         if not same_id:
-            ids = [t.target_id for t in detections]
+            ids = [t.target_id for t in in_view]
+            lost = any(t.target_id == tid for t in detections)
             raise NebiError(
                 "TARGET_NOT_IN_VIEW",
-                f"Target {tid} is not in view ({'in view: ' + str(ids) if ids else 'no target in view'}).",
+                f"Target {tid} {'was reported lost by the robot' if lost else 'is not in view'} "
+                f"({'in view: ' + str(ids) if ids else 'no target in view'}).",
                 stage="connected",
                 recoverable=True,
                 hint="Select one of the targets in view, or a point of the image.",

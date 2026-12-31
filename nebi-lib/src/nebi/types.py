@@ -441,6 +441,12 @@ JOYSTICK_WIRE_NEUTRAL_WORD: int = JoystickState().pack_wire()
 # target id.
 NO_TARGET_ID = 255
 
+# `target_state` of an entry of `/data/tracking/target_data` that says that the target the user selected was lost. Mondo Robotics'
+# reference gives 0 for an ordinary candidate, 1 for the user's tracked target and 2 for that target lost
+# (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). What state the entry of a person who left the image
+# carries was not recorded (https://github.com/mmaudet/nebi/issues/10).
+TARGET_STATE_LOST = 2
+
 
 @dataclass
 class DetectedTarget:
@@ -456,6 +462,9 @@ class DetectedTarget:
     distance_m: float = 0.0
     distance_estimated: bool = True  # heuristic from the box height, not a measurement
     locked: bool = False
+    # As the robot sends it: 0 a candidate, 1 the target that the user selected, `TARGET_STATE_LOST` that target lost. An entry
+    # that leaves it out reads 0.
+    target_state: int = 0
 
 
 @dataclass

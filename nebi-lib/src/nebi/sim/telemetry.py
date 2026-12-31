@@ -45,8 +45,12 @@ def publish_fast_telemetry(robot: MockNebiRobot) -> None:
             t.center_pos_y = float(b["cy"])
             t.width = float(b["w"])
             t.height = float(b["h"])
-            # target_state: 0=candidate, 1=tracked, 2=lost
-            t.target_state = 1 if (robot.tracking_enabled and int(b["id"]) == robot.locked_target_id) else 0
+            # target_state: 0=candidate, 1=tracked, 2=lost. The simulator never loses a target by itself: a box that carries a
+            # "target_state" of its own, which a test gives it, is sent with that state.
+            if "target_state" in b:
+                t.target_state = int(b["target_state"])
+            else:
+                t.target_state = 1 if (robot.tracking_enabled and int(b["id"]) == robot.locked_target_id) else 0
             t.reserved_state_flags = 1 if b["kind"] == "pet" else 0
         robot.bus.publish_proto("/data/tracking/target_data", msg)
 

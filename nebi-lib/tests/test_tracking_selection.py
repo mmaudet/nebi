@@ -134,6 +134,28 @@ async def test_a_target_the_telemetry_does_not_hold_is_an_error_not_a_guess(
 
 
 @pytest.mark.asyncio
+async def test_a_box_that_the_robot_reports_as_lost_is_stored_with_its_state_and_is_not_selected(
+    monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
+) -> None:
+    """The simulator never loses a target by itself: a box that carries `target_state` 2 is sent with it (see
+    https://github.com/mmaudet/nebi/issues/114)."""
+    lost = {**_box(3, 0.30, 0.55), "target_state": 2}
+    async with _connected(monkeypatch, [lost, _box(7, 0.70, 0.50)]) as (_sim, robot):
+        assert await _wait_until(
+            lambda: sorted((t.target_id, t.target_state) for t in robot.telemetry.targets) == [(3, 2), (7, 0)]
+        )
+
+        with pytest.raises(NebiError) as exc:
+            await robot.tracking.lock_target(3)
+        assert exc.value.code == "TARGET_NOT_IN_VIEW"
+        assert exc.value.details == {"target_id": 3, "in_view": [7]}
+        assert ctrl_cmds == []  # nothing was sent
+
+        await robot.tracking.lock_target(7)
+        assert [cmd[0] for cmd in ctrl_cmds] == [7]
+
+
+@pytest.mark.asyncio
 async def test_with_two_targets_of_the_same_id_the_point_picks_the_nearest(
     monkeypatch: pytest.MonkeyPatch, ctrl_cmds: list[tuple[int, int, float, float, int]]
 ) -> None:

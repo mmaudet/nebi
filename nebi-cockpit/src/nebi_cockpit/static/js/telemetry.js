@@ -1,4 +1,4 @@
-import { $, $$, canSync, esc, on, post, setSegment, state, syncChecked, syncValue, titleCase } from "./core.js";
+import { $, $$, canSync, esc, on, post, setSegment, state, syncChecked, syncValue, targetsInView, titleCase } from "./core.js";
 import { setFollowActive } from "./follow.js";
 
 // Telemetry -> DOM: top stats, overlay chips, control sync from robot state, targets / UWB / HMS lists, status grid.
@@ -134,7 +134,7 @@ function setTabDot(tab, show) {
 }
 
 function renderTargets(t) {
-  const list = t.targets || [];
+  const list = targetsInView(t); // an entry that the robot reports as lost is not offered
   $("targets-list").innerHTML = list.length
     ? list
         .map(

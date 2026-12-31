@@ -337,3 +337,61 @@ def test_unfollow_goes_back_to_manual_when_the_cancel_fails(env, monkeypatch) ->
     r = call("unfollow")
     assert r["ok"] and r["result"]["current_sub_mode"] == 0, r
     assert sim.sub_mode == 0
+
+
+# An entry that the robot reports as lost (`target_state` 2, see https://github.com/mmaudet/nebi/issues/114): here the person
+# nearest to the camera (a box of height 0.9 is about 1.5 m away, one of height 0.5 about 2.7 m), whose entry is the one that a
+# follow would pick if it did not look at the state.
+LOST_NEAR = {"id": 3, "kind": "person", "cx": 0.30, "cy": 0.55, "w": 0.4, "h": 0.9, "target_state": 2}
+PERSON_FAR = {"id": 5, "kind": "person", "cx": 0.70, "cy": 0.50, "w": 0.2, "h": 0.5}
+
+
+def _see(monkeypatch, sim, runtime, boxes: list[dict[str, Any]]) -> None:
+    """The simulator's camera sees exactly `boxes` from now on, and the telemetry holds them with their states."""
+
+    def render(_sim_t):
+        sim.latest_boxes = boxes
+        return Image.new("RGB", (sim.video_width, sim.video_height))
+
+    monkeypatch.setattr(sim, "render_fpv_frame", render)
+    wanted = sorted((b["id"], b.get("target_state", 0)) for b in boxes)
+    assert _wait_for(lambda: sorted((t.target_id, t.target_state) for t in runtime.manager.client.telemetry.targets) == wanted)
+
+
+def test_follow_auto_locks_the_nearest_entry_that_is_not_lost(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    _see(monkeypatch, sim, runtime, [LOST_NEAR, PERSON_FAR])
+
+    r = call("follow", style="spotlight", detach=True)
+
+    assert r["ok"] and r["result"]["following"] == 5, r
+    assert any("Auto-locked nearest target #5" in w for w in r["warnings"]), r
+    assert sim.locked_target_id == 5
+
+
+def test_follow_finds_no_target_when_every_entry_is_lost_and_sends_nothing(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    _see(monkeypatch, sim, runtime, [LOST_NEAR, {**PERSON_FAR, "target_state": 2}])
+    selections: list[tuple[Any, ...]] = []
+    asked: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",))
+    _spy(monkeypatch, "/cmd/mission/request", asked, ("sub_mode",))
+
+    r = call("follow", style="spotlight", detach=True)
+
+    assert r["ok"] is False and r["error"]["code"] == "NO_TARGET", r
+    assert selections == [] and asked == []
+    assert sim.sub_mode == 0 and not sim.tracking_enabled
+
+
+def test_track_refuses_an_entry_that_the_robot_reports_lost_and_sends_nothing(env, monkeypatch) -> None:
+    call, sim, runtime = env
+    _see(monkeypatch, sim, runtime, [LOST_NEAR, PERSON_FAR])
+    selections: list[tuple[Any, ...]] = []
+    _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", selections, ("start_tracking",))
+
+    r = call("track", target="3")
+
+    assert r["ok"] is False and r["error"]["code"] == "TARGET_NOT_IN_VIEW", r
+    assert r["error"]["message"] == "Target 3 was reported lost by the robot (in view: [5])."
+    assert selections == [] and not sim.tracking_enabled

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from nebi.domains.motion import GEAR_SCALE, MAX_TURN_DEG
 from nebi.exceptions import NebiError, NebiFollowUnavailableError
-from nebi.types import CameraSubMode, MissionId, SpeedGear, StuntDirection
+from nebi.types import TARGET_STATE_LOST, CameraSubMode, MissionId, SpeedGear, StuntDirection
 from nebi_cli import spec as S
 from nebi_cli.errors import STANDING, AgentError, bad_arg, parse_xy
 from nebi_cli.motion import done_after, neutral, require_mobile
@@ -499,10 +499,12 @@ class LocomotionCommands(CommandGroup):
             return self.manager.watchdog.arm_requests > asked_before + asked_here
 
         if not c.tracking.has_target:
+            # An entry that the robot reports as lost is not somebody to follow: `lock_target` would refuse it.
+            in_view = [tg for tg in t.targets if tg.target_state != TARGET_STATE_LOST]
             people = sorted(
-                (tg for tg in t.targets if tg.label == "person"),
+                (tg for tg in in_view if tg.label == "person"),
                 key=lambda tg: (tg.distance_m or 99.0, -target_confidence(tg)),
-            ) or sorted(t.targets, key=lambda tg: tg.distance_m or 99.0)
+            ) or sorted(in_view, key=lambda tg: tg.distance_m or 99.0)
             if not people:
                 raise AgentError(
                     "NO_TARGET",

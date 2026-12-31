@@ -12,6 +12,7 @@ simulator is sent: a command for the camera on the bus, and a request for its me
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources
@@ -90,12 +91,15 @@ def test_photo_refuses_naming_the_reference_and_sends_nothing_to_the_simulator(d
     assert daemon.media_requests() == []  # no listing of the photos on the robot either
 
 
-def test_the_guide_no_longer_offers_a_photo() -> None:
+def test_the_guide_no_longer_offers_a_photo_and_still_says_what_it_said_of_look() -> None:
     guide = resources.files("nebi_cli").joinpath("GUIDE.md").read_text(encoding="utf-8")
 
     assert "nebi photo" not in guide
     assert "`photo`" not in guide
+    assert "full resolution" not in guide
     assert "nebi look -o ./quick.jpg" in guide  # a frame of the live stream is the picture that nebi offers
+    assert "# instant low-res frame from the live stream" in guide
+    assert re.search(r"`look` is the live stream \(\S*640\S*960 px wide\)", guide)
 
 
 def test_the_command_table_gives_photo_no_example_and_says_that_it_is_refused() -> None:

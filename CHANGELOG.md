@@ -286,6 +286,24 @@ release.
   robot follows, and that the answer to "level or change" would only let `stand` drop it (an assumption). The notes on
   recordings and health codes follow the code, and the note on recordings says which part of the hint of
   `RECORD_STATE_UNCONFIRMED` is the reference's and which is nebi's own advice (#111).
+- nebi-lib: the query of the active faults, `/status/hms/query_active`, and the joystick calibration request,
+  `/cmd/rc/joystick_calib_req`, go without a `header`. Both carried one. Mondo's protocol reference and user guide count
+  both among the one-way messages and say that the firmware rejects a `header` on such a message, an empty one
+  included. This rests on those documents alone: what an LZ100 does with either, with a header or without one, was not
+  checked, and neither was which `header` its answer carries. By the code, an answer that carries a sequence number of
+  its own makes `query_active_faults` time out although the decoder applied it, and nothing tried that. A refresh whose
+  query fails logs a warning with the error and says that the active faults now rest on events alone, where it logged
+  at debug level. A query that ends because the client closes stays at debug level. The calibration request has a
+  protocol note of its own, `joystick-calibration.md` (#113).
+- nebi-lib: an HMS snapshot replaces the active faults when its `recovery_state` is 2 (ready), or absent, and its
+  `ret_code` is 0 (success). Mondo's reference says when such a snapshot can be trusted: the robot is done recovering
+  its fault state, and the query worked. Any other one, an empty one included, leaves the faults and logs a warning with
+  both values. Every snapshot used to replace them, so that one with no fault in it cleared them all, whatever its
+  state or its code. A snapshot that leaves out `recovery_state`, an `optional` field, is read as ready: it still
+  replaces them and logs at info level that the field was absent, until the passive recording of `nebi tools tap` shows
+  what an LZ100 sends. The simulator's snapshot is ready and a success. `query_active_faults` still returns `ret_code`,
+  and the event decoder is as it was: a "cleared" event still clears a fault whatever its `recovery_state` says. The
+  protocol note on health codes has each step with its status and what was not checked (#113).
 
 ### Security
 

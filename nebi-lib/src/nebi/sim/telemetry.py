@@ -181,7 +181,9 @@ def publish_hms_action_request(robot: MockNebiRobot, code: int, instance: int) -
 
 
 def publish_hms_snapshot(robot: MockNebiRobot, seq_num: int | None = None, request_id: int = 0) -> None:
-    """The active set; like the real robot, only sent as the answer to /status/hms/query_active."""
+    """The active set; like the real robot, only sent as the answer to /status/hms/query_active. The HMS snapshot sets
+    `recovery_state` 2 and `ret_code` 0, which `_on_status_hms_active_snapshot` accepts to replace the active faults. What an
+    LZ100 sends in either was not recorded."""
     if not robot.bus.is_open:
         return
     robot.bus.publish(
@@ -193,5 +195,6 @@ def publish_hms_snapshot(robot: MockNebiRobot, seq_num: int | None = None, reque
         fault_codes=[c for c, _ in robot.hms_active_codes],
         instance_ids=[i for _, i in robot.hms_active_codes],
         severities=[2 for _ in robot.hms_active_codes],
+        recovery_state=2,
         ret_code=0,
     )

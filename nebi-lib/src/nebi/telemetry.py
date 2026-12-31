@@ -6,6 +6,7 @@ it. New topics plug in by registering a decoder (also from outside this module).
 
 from __future__ import annotations
 
+import logging
 import socket as _socket
 import time
 from collections.abc import Callable
@@ -26,6 +27,8 @@ from nebi.types import (
     RobotTelemetrySnapshot,
     UwbRemoteState,
 )
+
+logger = logging.getLogger(__name__)
 
 _GAME_STATES = {0: "idle", 1: "running", 2: "paused", 3: "finished"}
 _OTA_STAGES = {0: "idle", 1: "verifying", 2: "installing", 3: "completed", 4: "failed"}
@@ -205,6 +208,10 @@ def _on_status_uwb_rc_status_list(t: RobotTelemetrySnapshot, d: Any) -> None:
 HMS_KIND_RAISE = 1
 HMS_KIND_CLEAR = 2
 HMS_EVENT_HISTORY = 20
+# The `recovery_state` of a ready HMS snapshot and the `ret_code` of a query that worked. What a snapshot needs to replace the
+# active faults is in the docstring of `_on_status_hms_active_snapshot`.
+HMS_RECOVERY_READY = 2
+HMS_RET_SUCCESS = 0
 
 
 def _epoch_ms(v: int) -> bool:
@@ -238,7 +245,28 @@ def hms_alert(code: int, instance: int, *, module_id: int = 0, source: str = "sn
 
 @topic_decoder("/status/hms/active_snapshot")
 def _on_status_hms_active_snapshot(t: RobotTelemetrySnapshot, d: Any) -> None:
-    """Authoritative active set (answer to /status/hms/query_active, or the simulator). Keeps raise times."""
+    """Authoritative active set (answer to /status/hms/query_active, or the simulator). Keeps raise times.
+
+    Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/status/hms/active_snapshot`) ties
+    the clearing of faults to the state of the HMS snapshot: one that is not ready cannot clear what was known before, and a query
+    that failed says nothing about the faults, which is not the same as an empty list. So an HMS snapshot replaces the active set
+    when its `recovery_state` is 2 (ready), or absent, and its `ret_code` is 0 (success). Any other one, an empty one included,
+    leaves the set as it was and logs a warning with both values.
+
+    `recovery_state` is `optional`, so its absence shows. An HMS snapshot that leaves it out is read as ready, and the decoder
+    logs that the field was absent, until the passive recording (`nebi tools tap`) shows what an LZ100 sends: read as 0, the
+    absence would leave a robot that never sets the field with no way to show a fault that was already active at connection.
+    A missing `ret_code` reads as 0, a success (https://github.com/mmaudet/nebi/issues/113)."""
+    recovery_state = _reported(d, "recovery_state", int)
+    if recovery_state is None:
+        logger.info("HMS snapshot without recovery_state (the field was absent): read as 2, ready")
+        recovery_state = HMS_RECOVERY_READY
+    ret_code = int(d.ret_code)
+    if recovery_state != HMS_RECOVERY_READY or ret_code != HMS_RET_SUCCESS:
+        logger.warning(
+            "HMS snapshot ignored, the active faults stay as they were: recovery_state %d, ret_code %d", recovery_state, ret_code
+        )
+        return
     codes = list(d.fault_codes)
     insts = list(d.instance_ids)
     mods = list(d.module_ids)

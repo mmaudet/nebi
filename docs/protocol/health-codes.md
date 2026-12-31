@@ -28,6 +28,31 @@ explained in the [index](README.md).
   fault. (code, `hms_alert` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), and its test)
 - nebi asks for the full list 0.3 s after it connects, and again after each event, at most once every 2 s. (code,
   `_schedule_hms_refresh` in [`client.py`](../../nebi-lib/src/nebi/client.py))
+- nebi sends the query without a `header`. (code, `HEADERLESS_TOPICS` in
+  [`zenoh_bus.py`](../../nebi-lib/src/nebi/transport/zenoh_bus.py), and its tests; [issue 113][i113]) The reference
+  counts the query among the one-way messages, the ones that have no paired response. (documented, [framing][framing])
+  Its quick start and its user guide add that the firmware rejects a `header` on such a message, an empty one included,
+  and name the query in their lists. (documented, [quick start][quick3] and [user guide][ug-envelope]) The snapshot
+  echoes the `request_id` of the query. (documented, [query][query]) What an LZ100 does with the query, with a header or
+  without one, is listed under "Not checked".
+- When the query fails, nebi logs a warning with the error, which says that the active faults now rest on events alone,
+  and leaves them as they were. A query that ends only because the client closes is logged at debug level. (code,
+  `_schedule_hms_refresh`; [issue 113][i113])
+- nebi replaces the active faults with an HMS snapshot when its `recovery_state` is 2 (ready), or absent, and its
+  `ret_code` is 0 (success). Any other one, an empty one included, leaves the faults as they were and logs a warning
+  with both values. A value that the reference does not define, such as a `recovery_state` of 3, counts as neither ready
+  nor a success. (code, `_on_status_hms_active_snapshot` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py), and
+  its tests; [issue 113][i113]) The reference gives `recovery_state` the values 0 (invalid), 1 (recovering) and 2
+  (ready), and `ret_code` the values 0 (success), 1 (invalid filter) and 2 (capacity exceeded). It ties the clearing of
+  faults to the state of the snapshot: one that is not ready cannot clear what was known before, and a query that failed
+  says nothing about the faults, which is not the same as an empty list. (documented, [snapshot][snap])
+- `recovery_state` and `ret_code` are `optional` fields in the definition that nebi ships, so the message shows when a
+  snapshot leaves one out. A snapshot without `recovery_state` still replaces the active faults, as it did before, and
+  nebi logs at info level that the field was absent. That way a robot that never sets the field still shows a fault that
+  was already active when nebi connected. The choice holds until the recording of `nebi tools tap` shows what an LZ100
+  sends. A snapshot without `ret_code` counts as a success, as protobuf reads a missing number. (code,
+  `_on_status_hms_active_snapshot`, and `HmsActiveSnapshotData` in
+  [`hms_active_snapshot.proto`](../../nebi-lib/proto/md/protocol/status/hms_active_snapshot.proto); [issue 113][i113])
 - The robot does not send the full list unless asked. This is what a comment in the code says, with no robot,
   firmware or date. (code, `_schedule_hms_refresh`) When the robot does not answer, the cockpit shows the faults built
   from the events it received since it connected, and says so. (code, `api_hms_refresh` in
@@ -58,7 +83,8 @@ and handled by nebi, and it is not checked on the robot.
 ## How a fault clears
 
 - A fault goes away when its cause goes away: the robot sends a "cleared" event, or leaves the fault out of the next
-  full list. (documented, [event][event] and [snapshot][snap])
+  full list. (documented, [event][event] and [snapshot][snap]) nebi takes a full list into account only when it is
+  ready and succeeded, as set out above. (code, `_on_status_hms_active_snapshot`)
 - The cockpit shows an Acknowledge button on a fault that the robot asked the app to confirm, and the words
   "auto-clears" on the others. (code, `renderHms` in
   [`telemetry.js`](../../nebi-cockpit/src/nebi_cockpit/static/js/telemetry.js))
@@ -72,10 +98,29 @@ and handled by nebi, and it is not checked on the robot.
 
 - The severity and the way out come from nebi's table, and not from the robot. A robot that reports another severity
   shows the table's. ([issue 75][i75])
+- nebi takes an HMS snapshot that leaves out `recovery_state` for a ready one, although the reference wants a snapshot to
+  be ready before it clears anything. It logs that the field was absent. (documented, [snapshot][snap]; code,
+  `_on_status_hms_active_snapshot`; [issue 113][i113])
+- nebi clears a fault on a "cleared" event whatever the `recovery_state` of that event says. For the time when the robot
+  recovers its fault state, the reference does not want an event to be enough to end a restriction. (documented,
+  [event][event]; code, `_on_status_hms_event_broadcast` in
+  [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py)) [Issue 113][i113] leaves the event decoder as it is.
 
 ## Not checked
 
 - Whether an LZ100 sends each fault as one number or as two.
+- What an LZ100 does with the query: whether it answers one that goes without a header, as nebi now sends it, what it
+  does with one that has a header, as nebi sent it before, and what it does with an empty header, which the reference
+  says that the firmware rejects. ([issue 113][i113])
+- Which `header` the answer carries, if any. The user guide gives the query, the snapshot and the event without a
+  `header`. (documented, [user guide][ug-hms]) What an LZ100 sends was not checked. The bus hands a reply with no
+  sequence number to the oldest query that accepts any reply, and drops a reply whose non-zero sequence number is not
+  that of a query that waits. So if the robot numbered its snapshot itself, `query_active_faults` would time out after
+  2 s although the decoder applied the snapshot. Matching on the `request_id` that the snapshot echoes would not depend
+  on the header, and nebi does not do it. (assumption; code, `_resolve_rpc` in
+  [`zenoh_bus.py`](../../nebi-lib/src/nebi/transport/zenoh_bus.py))
+- What `recovery_state` and `ret_code` hold in the snapshot of an LZ100, and whether the robot sets `recovery_state` at
+  all. The recording of `nebi tools tap` shows it: see [recording what the robot sends by itself](passive-recording.md).
 - What an LZ100 does when nebi acknowledges a fault.
 - Where the nine extra codes come from.
 - Whether an LZ100 stands up with the charging cable plugged in, and whether `0xF0010004` shows then. nebi refuses to
@@ -87,7 +132,12 @@ and handled by nebi, and it is not checked on the robot.
 [event]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/event_broadcast
 [snap]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/active_snapshot
 [query]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/status/hms/query_active
+[framing]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#protobuf-framing
+[quick3]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#3-application-messages-datachannel
+[ug-envelope]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/MONDO%20SDK%20User%20Guide.en.md#331-outer-envelope
+[ug-hms]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/MONDO%20SDK%20User%20Guide.en.md#hms-faults
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [c5]: https://github.com/mmaudet/nebi/issues/10#issuecomment-8246433721
 [i75]: https://github.com/mmaudet/nebi/issues/75
+[i113]: https://github.com/mmaudet/nebi/issues/113

@@ -1,5 +1,13 @@
-"""The robot drops /data/audio/playback_data frames that carry `header` (verified on the robot 2026-11-17)."""
+"""The robot drops /data/audio/playback_data frames that carry `header` (verified on the robot 2026-11-17).
+
+The other topics of `HEADERLESS_TOPICS` are tested here too, on the bytes that a fake session receives."""
+
+import pytest
+
 from nebi.catalog.registry import CATALOG
+from nebi.domains.motion import MotionController
+from nebi.domains.system import SystemController
+from nebi.exceptions import NebiRpcTimeoutError
 from nebi.intercom import PLAYBACK_TOPIC, build_playback_fields
 from nebi.transport.zenoh_ucp import ZenohTopicBus
 
@@ -51,3 +59,47 @@ def test_led_and_hms_action_response_are_headerless():
         msg = CATALOG.get_proto_class(topic)()
         msg.ParseFromString(raw)
         assert not msg.HasField("header")
+
+
+@pytest.mark.asyncio
+async def test_the_hms_query_goes_without_a_header():
+    """In Mondo's reference this query is a one-way message, and such a message carries no `header` at all
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). Not checked on an LZ100:
+    https://github.com/mmaudet/nebi/issues/113."""
+    bus = _bus()
+    system = SystemController(bus, config_http=None, ota_http=None)  # the query needs neither HTTP client
+    with pytest.raises(NebiRpcTimeoutError):  # a fake session never answers
+        await system.query_active_faults(timeout=0.05)
+    key, raw = bus._session.puts[-1]
+    assert key == "app/status/hms/query_active"
+    assert raw[0] == 0x12  # the tag of `data`, where a `header` would put the tag 0x0A first
+    msg = CATALOG.get_proto_class("/status/hms/query_active")()
+    msg.ParseFromString(raw)
+    assert not msg.HasField("header")
+    assert (msg.data.filter_kind, msg.data.module_id) == (0, 0)
+    assert msg.data.request_id > 0
+
+
+@pytest.mark.asyncio
+async def test_the_joystick_calibration_request_goes_without_a_header():
+    """In Mondo's reference the calibration request is a one-way message, and such a message carries no `header` at all
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). Not checked on an LZ100:
+    https://github.com/mmaudet/nebi/issues/113."""
+    bus = _bus()
+    await MotionController(bus).calibrate_joystick(action=2, receiver_type=7, receiver_index=0x11)
+    key, raw = bus._session.puts[-1]
+    assert key == "app/cmd/rc/joystick_calib_req"
+    # `data` alone: action 2, receiver_type 7, receiver_index 0x11, with no `header` before it
+    assert raw == bytes.fromhex("12 06 08 02 10 07 18 11")
+
+
+def test_a_request_of_the_same_family_as_the_calibration_still_carries_its_sequence_number():
+    """The two topics are listed one by one: a paired request of the same family keeps the number that pairs it with its
+    answer."""
+    bus = _bus()
+    bus.publish("/cmd/rc/vibration_get_req", receiver_type=7, receiver_index=1)
+    key, raw = bus._session.puts[-1]
+    assert key == "app/cmd/rc/vibration_get_req"
+    msg = CATALOG.get_proto_class("/cmd/rc/vibration_get_req")()
+    msg.ParseFromString(raw)
+    assert msg.header.seq_num == 1  # the first number of a new bus

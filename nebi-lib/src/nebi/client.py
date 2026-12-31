@@ -497,7 +497,9 @@ class AsyncNebiClient:
 
     def _schedule_hms_refresh(self, delay: float = 0.5) -> None:
         """Debounced `/status/hms/query_active`: re-sync the active fault set after connecting and after each HMS
-        event (the robot never publishes the snapshot unprompted). At most one query every HMS_REFRESH_MIN_S."""
+        event (the robot never publishes the snapshot unprompted). At most one query every HMS_REFRESH_MIN_S.
+
+        A query that fails is logged as a warning and leaves the active faults as they were: they then rest on events alone."""
         if self._hms_refresh_pending or self._closing:
             return
         self._hms_refresh_pending = True
@@ -509,8 +511,10 @@ class AsyncNebiClient:
                 if self.connected:
                     self._hms_refresh_at = time.monotonic()
                     await self.system.query_active_faults(timeout=2.0)
-            except Exception:  # optional re-sync: events alone still keep the set current
-                logger.debug("HMS active-fault query failed", exc_info=True)
+            except Exception as exc:  # the re-sync is optional: the events go on, but one of them can be missed
+                # `close()` ends a query that is waiting, which is the end of the client and not a robot that does not answer.
+                level = logging.DEBUG if self._closing else logging.WARNING
+                logger.log(level, "HMS active-fault query failed, so the active faults now rest on events alone: %r", exc)
             finally:
                 self._hms_refresh_pending = False
 

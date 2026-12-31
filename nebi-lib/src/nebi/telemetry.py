@@ -108,6 +108,8 @@ def _on_status_pmu_osd_status(t: RobotTelemetrySnapshot, d: Any) -> None:
 def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
     t.mission_id = int(d.current_mode)
     t.sub_mode = int(d.sub_mode)
+    # The scheduler status is the one that Mondo's reference lists for `is_locked`, and the only one that sets it. A status that
+    # leaves the field out reads as standing, as a missing number reads 0.
     t.is_locked = bool(int(getattr(d, "is_locked", 0)))
     t.is_paused = _reported(d, "is_paused", bool)
     t.ego_active = _reported(d, "ego_active", bool)
@@ -118,7 +120,10 @@ def _on_status_scheduler_status(t: RobotTelemetrySnapshot, d: Any) -> None:
 
 @topic_decoder("/status/function/status")
 def _on_status_function_status(t: RobotTelemetrySnapshot, d: Any) -> None:
-    t.is_locked = bool(int(getattr(d, "is_locked", 0)))
+    # Mondo's reference does not list this topic, and what an LZ100 sends in it was not recorded, so its `is_locked` does not set
+    # `t.is_locked`. It goes to a field that nothing reads, empty while the status leaves it out
+    # (https://github.com/mmaudet/nebi/issues/114).
+    t.function_status_is_locked = _reported(d, "is_locked", bool)
 
 
 @topic_decoder("/status/camera/status")

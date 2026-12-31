@@ -544,7 +544,11 @@ class RobotTelemetrySnapshot:
     mission_name: str = "CAMERA"
     sub_mode: int = int(CameraSubMode.MANUAL)
     sub_mode_name: str = "MANUAL"
-    is_locked: bool = False
+    is_locked: bool = False  # the scheduler status's alone; a status that leaves it out reads as standing (False)
+    # `is_locked` of `/status/function/status`, a topic that Mondo Robotics' reference does not list. Nothing reads it, and
+    # `nebi state --full` shows it. None until a function status that carries the field arrives, and again while the latest one
+    # leaves it out.
+    function_status_is_locked: bool | None = None
     is_paused: bool | None = None  # the emergency stop's pause; None until the robot reports it (it may never do so)
     ego_active: bool | None = None  # the robot's own interaction is on, apart from the mission; None while a status leaves it out
     obstacle_avoidance_flags: int | None = None  # as the robot sends it, bits not decoded; None while a status leaves it out

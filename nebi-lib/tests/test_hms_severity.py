@@ -1,10 +1,8 @@
-"""The severity of a fault: the robot's word when it sends a number from 0 to 3, nebi's table's word otherwise.
+"""Which severity a fault shows, and the severities that the simulator sends.
 
-Mondo's reference numbers the severity of a fault 0 to 3, in `severity` of an event and in `severities` of an HMS snapshot
-(https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). nebi used to read neither and showed the word of its own
-table. What an LZ100 sends was not recorded (https://github.com/mmaudet/nebi/issues/115): these tests pin what nebi does with each
-number, on hand-built messages, and what the simulator sends. The words of the table are written out here, one literal for each
-code, from `nebi.catalog.faults`.
+The rule is in `hms_alert` (`nebi.telemetry`), and `docs/protocol/health-codes.md` has it with its sources. These tests build
+events and snapshots by hand and read the alerts and the log of events, and they read what the simulator sends. What an LZ100
+sends was not recorded (https://github.com/mmaudet/nebi/issues/115). The table's word of each code is written out as a literal.
 """
 
 from __future__ import annotations
@@ -16,6 +14,7 @@ from typing import Any
 import pytest
 
 from nebi import CATALOG, AsyncNebiClient
+from nebi.catalog.faults import FAULTS, Severity, fault_summary
 from nebi.simulator import MockNebiRobot
 from nebi.telemetry import apply_topic_message, hms_alert
 from nebi.types import RobotTelemetrySnapshot
@@ -74,6 +73,44 @@ def fault_snapshot(codes: Sequence[int], severities: Sequence[int]) -> Any:
 def shown(telemetry: RobotTelemetrySnapshot) -> list[tuple[str, str, str]]:
     """(code, severity, table_severity) of each active fault, in the order of `hms_alerts`."""
     return [(alert.code, alert.severity, alert.table_severity) for alert in telemetry.hms_alerts]
+
+
+# --- the numbers and the words ----------------------------------------------------------------------------------------
+
+
+def test_the_severities_have_the_numbers_of_the_reference_and_the_words_that_nebi_shows() -> None:
+    assert [(severity.value, severity.word) for severity in Severity] == [(0, "Info"), (1, "Warning"), (2, "Error"), (3, "Fatal")]
+
+
+def test_the_fault_table_uses_the_four_words_and_each_of_them_names_a_severity() -> None:
+    """The simulator turns the word that the table gives a fault into a number, so every word of the table has to name one."""
+    assert {spec.severity for spec in FAULTS.values()} == {"Info", "Warning", "Error", "Fatal"}
+    for code, spec in FAULTS.items():
+        assert Severity.from_word(spec.severity).word == spec.severity, hex(code)
+
+
+def test_the_word_that_the_table_gives_a_code_it_does_not_know_names_a_severity() -> None:
+    assert fault_summary(UNKNOWN_CODE, 0)[0] == "Warning"
+    assert Severity.from_word("Warning") is Severity.WARNING
+    with pytest.raises(KeyError):
+        Severity.from_word("Critical")
+
+
+@pytest.mark.parametrize(
+    ("number", "severity"),
+    [
+        (0, Severity.INFO),
+        (1, Severity.WARNING),
+        (2, Severity.ERROR),
+        (3, Severity.FATAL),
+        (4, None),
+        (255, None),
+        (-1, None),
+        (None, None),
+    ],
+)
+def test_a_number_from_the_robot_names_a_severity_only_from_0_to_3(number: int | None, severity: Severity | None) -> None:
+    assert Severity.from_robot(number) is severity
 
 
 # --- an event ---------------------------------------------------------------------------------------------------------
@@ -211,6 +248,23 @@ def test_a_snapshot_with_more_severities_than_codes_ignores_the_extra_numbers() 
     assert shown(telemetry) == [("0xF0031001", "Error", "Fatal")]
 
 
+def test_a_snapshot_with_fewer_instances_and_modules_than_codes_reads_the_missing_ones_as_0() -> None:
+    """The lists of instances and of modules were read so before the severities, and read through the same helper now."""
+    telemetry = RobotTelemetrySnapshot()
+    message = CATALOG.get_proto_class(SNAPSHOT)()
+    message.data.count = 2
+    message.data.fault_codes.extend([0x1001, 0x0001])
+    message.data.module_ids.extend([0xF003])
+    message.data.instance_ids.extend([7])
+    message.data.recovery_state = 2
+    message.data.ret_code = 0
+    apply_topic_message(telemetry, SNAPSHOT, message.data)
+    assert [(alert.code, alert.instance, alert.module_id) for alert in telemetry.hms_alerts] == [
+        ("0xF0031001", 7, 0xF003),
+        ("0x00000001", 0, 0),
+    ]
+
+
 def test_a_snapshot_gives_each_fault_the_word_of_its_own_entry_whatever_an_earlier_event_said() -> None:
     """The snapshot replaces the active faults, so a fault that it lists without a number shows the table's word, and not the
     one that an event of the same fault carried."""
@@ -320,9 +374,8 @@ async def test_an_event_that_the_robot_sends_is_read_through_the_bus_with_a_zero
 ) -> None:
     sim = MockNebiRobot(ucp_port=0, http_port=0, video_fps=10)
     await sim.start()
-    monkeypatch.setattr(
-        sim, "publish_hms_snapshot", lambda **_kw: None
-    )  # the robot does not answer the query: the events stand alone
+    # The robot does not answer the query, so that the events stand alone.
+    monkeypatch.setattr(sim, "publish_hms_snapshot", lambda **_kw: None)
     try:
         async with AsyncNebiClient(**sim.client_kwargs()) as robot:
             sim.bus.publish(EVENT, offset=1, module_id=0xF003, fault_code=0x1001, instance_id=0, kind=RAISED, severity=0)

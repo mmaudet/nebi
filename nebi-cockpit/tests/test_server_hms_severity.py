@@ -1,9 +1,9 @@
 """The severity in what the cockpit serves of the active faults.
 
-`GET /api/status` gives `telemetry.hms_alerts`, which mmaudet/beni-voice reads: it hands the LEDs back to the robot for an alert
-whose `severity` is "Fatal". `GET /api/system/hms` gives the active faults and the log of fault events. These tests pin that a
-fault of the simulator reads as nebi's table says, and that the word of a robot that sends another number shows in `severity`,
-with the table's in `table_severity` (https://github.com/mmaudet/nebi/issues/115).
+`GET /api/status` gives `telemetry.hms_alerts`, and the `severity` of each alert has to keep holding the word that shows:
+"Info", "Warning", "Error" or "Fatal". `GET /api/system/hms` gives the active faults and the log of fault events. These tests pin
+that a fault of the simulator reads as nebi's table says, and that a robot that sends another number shows its word in
+`severity`, with the table's in `table_severity` (https://github.com/mmaudet/nebi/issues/115).
 """
 
 from __future__ import annotations

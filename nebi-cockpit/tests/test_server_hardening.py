@@ -267,7 +267,8 @@ def test_video_queue_never_drops_idr_for_p_frames(monkeypatch) -> None:
 
 def test_media_range_proxy(app_client) -> None:
     app, client = app_client
-    app.state.manager.simulator.capture_photo()  # firmware has no photo command; seed one directly
+    # nebi sends no photo request (Mondo's reference lists the command as reserved), so a photo is seeded in the simulator
+    app.state.manager.simulator.capture_photo()
     files = client.get("/api/media/files").json()["files"]
     fid = files[0]["file_id"]
     full = client.get(f"/api/media/files/{fid}/content")

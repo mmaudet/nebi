@@ -85,7 +85,7 @@ async def main() -> None:
 
         # Camera & AI Vision Follow
         await robot.camera.set_zoom(1.5)  # firmware range 1.0-2.0x
-        await robot.camera.start_recording()  # no still photos on LZ110 firmware: record clips instead
+        await robot.camera.start_recording()  # nebi sends no still-photo request (Mondo's reference lists it as reserved): record clips
         await robot.camera.stop_recording()  # action=2, confirmed via camera status
         await robot.tracking.lock_point(0.5, 0.5)
         # The robot starts tracking within 0.5 s of a selection by position (https://github.com/mmaudet/nebi/issues/10):

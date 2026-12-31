@@ -91,7 +91,7 @@ export async function refreshMediaGallery() {
           </div>`;
         })
         .join("")
-    : `<div class="empty" data-media-state="EMPTY">No ${ftype ? `${ftype}s` : "media"} on the robot yet. Use <strong>Photo</strong> or <strong>Record</strong> under the video.</div>`;
+    : `<div class="empty" data-media-state="EMPTY">No ${ftype ? `${ftype}s` : "media"} on the robot yet.${ftype === "photo" ? "" : " Use <strong>Record</strong> under the video."}</div>`;
 }
 
 function openMedia(idx) {

@@ -203,9 +203,12 @@ How to sound like a pet:
 - Context is automatic (night = quieter, far listener = louder, battery <=15% = tired); see `result.context`.
 - `nebi stop` silences speech. On the simulator the audio plays on this computer (`--to robot|local|both` overrides).
 
-Charging: nebi does not send the robot to its dock. `nebi dock` and `nebi undock` are refused with `DOCK_UNSUPPORTED` and
-send nothing, because nobody has checked them on a robot with a base. When `nebi care` says the battery is low, `nebi sit`
-and ask a person to plug in the USB-C cable.
+Charging: nebi does not send the robot to its dock, nor away from it. `nebi dock` and `nebi undock` are refused with
+`DOCK_UNSUPPORTED` and send nothing, and so is a mission request for the Pet mission with sub-mode 1 or 2, because nobody has
+checked them on a robot with a base ([issue 10](https://github.com/mmaudet/nebi/issues/10)). The one way that sends them is a raw
+`nebi req` or `nebi pub` of `/cmd/mission/request` with `--force`, for a person who is checking a robot with a base. When
+`nebi care` says that the battery is critical, `nebi sit` and ask a person to plug in the USB-C cable; when it says low, keep
+activity calm and ask for the cable soon.
 
 Do a whole plan in one call (stops at the first failure):
     nebi run 'stand' 'drive forward 50cm' 'turn right 90' 'look --annotate'
@@ -244,7 +247,8 @@ First-time Wi-Fi onboarding of a retail robot uses the local tool: `nebi setup-w
 storage operations (they can format), device activation, device and accessory deactivation, joystick calibration,
 positioning mode control, changes of Wi-Fi network (they can cut the link), the MQTT endpoint, the end-to-end provisioning,
 the joystick word (`/cmd/rc/joystick`, which can release an emergency stop), and `/cmd/mission/request` with `mission_id` 4
-(the self-calibration, as in `nebi mode calibrate`, which asks for `--force` too). The refusal is `CONFIRM_REQUIRED` (exit
+(the self-calibration, as in `nebi mode calibrate`, which asks for `--force` too) or with `mission_id` 3 and `sub_mode` 1 or 2
+(the Pet mission that `nebi dock` and `nebi undock` are refused for). The refusal is `CONFIRM_REQUIRED` (exit
 4): nothing was sent, and its hint says what the topic does. `nebi topics` marks them with `needs_force: true`. Add
 `--force` only when the human asked for exactly that operation.
 `nebi schema [command]` prints every command, argument, default and choice as JSON.

@@ -370,8 +370,9 @@ class LocomotionCommands(CommandGroup):
     @command("gear")
     async def gear(self, a: Args) -> dict[str, Any]:
         c = self.client()
-        # `set_speed_gear` raises SPEED_GEAR_UNSUPPORTED for soft and sport, and sends nothing: Mondo's reference reads the two
-        # bits as `nav_flag`, and nobody has checked them on an LZ100 (https://github.com/mmaudet/nebi/issues/122).
+        # `set_speed_gear` raises SPEED_GEAR_UNSUPPORTED for soft and sport, and sends nothing: Mondo's reference names the two
+        # bits `nav_flag`, and nobody has checked Soft's 0 and Sport's 2 on an LZ100 (https://github.com/mmaudet/nebi/issues/10,
+        # refused in https://github.com/mmaudet/nebi/issues/122).
         await c.motion.set_speed_gear(GEAR_BY_NAME[a["gear"]])
         return {"gear": a["gear"]}
 

@@ -1,12 +1,13 @@
 """`nebi gear soft`, `nebi gear sport`, `nebi dock` and `nebi undock` refuse, and nothing that nebi-cli says offers docking.
 
-Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) calls the two bits of the
-speed gear in `/cmd/rc/joystick` `nav_flag`, a navigation level, and lists the Pet mission's sub-modes 0 (idle) and 2
-(docking) in `/cmd/mission/request`, where nebi sent 1 to dock and 2 to undock. Nobody has checked any of it on an LZ100
-(https://github.com/mmaudet/nebi/issues/122). nebi-lib writes the reasons once (`SPEED_GEAR_REFUSAL_REASON` and
-`DOCK_REFUSAL_REASON`, which tests of nebi-lib pin), and these tests ask for the code and for the name of the reference.
-They watch what the simulator is sent: the commands that it received, and the gear that the joystick words of the motion
-layer carry.
+Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) names the two bits of the
+speed gear in `/cmd/rc/joystick` `nav_flag`, and lists no sub-mode 1 for the Pet mission in `/cmd/mission/request`, where
+nebi sent 1 to dock and 2 to undock and the reference gives 2 to the docking. Nobody has checked any of it on an LZ100
+(https://github.com/mmaudet/nebi/issues/10; the refusals are https://github.com/mmaudet/nebi/issues/122). nebi-lib writes
+the reasons once (`SPEED_GEAR_REFUSAL_REASON` and `DOCK_REFUSAL_REASON`, which tests of nebi-lib pin), and these tests ask
+for the code and for the name of the reference. They watch what the simulator is sent: the commands that it received, and
+the gear that the joystick words of the motion layer carry. The raw `nebi req` and `nebi pub` of the Pet dock and undock
+are in `test_agent_raw_topics.py`.
 
 The guide, the command table, `nebi care` and `nebi info` no longer offer to dock the robot, and the hint of a robot that
 is locked by its charging cable no longer says to undock it.
@@ -18,7 +19,6 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib import resources
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,8 +30,6 @@ from nebi.transport.ucp import UcpEndpointSession
 from nebi_cli import spec as S
 from nebi_cli.cli import build_parser
 from nebi_cli.daemon import create_agent_app
-from nebi_cli.errors import AgentError
-from nebi_cli.motion import require_mobile
 
 STANDARD_OF_THE_SIMULATOR = 2  # the simulator counts Soft 1, Standard 2, Sport 3
 STANDARD_ON_THE_WIRE = 1  # the wire counts Soft 0, Standard 1, Sport 2, and sends Default as Standard
@@ -131,8 +129,8 @@ def test_dock_and_undock_refuse_naming_the_reference_and_send_no_mission_request
     assert r["exit_code"] == S.EXIT_FAILED
     error = r["error"]
     assert error["code"] == "DOCK_UNSUPPORTED"
-    assert "Mondo's reference" in error["message"] and "no 1" in error["message"]
-    assert "charging cable" in error["hint"]
+    assert "Mondo's reference" in error["message"] and "no sub-mode 1" in error["message"]
+    assert "charging cable" in error["hint"] and "`--force`" in error["hint"]
     time.sleep(0.3)
     assert daemon.mission_requests() == []
     assert (daemon.simulator.mission_id, daemon.simulator.sub_mode) == mission
@@ -192,8 +190,10 @@ def test_the_guide_no_longer_says_to_dock_and_says_that_dock_is_refused() -> Non
     assert "(or `nebi dock`)" not in guide
     assert "9. Before ending a session: `nebi stop` and `nebi sit`.\n" in guide
     assert "(stand, drive, turn, move, height, mode, follow, body, jump, flip)" in guide  # rule 7 lists no dock or undock
-    assert "`nebi dock` and `nebi undock` are refused with `DOCK_UNSUPPORTED`" in guide
-    assert "ask a person to plug in the USB-C cable" in guide
+    text = " ".join(guide.split())  # the guide is wrapped, and where it breaks a line is not what is asked
+    assert "`nebi dock` and `nebi undock` are refused with `DOCK_UNSUPPORTED` and send nothing" in text
+    assert "a raw `nebi req` or `nebi pub` of `/cmd/mission/request` with `--force`" in text  # the one way that sends them
+    assert "ask a person to plug in the USB-C cable" in text
 
 
 @pytest.mark.parametrize(
@@ -218,11 +218,14 @@ def test_nebi_info_does_not_list_docking_among_the_capabilities(daemon: Daemon) 
     assert {"drive", "posture", "camera", "vision", "led_eyes", "speaker"} <= set(capabilities)  # the rest of the list stays
 
 
-def test_the_hint_of_a_robot_locked_by_its_charging_cable_does_not_say_to_undock_it() -> None:
-    robot = SimpleNamespace(telemetry=SimpleNamespace(charging=True, is_locked=True, posture_name="BALANCING"))
+def test_the_hint_of_a_robot_locked_by_its_charging_cable_does_not_say_to_undock_it(daemon: Daemon) -> None:
+    assert daemon("sit")["ok"]
+    daemon.simulator.charging = True  # the cable is plugged in: a folded robot that charges reports itself locked
+    wait_until(lambda: daemon("state")["state"].get("charging") is True, "the charging state in the telemetry")
 
-    with pytest.raises(AgentError) as refusal:
-        require_mobile(robot, False, [])  # type: ignore[arg-type]
+    r = daemon("drive", direction="forward", distance="20cm")
 
-    assert refusal.value.code == "ROBOT_CHARGING_LOCKED"
-    assert refusal.value.hint == "Unplug the charging cable, then `nebi stand`."
+    assert r["ok"] is False
+    assert r["error"]["code"] == "ROBOT_CHARGING_LOCKED"
+    assert r["error"]["hint"] == "Unplug the charging cable, then `nebi stand`."
+    assert r["exit_code"] == S.EXIT_SAFETY

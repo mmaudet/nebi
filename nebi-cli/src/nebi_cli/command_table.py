@@ -307,9 +307,20 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "gear",
         "move",
-        "Set speed gear (affects all driving).",
-        (Arg("gear", "str", "Gear.", positional=True, required=True, choices=("soft", "standard", "sport")),),
-        ("nebi gear soft",),
+        "Set speed gear (affects all driving). Only standard is sent. Soft and sport are refused with SPEED_GEAR_UNSUPPORTED: "
+        "Mondo's reference reads the two bits of the gear as `nav_flag`, a navigation level, and nobody has checked them "
+        "on an LZ100.",
+        (
+            Arg(
+                "gear",
+                "str",
+                "Gear. Standard is the one that is sent; soft and sport are refused.",
+                positional=True,
+                required=True,
+                choices=("soft", "standard", "sport"),
+            ),
+        ),
+        ("nebi gear standard",),
     ),
     Cmd("jump", "move", "Jump in place (~15-20cm). Needs clear space; refused unless balancing.", (FORCE, IGNORE_CARRIED), ("nebi jump",), moves_robot=True, motion_kind="stunt"),
     Cmd(
@@ -320,15 +331,25 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         ("nebi flip back --force",),
         moves_robot=True, motion_kind="stunt",
     ),
+    # `dock` and `undock` are refused and send nothing, so they are not `moves_robot`, and they have no `motion_kind`: the
+    # refusal comes before the check of a carried or paused robot, and is the same answer in every state.
     Cmd(
         "dock",
         "move",
-        "Autonomously return to the charging dock (ArUco + IR). Use `nebi wait docked=true` to await.",
-        (IGNORE_CARRIED,),
-        ("nebi dock && nebi wait docked=true --timeout 3m",),
-        moves_robot=True, motion_kind="body",
+        "Refused with DOCK_UNSUPPORTED, and nothing is sent: Mondo's reference lists docking as sub-mode 2 of the Pet mission, "
+        "with no sub-mode 1, which is what nebi sent, and nobody has checked it on a robot with a base. "
+        "Charge the robot by hand.",
+        (Arg("ignore_carried", "bool", "Ignored: nothing is sent."),),
+        (),
     ),
-    Cmd("undock", "move", "Leave the charging dock.", (IGNORE_CARRIED,), ("nebi undock",), moves_robot=True, motion_kind="body"),
+    Cmd(
+        "undock",
+        "move",
+        "Refused with DOCK_UNSUPPORTED, and nothing is sent: Mondo's reference says nothing of leaving a dock, and nobody has "
+        "checked nebi's request on a robot with a base.",
+        (Arg("ignore_carried", "bool", "Ignored: nothing is sent."),),
+        (),
+    ),
     Cmd(
         "mode",
         "move",

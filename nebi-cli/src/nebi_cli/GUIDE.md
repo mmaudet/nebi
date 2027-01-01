@@ -36,7 +36,7 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
 4. `drive forward` stops early for obstacles closer than `--clearance` (default 30 cm).
 5. Flips need `--force` and ~1.5 m clear flat space. Never flip near people, stairs, tables or edges.
 6. The robot cannot move while charging (USB-C) — error `ROBOT_CHARGING_LOCKED`.
-7. Commands that move the body (stand, drive, turn, move, height, dock, undock, mode, follow, body, jump, flip)
+7. Commands that move the body (stand, drive, turn, move, height, mode, follow, body, jump, flip)
    are refused while the robot is known to be carried (`BEING_CARRIED`). `--force` never overrides this; only
    `--ignore-carried` does (rare: a human holds it on purpose). Not blocked while carried: `say`, `eyes`, `sound`,
    `tilt` (gimbal only), `sit`, and `emote`.
@@ -61,7 +61,7 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
    refused then too, since the stop would end with the daemon. What the robot was doing by itself, such as docking, may go
    on after Resume: `nebi mode manual` ends it. Prefer `nebi stop`, then `nebi sit`, to `nebi estop`: once the stop is on,
    `nebi sit` is refused.
-9. Before ending a session: `nebi stop` and `nebi sit` (or `nebi dock`).
+9. Before ending a session: `nebi stop` and `nebi sit`.
 10. Only pass `--force` after you understand why a command was refused. It overrides a command's own checks
     (flip or self-calibration confirmation, obstacle/clearance stop, not-standing, a destructive `pub`/`req` topic), never
     the carried check nor the emergency stop. Force a calibration or a destructive topic only when the human asked for
@@ -203,8 +203,9 @@ How to sound like a pet:
 - Context is automatic (night = quieter, far listener = louder, battery <=15% = tired); see `result.context`.
 - `nebi stop` silences speech. On the simulator the audio plays on this computer (`--to robot|local|both` overrides).
 
-Go charge:
-    nebi dock && nebi wait docked=true --timeout 3m
+Charging: nebi does not send the robot to its dock. `nebi dock` and `nebi undock` are refused with `DOCK_UNSUPPORTED` and
+send nothing, because nobody has checked them on a robot with a base. When `nebi care` says the battery is low, `nebi sit`
+and ask a person to plug in the USB-C cable.
 
 Do a whole plan in one call (stops at the first failure):
     nebi run 'stand' 'drive forward 50cm' 'turn right 90' 'look --annotate'

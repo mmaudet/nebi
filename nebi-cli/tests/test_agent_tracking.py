@@ -305,7 +305,7 @@ def test_stop_does_not_end_what_the_next_command_starts(env, monkeypatch) -> Non
     asked: list[tuple[Any, ...]] = []
     _spy(monkeypatch, "/cmd/mission/request", asked, ("mission_id",))
     _spy(monkeypatch, "/cmd/tracking/ctrl_cmd", [], (), then=lambda *_: None)  # the answer that it would wait for never comes
-    assert call("stop")["ok"] and call("dock")["ok"]
+    assert call("stop")["ok"] and call("mode", mode="companion")["ok"]  # `dock` starts the same mission, and is refused (#122)
     assert [mission for mission, _tracking in asked] == [MissionId.CAMERA, MissionId.PET]
 
 

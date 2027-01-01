@@ -24,7 +24,7 @@ nebi guide                         # the manual an agent should read first
 nebi stand && nebi look --annotate # look -> JPEG path + detected targets
 nebi drive forward 1m              # odometry-closed, obstacle-aware, always ends stopped
 nebi turn left 90 ; nebi follow spotlight --for 30s
-nebi wait 'docked=true' --timeout 3m ; nebi events --since 0 --wait 30s
+nebi wait 'charging=true' --timeout 3m ; nebi events --since 0 --wait 30s
 nebi run 'stand' 'drive forward 50cm' 'emote greet' 'look'
 nebi schema                        # machine-readable command/arg/exit-code spec
 ```

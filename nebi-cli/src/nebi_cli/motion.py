@@ -45,7 +45,7 @@ def require_mobile(c: AsyncNebiClient, force: bool, warnings: list[str]) -> None
         raise AgentError(
             "ROBOT_CHARGING_LOCKED",
             "Locomotion is locked while the USB-C charging cable is plugged in.",
-            hint="Unplug the charging cable (or `nebi undock` if on the dock), then `nebi stand`.",
+            hint="Unplug the charging cable, then `nebi stand`.",
             exit_code=EXIT_SAFETY,
         )
     if t.posture_name not in STANDING and not force:

@@ -82,6 +82,11 @@ ERROR_CODES: dict[str, tuple[int, str]] = {
     "TARGET_NOT_FOUND": (EXIT_FAILED, "look-at target not found"),
     "TARGET_NOT_IN_VIEW": (EXIT_FAILED, "the target to select (`track`) is not in view; nothing was sent"),
     "FOLLOW_NOT_AVAILABLE": (EXIT_FAILED, "Follow (the robot driving after a target) is not offered yet"),
+    "SPEED_GEAR_UNSUPPORTED": (EXIT_FAILED, "`gear soft` or `gear sport`: nobody has checked them on an LZ100; nothing was sent"),
+    "DOCK_UNSUPPORTED": (
+        EXIT_FAILED,
+        "`dock` and `undock` are refused: nobody has checked them on a robot with a base; nothing was sent",
+    ),
     "SUB_MODE_NOT_APPLIED": (EXIT_FAILED, "the robot accepted the camera sub-mode but reports another one (`follow`, `mode`)"),
     "UNKNOWN_SUB_MODE": (EXIT_USAGE, "a script or tool asked for a camera sub-mode nebi does not know; nothing was sent"),
     "SELECTION_REFUSED": (EXIT_FAILED, "the robot refused a target selection (`track`, `follow`): bad id or target unavailable"),

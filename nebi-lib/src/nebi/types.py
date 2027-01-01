@@ -126,10 +126,12 @@ del _retired
 class PetSubMode(IntEnum):
     """Sub-modes for MissionId.PET.
 
-    nebi's numbers, not all the robot's: Mondo's reference lists 0 (idle) and 2 (docking) for the Pet mission, and no 1
+    nebi's numbers, not all the robot's: Mondo's reference lists no sub-mode 1 for the Pet mission and gives 2 to the docking
     (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`). nebi sends COMPANION
-    only. `return_to_dock` and `undock` refuse until a robot with a base has been checked
-    (https://github.com/mmaudet/nebi/issues/122).
+    only. A request for DOCK or UNDOCK, through `return_to_dock`, `undock`, `set_mission` or `request_mission`, is refused
+    with `DOCK_UNSUPPORTED` until a robot with a base has been checked (https://github.com/mmaudet/nebi/issues/10,
+    https://github.com/mmaudet/nebi/issues/122). The exception is a raw request on the bus, as `nebi req` sends it with
+    `--force`.
     """
 
     COMPANION = 0
@@ -196,9 +198,10 @@ class PostureCmd(IntEnum):
 class SpeedGear(IntEnum):
     """2-bit speed/sensitivity preset in RcJoystickData.joystick bits 56..57.
 
-    Mondo's reference calls those bits `nav_flag`, a navigation level (https://github.com/Mondo-Robotics/Beni-SDK,
-    `protocol-reference.en.md`, `/cmd/rc/joystick`). Only STANDARD and DEFAULT, which is sent as Standard, reach the robot:
-    `set_speed_gear` refuses SOFT and SPORT (https://github.com/mmaudet/nebi/issues/122).
+    Mondo's reference names those bits `nav_flag` and puts the speed gear on bits 54 and 55
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/rc/joystick`). Only STANDARD and DEFAULT,
+    which is sent as Standard, reach the robot: `set_speed_gear` refuses SOFT and SPORT, which nobody has checked on an LZ100
+    (https://github.com/mmaudet/nebi/issues/10, https://github.com/mmaudet/nebi/issues/122).
     """
 
     DEFAULT = 0
@@ -349,10 +352,10 @@ class JoystickState:
       - bits 56..57: speed_gear (`pack()`: SpeedGear value; wire via `pack_wire()`: 0=Soft, 1=Standard, 2=Sport)
       - bit 58:      estop (the pause: see `nebi.domains._pause`)
       - bit 59:      stand_up_fold (LATCHED switch: 0->1 edge = Fold, 1->0 edge = Stand Up)
-      - bit 60:      pitch_input_is_stick (Mondo's reference: 0 reads the camera's vertical stick as an angle, 1 as a speed, and
-                     asks for "version 2" support to be confirmed first; nebi has no way to confirm it and always sends 0)
-      - bit 61:      roll_mode (Mondo's reference: `third_person_mode`, with no effect described; only the simulator tilts
-                     with it, and the cockpit's page no longer sets it)
+      - bit 60:      pitch_input_is_stick (the name in Mondo's reference; nebi always sends 0: nothing sets it, and nothing in
+                     nebi confirms the "version 2" support that the reference asks for before the second reading is used)
+      - bit 61:      roll_mode (Mondo's reference names it `third_person_mode` and describes no effect; only the simulator
+                     tilts with it, and the cockpit's page no longer sets it)
       - bit 62:      turn_around (`jump_mode`: with bit 50, a long jump; alone, it did nothing visible on an LZ100,
                      https://github.com/mmaudet/nebi/issues/10)
       - bit 63:      no_liveview / gamepad_source (on UCP :9007, bit 63 is the app bridge's no_liveview_flag)

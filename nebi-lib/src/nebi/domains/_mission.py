@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from nebi.domains._base import int_fields
 from nebi.exceptions import NebiError, NebiFollowUnavailableError
-from nebi.types import CameraSubMode, MissionId
+from nebi.types import CameraSubMode, MissionId, PetSubMode
 
 if TYPE_CHECKING:
     from nebi.transport.zenoh_ucp import ZenohTopicBus
@@ -14,6 +14,48 @@ if TYPE_CHECKING:
 # The camera sub-modes `request_mission` sends (Follow, 2, is refused apart): the reference defines Manual, Spotlight and Follow
 # (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), and ego (6) is the one nebi already used.
 _CAMERA_SUB_MODES_SENT = frozenset(int(m) for m in (CameraSubMode.MANUAL, CameraSubMode.SPOTLIGHT, CameraSubMode.EGO_INTERACTION))
+
+# Why nebi's dock and undock are refused: they are the Pet mission with sub-mode 1 and with sub-mode 2. The reason is written
+# once, here: it is the message of the error, and the cockpit's routes and API page give it too. Mondo's reference
+# (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`) lists no sub-mode 1 for that
+# mission, gives 2 to the docking, and does not say how to leave a base. Nobody has checked either request on an LZ100 with a
+# base: the checks on a robot are recorded on https://github.com/mmaudet/nebi/issues/10, and this refusal is
+# https://github.com/mmaudet/nebi/issues/122.
+DOCK_REFUSAL_REASON = (
+    "A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2. Mondo's reference lists no sub-mode 1 for "
+    "that mission and gives 2 to the docking, so an undock could send a robot that is off its base back to it, and the "
+    "reference does not say how to leave a base. Nobody has checked either request on an LZ100 with a base."
+)
+# Nothing in nebi but a raw request sends either one: the person who checks a robot with a base needs that path.
+DOCK_REFUSAL_HINT = (
+    "Nothing in nebi sends the robot to its dock or away from it yet, except a raw `nebi req` or `nebi pub` of "
+    "`/cmd/mission/request` with `--force`, for whoever is checking a robot with a base. To charge it, fold it and ask a person "
+    "to plug in the charging cable."
+)
+_DOCK_REQUESTS = {"dock": int(PetSubMode.DOCK), "undock": int(PetSubMode.UNDOCK)}  # nebi's names for the Pet sub-modes 1 and 2
+
+
+def dock_refusal(request: str) -> NebiError:
+    """The error of a dock (`"dock"`) or of an undock (`"undock"`): `DOCK_UNSUPPORTED`, with `DOCK_REFUSAL_REASON` as message."""
+    return NebiError(
+        "DOCK_UNSUPPORTED",
+        DOCK_REFUSAL_REASON,
+        stage="motion",
+        recoverable=False,
+        hint=DOCK_REFUSAL_HINT,
+        details={"request": request, "mission_id": int(MissionId.PET), "sub_mode": _DOCK_REQUESTS[request]},
+    )
+
+
+def refuse_dock_request(mission_id: int, sub_mode: int) -> None:
+    """Raise `DOCK_UNSUPPORTED` for the Pet mission with sub-mode 1 (nebi's dock) or 2 (its undock), and return otherwise.
+
+    `request_mission` calls it before it builds or sends anything, so no caller of the library sends either one, and
+    `MotionController.set_mission` calls it before the check of the pause, so a paused robot gets the same answer."""
+    if int(mission_id) == int(MissionId.PET):
+        for request, number in _DOCK_REQUESTS.items():
+            if int(sub_mode) == number:
+                raise dock_refusal(request)
 
 
 async def request_mission(
@@ -30,8 +72,12 @@ async def request_mission(
     Only the camera sub-modes nebi knows reach the robot, and the check is made before anything is sent: Manual (0),
     Spotlight (1) and ego (6). Follow (2) drives the robot and is not offered yet (`FOLLOW_NOT_AVAILABLE`); any other number
     is `UNKNOWN_SUB_MODE`, since nobody knows what a firmware does with it.
+
+    The Pet mission with sub-mode 1 or 2, nebi's dock and undock, is refused with `DOCK_UNSUPPORTED` before anything is sent,
+    whoever asks (`refuse_dock_request`). The raw `nebi req` and `nebi pub` do not come through here: they publish on the bus.
     """
     mission_id, sub_mode = int(mission_id), int(sub_mode)  # a retired `CameraSubMode.FOLLOW_*` name raises here
+    refuse_dock_request(mission_id, sub_mode)
     if mission_id == int(MissionId.CAMERA):
         if sub_mode == int(CameraSubMode.FOLLOW):
             raise NebiFollowUnavailableError()

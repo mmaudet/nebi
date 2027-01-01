@@ -11,8 +11,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn
 
+from nebi.domains import _mission
 from nebi.domains._base import DomainController
-from nebi.domains._mission import request_mission, require_applied
+from nebi.domains._mission import dock_refusal, refuse_dock_request, request_mission, require_applied
 from nebi.domains._pause import PauseSwitch
 from nebi.domains.system import param_values
 from nebi.exceptions import NebiError, NebiRobotPausedError
@@ -56,21 +57,20 @@ DEFAULT_MAX_YAW_DPS = 90.0  # md_function.max_yaw_rate
 KINEMATICS_TIMEOUT_S = 2.5
 GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
 
-# Why `set_speed_gear` refuses Soft and Sport, and why `return_to_dock` and `undock` refuse. Each reason is written once: it is
-# the message of the error, and the cockpit's routes, the command table and the page give it or a part of it. Mondo's reference
-# (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) calls the two bits of the gear `nav_flag`, in
-# `/cmd/rc/joystick`, and lists the Pet sub-modes 0 and 2, in `/cmd/mission/request`. None of it was checked on an LZ100:
-# https://github.com/mmaudet/nebi/issues/122.
+# Why `set_speed_gear` refuses Soft and Sport. The reason is written once: it is the message of the error, and the cockpit's
+# routes, the command table and the page give it or a part of it. nebi puts its gear on bits 56 and 57 of `/cmd/rc/joystick`,
+# which Mondo's reference names `nav_flag` (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`). Nobody has
+# checked on an LZ100 what Soft's 0 or Sport's 2 does there: the checks on a robot are recorded on
+# https://github.com/mmaudet/nebi/issues/10, and this refusal is https://github.com/mmaudet/nebi/issues/122.
 SPEED_GEAR_REFUSAL_REASON = (
-    "nebi sets the speed gear on two bits of the joystick word that Mondo's reference calls nav_flag, a navigation level: "
-    "0 is off, 1 obstacle avoidance, 2 automatic jumping. Soft would send 0 and Sport 2, and nobody has checked what an LZ100 "
-    "does with either, so nebi keeps to Standard, which it sends as 1."
+    "nebi puts its speed gear on bits 56 and 57 of the joystick word: Soft would send 0 there and Sport 2. Mondo's reference "
+    "names those two bits nav_flag and puts the speed gear on bits 54 and 55, so the robot may read a 0 or a 2 as a navigation "
+    "setting and not as a gear, and nobody has checked on an LZ100 what it does with either. nebi keeps to Standard, which it "
+    "sends as 1."
 )
-DOCK_REFUSAL_REASON = (
-    "Mondo's reference lists two sub-modes of the Pet mission, 0 (idle) and 2 (docking), with no 1, and says nothing of "
-    "leaving a dock. nebi's dock would send 1 and its undock 2, which the reference calls docking, and nobody has checked "
-    "either on an LZ100 with a base, so nebi sends neither."
-)
+# Why a dock and an undock are refused (the Pet mission with sub-mode 1 or 2) is written in `_mission.py`, where they are
+# refused, and stays importable from here like the reason of the gear.
+DOCK_REFUSAL_REASON = _mission.DOCK_REFUSAL_REASON
 # The gears that `set_speed_gear` refuses. Default is sent as Standard (`SpeedGearWire.TO_WIRE`), so it stays.
 REFUSED_GEARS = frozenset({SpeedGear.SOFT, SpeedGear.SPORT})
 
@@ -710,11 +710,11 @@ class MotionController(DomainController):
         """Set the speed gear: `STANDARD=2`, or `DEFAULT=0`, which is sent as Standard. Soft and Sport are refused.
 
         `SOFT=1` and `SPORT=3` raise `NebiError(SPEED_GEAR_UNSUPPORTED)`, with `SPEED_GEAR_REFUSAL_REASON` as its message,
-        before anything is changed or sent: the gear that nebi keeps, and the words that it sends, stay as they were. Mondo's
-        reference reads the two bits of the gear as `nav_flag`, a navigation level (0 off, 1 obstacle avoidance, 2 automatic
-        jumping), so that Soft would send "off" and Sport "automatic jumping"
-        (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/rc/joystick`), and nobody has checked
-        either on an LZ100 (https://github.com/mmaudet/nebi/issues/122). A number that is no gear is still a `ValueError`.
+        before anything is changed or sent: the gear that nebi keeps, and the words that it sends, stay as they were. nebi
+        writes the gear on bits 56 and 57 of the joystick word, Soft as 0 and Sport as 2, and Mondo's reference names those two
+        bits `nav_flag` (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/rc/joystick`). Nobody
+        has checked on an LZ100 what either number does there (https://github.com/mmaudet/nebi/issues/10; the refusal is
+        https://github.com/mmaudet/nebi/issues/122). A number that is no gear is still a `ValueError`.
         """
         chosen = SpeedGear(int(gear))
         if chosen in REFUSED_GEARS:
@@ -743,8 +743,12 @@ class MotionController(DomainController):
         `SUB_MODE_NOT_APPLIED` is raised when the robot reports another sub-mode than the requested one.
 
         While an emergency stop holds, only Camera Manual (mission 1, sub-mode 0) is sent, which ends what the robot does by
-        itself. Any other mission or sub-mode is refused with `ROBOT_PAUSED`."""
+        itself. Any other mission or sub-mode is refused with `ROBOT_PAUSED`.
+
+        The Pet mission with sub-mode 1 or 2, which is what nebi's dock and undock would send, is refused with
+        `DOCK_UNSUPPORTED` before anything else, a stop that holds included: Resume would not make it go out."""
         mission, sub = int(mission_id), int(sub_mode)
+        refuse_dock_request(mission, sub)
         if (mission, sub) != (int(MissionId.CAMERA), int(CameraSubMode.MANUAL)):
             self._refuse_while_paused("change the mode")
         self._end_turn("stopped")
@@ -850,33 +854,21 @@ class MotionController(DomainController):
         """Always raises `NebiError(DOCK_UNSUPPORTED)`, with `DOCK_REFUSAL_REASON` as its message, and sends nothing.
 
         It refuses before the check of the pause, because nothing would be sent after it. nebi sent the Pet mission with
-        sub-mode 1 (`PetSubMode.DOCK`), and Mondo's reference lists sub-modes 0 and 2 for it, 2 being the return to the base
-        and the docking (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`).
-        Nobody has checked a docking on an LZ100 with a base (https://github.com/mmaudet/nebi/issues/122). A later change
-        sends 2 once somebody has.
+        sub-mode 1 (`PetSubMode.DOCK`), a number that Mondo's reference does not list for that mission
+        (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`), and nobody has
+        checked a docking on an LZ100 with a base (https://github.com/mmaudet/nebi/issues/10). A later change sends 2, the
+        number that the reference gives to the docking, once somebody has (https://github.com/mmaudet/nebi/issues/122).
         """
-        raise self._dock_refused("dock")
+        raise dock_refusal("dock")
 
     async def undock(self) -> NoReturn:
         """Always raises `NebiError(DOCK_UNSUPPORTED)`, with `DOCK_REFUSAL_REASON` as its message, and sends nothing.
 
-        nebi sent the Pet mission with sub-mode 2 (`PetSubMode.UNDOCK`), which Mondo's reference calls the return to the base
-        and the docking, and it says nothing of leaving a dock, so the request may send a robot that is off its dock back to
-        it (inferred).
+        nebi sent the Pet mission with sub-mode 2 (`PetSubMode.UNDOCK`), the number that Mondo's reference gives to the
+        docking, and the reference does not say how to leave a base, so the request may send a robot that is off its base
+        back to it (inferred). Nobody has checked it on an LZ100 (https://github.com/mmaudet/nebi/issues/10).
         """
-        raise self._dock_refused("undock")
-
-    @staticmethod
-    def _dock_refused(request: str) -> NebiError:
-        return NebiError(
-            "DOCK_UNSUPPORTED",
-            DOCK_REFUSAL_REASON,
-            stage="motion",
-            recoverable=False,
-            hint="Nothing in nebi sends the robot to its dock or away from it yet. To charge it, fold it and ask a person "
-            "to plug in the charging cable.",
-            details={"request": request},
-        )
+        raise dock_refusal("undock")
 
     async def start_self_calibration(self) -> dict[str, Any]:
         return await self.set_mission(MissionId.SELF_CALIBRATION, 0)

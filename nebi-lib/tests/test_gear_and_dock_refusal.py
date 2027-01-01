@@ -1,9 +1,10 @@
 """Soft, Sport, docking and undocking are refused until a robot checks them, and nothing is sent to the robot.
 
-Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) calls bits 56 and 57 of the
-joystick word `nav_flag`, a navigation level, where nebi put its speed gear: Soft 0, Standard 1, Sport 2. It lists two
-sub-modes of the Pet mission, 0 and 2 (docking), where nebi sent 1 to dock and 2 to undock. None of it was checked on an
-LZ100 (https://github.com/mmaudet/nebi/issues/10), so `set_speed_gear`, `return_to_dock` and `undock` refuse
+Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) names bits 56 and 57 of the
+joystick word `nav_flag`, where nebi put its speed gear: Soft 0, Standard 1, Sport 2. It lists no sub-mode 1 for the Pet
+mission and gives 2 to the docking, where nebi sent 1 to dock and 2 to undock. None of it was checked on an LZ100
+(https://github.com/mmaudet/nebi/issues/10), so `set_speed_gear` refuses Soft and Sport, and the mission request refuses
+the Pet sub-modes 1 and 2, whoever asks: `return_to_dock`, `undock`, `set_mission` and `request_mission`
 (https://github.com/mmaudet/nebi/issues/122). The tests look at what the robot is sent: the joystick words that the
 motion layer hands over, the commands that the client publishes, and the commands that reach the simulator.
 """
@@ -19,7 +20,8 @@ import pytest
 import pytest_asyncio
 
 import nebi.sim.robot as sim_robot
-from nebi import AsyncNebiClient, NebiError, SpeedGear
+from nebi import AsyncNebiClient, MissionId, NebiError, PetSubMode, SpeedGear
+from nebi.domains._mission import request_mission
 from nebi.domains.motion import DOCK_REFUSAL_REASON, REFUSED_GEARS, SPEED_GEAR_REFUSAL_REASON
 from nebi.simulator import MockNebiRobot
 
@@ -93,16 +95,18 @@ def seen(robot: AsyncNebiClient, monkeypatch: pytest.MonkeyPatch) -> Seen:
     return Seen(robot, monkeypatch)
 
 
-def test_the_reasons_are_in_nebis_words_and_name_mondos_reference() -> None:
+def test_the_reasons_say_what_nebi_sends_and_name_mondos_reference() -> None:
     assert SPEED_GEAR_REFUSAL_REASON == (
-        "nebi sets the speed gear on two bits of the joystick word that Mondo's reference calls nav_flag, a navigation "
-        "level: 0 is off, 1 obstacle avoidance, 2 automatic jumping. Soft would send 0 and Sport 2, and nobody has checked "
-        "what an LZ100 does with either, so nebi keeps to Standard, which it sends as 1."
+        "nebi puts its speed gear on bits 56 and 57 of the joystick word: Soft would send 0 there and Sport 2. Mondo's "
+        "reference names those two bits nav_flag and puts the speed gear on bits 54 and 55, so the robot may read a 0 or a 2 "
+        "as a navigation setting and not as a gear, and nobody has checked on an LZ100 what it does with either. nebi keeps "
+        "to Standard, which it sends as 1."
     )
     assert DOCK_REFUSAL_REASON == (
-        "Mondo's reference lists two sub-modes of the Pet mission, 0 (idle) and 2 (docking), with no 1, and says nothing of "
-        "leaving a dock. nebi's dock would send 1 and its undock 2, which the reference calls docking, and nobody has checked "
-        "either on an LZ100 with a base, so nebi sends neither."
+        "A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2. Mondo's reference lists no "
+        "sub-mode 1 for that mission and gives 2 to the docking, so an undock could send a robot that is off its base back "
+        "to it, and the reference does not say how to leave a base. Nobody has checked either request on an LZ100 with a "
+        "base."
     )
     assert {SpeedGear.SOFT, SpeedGear.SPORT} == REFUSED_GEARS
 
@@ -161,25 +165,39 @@ async def test_a_number_that_is_no_gear_is_still_a_value_error_and_not_a_refusal
         await robot.motion.set_speed_gear(7)
 
 
-DOCKING: dict[str, Callable[[AsyncNebiClient], Any]] = {
-    "dock": lambda robot: robot.motion.return_to_dock(),
-    "undock": lambda robot: robot.motion.undock(),
+PET = int(MissionId.PET)
+DOCKING_SUB_MODES = {"dock": 1, "undock": 2}  # the Pet sub-modes that nebi's dock and undock would send
+
+# Every way that the library offers to send the Pet mission with sub-mode 1 or 2: what it asks for, and how it is asked.
+DOCKING: dict[str, tuple[str, Callable[[AsyncNebiClient], Any]]] = {
+    "return_to_dock": ("dock", lambda robot: robot.motion.return_to_dock()),
+    "undock": ("undock", lambda robot: robot.motion.undock()),
+    "set_mission with the name of the dock": ("dock", lambda robot: robot.motion.set_mission(MissionId.PET, PetSubMode.DOCK)),
+    "set_mission with the number 2": ("undock", lambda robot: robot.motion.set_mission(3, 2)),
+    "request_mission with the number 1": ("dock", lambda robot: request_mission(robot.bus, PET, 1)),
+    "request_mission with the name of the undock": (
+        "undock",
+        lambda robot: request_mission(robot.bus, PET, PetSubMode.UNDOCK),
+    ),
 }
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("request_name", ["dock", "undock"])
-async def test_docking_and_undocking_are_refused_with_that_reason_and_no_request_is_sent(sim, robot, seen, request_name) -> None:
+@pytest.mark.parametrize(("request_name", "ask"), list(DOCKING.values()), ids=list(DOCKING))
+async def test_docking_and_undocking_are_refused_with_that_reason_and_no_request_is_sent(
+    sim, robot, seen, request_name, ask
+) -> None:
     mission = (sim.mission_id, sim.sub_mode)
 
     with pytest.raises(NebiError) as refused:
-        await DOCKING[request_name](robot)
+        await ask(robot)
 
     err = refused.value
     assert err.code == "DOCK_UNSUPPORTED"
     assert err.message == DOCK_REFUSAL_REASON
-    assert (err.stage, err.recoverable, err.details) == ("motion", False, {"request": request_name})
-    assert "charging cable" in err.hint
+    assert (err.stage, err.recoverable) == ("motion", False)
+    assert err.details == {"request": request_name, "mission_id": 3, "sub_mode": DOCKING_SUB_MODES[request_name]}
+    assert "charging cable" in err.hint and "`--force`" in err.hint
     await asyncio.sleep(0.3)  # a request that had gone out would have reached the simulator by now
     assert seen.commands == []
     assert seen.received == []
@@ -188,9 +206,9 @@ async def test_docking_and_undocking_are_refused_with_that_reason_and_no_request
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("request_name", ["dock", "undock"])
+@pytest.mark.parametrize(("request_name", "ask"), list(DOCKING.values()), ids=list(DOCKING))
 async def test_a_dock_is_refused_with_its_own_code_while_a_stop_holds_and_the_stop_goes_on(
-    sim, robot, seen, request_name
+    sim, robot, seen, request_name, ask
 ) -> None:
     """Resume would not make the request go out, so the refusal of the dock is the answer, not ROBOT_PAUSED."""
     assert (await robot.motion.emergency_stop())["is_paused"] is True
@@ -198,10 +216,31 @@ async def test_a_dock_is_refused_with_its_own_code_while_a_stop_holds_and_the_st
     seen.received.clear()
 
     with pytest.raises(NebiError) as refused:
-        await DOCKING[request_name](robot)
+        await ask(robot)
 
     assert refused.value.code == "DOCK_UNSUPPORTED"
+    assert refused.value.details["request"] == request_name
     await asyncio.sleep(0.3)
     assert seen.commands == []
     assert seen.received == []
     assert sim.paused
+
+
+@pytest.mark.asyncio
+async def test_the_pet_mission_with_sub_mode_0_still_goes_out_and_is_the_only_pet_request_that_does(sim, robot, seen) -> None:
+    await robot.motion.start_companion_mode()
+    await robot.motion.set_mission(MissionId.PET, PetSubMode.COMPANION)
+    await request_mission(robot.bus, PET, 0)
+
+    assert seen.received == ["/cmd/mission/request"] * 3
+    assert (sim.mission_id, sim.sub_mode) == (3, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sub_mode", [1, 2])
+async def test_a_sub_mode_of_another_mission_is_not_taken_for_a_dock(sim, robot, seen, sub_mode) -> None:
+    """1 and 2 are game numbers too: only the Pet mission is refused."""
+    await request_mission(robot.bus, int(MissionId.GAME), sub_mode)
+
+    assert seen.received == ["/cmd/mission/request"]
+    assert (sim.mission_id, sim.sub_mode) == (int(MissionId.GAME), sub_mode)

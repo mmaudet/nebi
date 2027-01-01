@@ -282,6 +282,22 @@ release.
   Gemini Live and no Dock shortcut on its page, so `robot_command` refuses `dock` and `undock` with `COMMAND_BLOCKED`.
   nebi-ai is frozen in this fork (ADR 0001), and #122 changes it all the same, as a safety change: its `robot_dock` and
   `robot_undock` tools could send the robot to its base, or away from it, which nobody has checked (#10) (#122).
+- nebi-lib, nebi-cockpit and nebi-cli: a session says, at each connection, which bits 58 and 59 its first heartbeat sends and
+  where they come from. One line gives bit 59 and bit 58 as sent, and the source of bit 59: the entry of this robot in the
+  latch file and its age, another robot's entry that was borrowed, or none, so 0. The library logs it as
+  `nebi.first_heartbeat`. `nebi tools status`, `nebi tools tap` and `nebi setup-wifi` print it on stderr, and
+  `nebi-cockpit serve` and the daemon of `nebi up` have it in their logs. The facts are `first_heartbeat` in the reply of
+  `nebi up` and `nebi status`, `connection.first_heartbeat` in the answer of `POST /api/connection` and in `/api/status`
+  (with `stop_kept` when the cockpit or the daemon keeps a stop for the robot), `first_heartbeat` in the report of `nebi
+  tools status` and `nebi tools tap`, and `provision.first_heartbeats` in that of `nebi setup-wifi`. The client warns, once
+  per session, when its first posture report says FOLDED with bit 59 at 0, or BALANCING with it at 1
+  (`first_report_warning`, also in the tap): the warning names both values, says that the robot may have been changed
+  outside nebi, changes no bit and sends nothing. It does not tell a change before the session from a change by the first
+  heartbeat itself: on the simulator, a robot that an app changed with joystick words obeys the first heartbeat before its
+  first report reaches the client, so no warning is made. Rule 9 of the guide of `nebi` and the README of nebi-cockpit say
+  that between two nebi sessions nothing else should move or pause the robot, and the rules that were 9 and 10 are now 10
+  and 11. Nothing on the wire changes. Tried on the simulator only: whether an LZ100 acts on the first heartbeat before its
+  first status arrives is not checked (#10, #123).
 
 ### Removed
 

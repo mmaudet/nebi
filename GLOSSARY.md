@@ -89,8 +89,19 @@ since. The simulator does all three, and nobody checked it on an LZ100 (`domains
 **Stand/fold latch**:
 Bit 59 of the joystick word, a latched switch and not a button: a 0 to 1 edge folds the robot, a 1 to 0 edge stands it
 up, and the robot keeps the last value it received across client sessions. nebi saves the last value it sent to each
-robot host and starts every session from it, because a reconnect that began at 0 can stand a folded robot up (`latch.py`,
-`types.py`).
+robot host and starts every session from it, because a reconnect that began at 0 can stand a folded robot up. `read_latch`
+gives the value with its source: the entry of this robot's own key, the entry that was saved last when there is none for the
+key (borrowed), or no entry, so 0 (`latch.py`, `types.py`).
+
+**First heartbeat**:
+The heartbeat that a UCP session sends as soon as its handshake ends, before the robot has reported any posture. It carries
+the hold word: the sticks centred, bit 59 (the stand/fold latch) at the last value that nebi sent to this robot, and bit 58
+(the pause) at 0, or at 1 when the same client reconnects with its pause on. nebi says what it carried, in one line of the log
+and in the reply of each entry point (`FirstHeartbeat`), with where bit 59 came from: the entry of this robot in the latch
+file (own), another robot's entry (borrowed) or none. The client also warns, once per session, when the first posture report
+says FOLDED with bit 59 at 0 or BALANCING with it at 1: the robot may have been changed outside nebi. The line and the
+warning change no bit and send nothing (`first_heartbeat.py`, `client.py`, `transport/ucp.py`,
+`docs/protocol/joystick-word.md`).
 
 **Dead-man**:
 The five independent layers of the joystick path that stop the robot when its controller falls silent. The cockpit
@@ -289,4 +300,5 @@ arrival time, its topic, its sequence number and the fields that it sets, in a f
 no command of its own: no joystick stream, no video, no frame of the motion layer and nothing under `/cmd/vt/`, and its
 only messages are the three queries of the connection. It is not read-only all the same, since the heartbeats of the
 transport still carry the hold word, so it must run only on a robot that nothing else has changed since nebi last sent to
-it (`nebi-cli/src/nebi_cli/tap.py`, `docs/protocol/passive-recording.md`).
+it. It prints the line of its first heartbeat and, once, the warning for a first posture report that differs from it, and its
+report has both (`nebi-cli/src/nebi_cli/tap.py`, `docs/protocol/passive-recording.md`).

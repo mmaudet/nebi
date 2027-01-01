@@ -200,12 +200,12 @@ async def pair_ble_and_provision_home_wifi(
         prov_res["handed_off"] = True
         prov_res["md_ts_active"] = bool(lan_client.bus.md_ts_active)
         _note_first_heartbeat(lan_client, heartbeats)
-        prov_res["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
+        prov_res["first_heartbeats"] = _first_heartbeats_as_dicts(heartbeats)
         return prov_res, lan_client
 
     prov_res["handed_off"] = False
     prov_res["md_ts_active"] = bool(creds.md_ts_established)
-    prov_res["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
+    prov_res["first_heartbeats"] = _first_heartbeats_as_dicts(heartbeats)
     return prov_res, None
 
 
@@ -214,6 +214,11 @@ def _note_first_heartbeat(client: AsyncNebiClient, heartbeats: list[FirstHeartbe
     facts = client.first_heartbeat
     if facts is not None and not (heartbeats and heartbeats[-1] is facts):
         heartbeats.append(facts)
+
+
+def _first_heartbeats_as_dicts(heartbeats: list[FirstHeartbeat]) -> list[dict[str, Any]]:
+    """The `first_heartbeats` of the report of a provisioning: the facts of each session, in order, as JSON holds them."""
+    return [facts.to_dict() for facts in heartbeats]
 
 
 async def _connect_lan_with_retries(
@@ -282,7 +287,7 @@ async def _provision_via_simulator(
             timeout_sec=timeout_sec,
         )
         _note_first_heartbeat(sim_client, heartbeats)  # a hand-off that opened a session of its own adds its facts
-        prov["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
+        prov["first_heartbeats"] = _first_heartbeats_as_dicts(heartbeats)
         prov["ble_credentials"] = creds.to_dict()
         prov["softap_credentials"] = creds.to_dict()
         prov["lan_ip"] = str(prov.get("ipv4") or sim_client.host)

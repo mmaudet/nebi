@@ -15,7 +15,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from nebi.first_heartbeat import PAUSE_NEW_SESSION, FirstHeartbeat, first_heartbeat
+from nebi.first_heartbeat import FirstHeartbeat, KeptStop, PauseSource, first_heartbeat
 from nebi.first_heartbeat import logger as heartbeat_log
 from nebi.latch import LatchRead, latch_key_for_host, read_latch
 from nebi.network import create_bound_udp_socket
@@ -208,8 +208,10 @@ class UcpEndpointSession:
         # start from the persisted bit-59 latch so the very first heartbeat cannot create a stand/fold edge
         self._latch_read: LatchRead = read_latch(latch_key)
         self.joystick_word: int = self._latch_read.apply(UCP_JOYSTICK_NEUTRAL_WORD)
-        # Where bit 58 of the first heartbeat comes from: the client that puts its pause into the word says so (`PAUSE_*`).
-        self.pause_source: str = PAUSE_NEW_SESSION
+        # Where bit 58 of the first heartbeat comes from: the client that puts its pause into the word says so.
+        self.pause_source: PauseSource = PauseSource.NEW_SESSION
+        # The stop that the program keeps for this robot and sends once the session is up: the client says so before it connects.
+        self.kept_stop: KeptStop | None = None
         self.first_heartbeat: FirstHeartbeat | None = None  # the facts of the first heartbeat of the last connection
         self._joystick_word_ts: float = 0.0  # monotonic time of the last fresh send_joystick_word (0 = never)
         self.link_dead: bool = False         # set when a reliable segment exceeded UCP_MAX_RETRIES
@@ -252,10 +254,10 @@ class UcpEndpointSession:
 
     def note_first_heartbeat(self, target: str) -> FirstHeartbeat:
         """Record the facts of the heartbeat that is about to be the first one of this connection, and return them: the word
-        that it carries, where its bit 59 came from (the read of `prepare_new_session`) and where its bit 58 did
-        (`pause_source`)."""
+        that it carries, where its bit 59 came from (the read of `prepare_new_session`), where its bit 58 did (`pause_source`)
+        and the stop that the program keeps for this robot (`kept_stop`)."""
         self.first_heartbeat = first_heartbeat(
-            self.joystick_word, self._latch_read, target=target, pause_source=self.pause_source
+            self.joystick_word, self._latch_read, target=target, pause_source=self.pause_source, kept_stop=self.kept_stop
         )
         return self.first_heartbeat
 

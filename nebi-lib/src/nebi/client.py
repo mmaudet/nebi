@@ -43,7 +43,7 @@ from nebi.exceptions import (
     NebiLinkLostError,
     NebiWifiProvisionError,
 )
-from nebi.first_heartbeat import PAUSE_KEPT_BY_CLIENT, PAUSE_NEW_SESSION, FirstHeartbeat, first_report_warning
+from nebi.first_heartbeat import FirstHeartbeat, KeptStop, PauseSource, first_report_warning
 from nebi.first_heartbeat import logger as heartbeat_log
 from nebi.flows import FlowRequest, StageCallback, infer_flow, troubleshooting_hint
 from nebi.flows import connect_flow as _run_connect_flow
@@ -141,7 +141,6 @@ class AsyncNebiClient:
         # What the session's first heartbeat said, against the first posture report that follows (`nebi.first_heartbeat`)
         self.first_report_warning: str | None = None  # the warning of this session, once made
         self._first_report_checked = False
-        self._stop_kept = False  # the host keeps a stop for this robot (`note_stop_kept`)
 
         self._bg_tasks = TaskSet("client background")
         self._video_listeners: ListenerSet[VideoFrameCallback] = ListenerSet(self._bg_tasks)
@@ -262,14 +261,18 @@ class AsyncNebiClient:
     def first_heartbeat(self) -> FirstHeartbeat | None:
         """The facts of the first heartbeat of the latest session: bits 59 and 58 as sent and where each came from (None before
         the first heartbeat of a connection is sent). They stay readable after the session ends, until the next one."""
-        facts = self.ucp.session.first_heartbeat
-        return replace(facts, stop_kept=True) if facts is not None and self._stop_kept else facts
+        return self.ucp.session.first_heartbeat
 
-    def note_stop_kept(self) -> None:
-        """A host that keeps an emergency stop for this robot and sends it once the session is up (the cockpit's kept stops)
-        says so here, and `first_heartbeat` then says that a stop is kept. A new session forgets it: its heartbeats owe nothing
-        to it."""
-        self._stop_kept = True
+    def note_kept_stop(self, state: KeptStop | None) -> None:
+        """A program that keeps an emergency stop for a robot out of reach and sends it once the session is up (the cockpit's
+        kept stops) tells its client what became of it, and `first_heartbeat` says it. Before the connection, `KeptStop.WAITING`
+        (the program does not know yet which robot will answer) puts it in the line that the first heartbeat logs. Once the stop
+        went out, `KeptStop.SENT`; once it is not kept or was taken back, None. A reconnect of this client by itself forgets it
+        (it builds new transports, so a new session object): the heartbeats of that session owe nothing to it."""
+        session = self.ucp.session
+        session.kept_stop = state
+        if session.first_heartbeat is not None:
+            session.first_heartbeat = replace(session.first_heartbeat, kept_stop=state)
 
     async def switch_wifi_to_ap(self) -> dict[str, Any]:
         """Send Nebi back to its SoftAP (192.168.7.1) and reflect that in telemetry."""
@@ -366,8 +369,12 @@ class AsyncNebiClient:
         simulator: MockNebiRobot | None = None,
         mock_ble: BlePeripheralLink | None = None,
         on_stage: StageCallback | None = None,
+        kept_stop: KeptStop | None = None,
     ) -> AsyncNebiClient:
-        """Create and connect an `AsyncNebiClient` using any supported local flow (excluding Cloud)."""
+        """Create and connect an `AsyncNebiClient` using any supported local flow (excluding Cloud).
+
+        `kept_stop` is for a program that keeps an emergency stop for a robot out of reach: `note_kept_stop` is called on the
+        new client before it connects, so that the line of its first heartbeat says so."""
         req = FlowRequest(
             host=host,
             bind_interface=bind_interface,
@@ -382,6 +389,7 @@ class AsyncNebiClient:
             simulator=simulator,
             mock_ble=mock_ble,
             on_stage=on_stage,
+            kept_stop=kept_stop,
         )
         return await _run_connect_flow(cls, flow, req)
 
@@ -488,7 +496,7 @@ class AsyncNebiClient:
     async def _establish_session(self, *, timeout: float, is_reconnect: bool) -> None:
         """Full handshake. A reconnect reports no intermediate stages (it stays RECONNECTING until done)."""
         report = not is_reconnect
-        self.first_report_warning, self._first_report_checked, self._stop_kept = None, False, False  # a new session
+        self.first_report_warning, self._first_report_checked = None, False  # a new session
         await self._probe_config_http(timeout, report)
         await self._open_zenoh_link(timeout, report, is_reconnect)
         await self._negotiate_security(timeout, report)
@@ -566,9 +574,9 @@ class AsyncNebiClient:
                 self._set_stage(ConnectionStage.UCP_HANDSHAKING, f"Opening UCP v1 UDP session ({self.host}:{self.ucp_port})...")
             if self.motion.pause_bit:  # the heartbeats start before the joystick stream: they must not release the pause
                 self.ucp.session.joystick_word |= 1 << JOY_ESTOP_BIT
-                self.ucp.session.pause_source = PAUSE_KEPT_BY_CLIENT
+                self.ucp.session.pause_source = PauseSource.KEPT_BY_CLIENT
             else:
-                self.ucp.session.pause_source = PAUSE_NEW_SESSION
+                self.ucp.session.pause_source = PauseSource.NEW_SESSION
             try:
                 await self.ucp.connect(timeout=timeout, reset_first=(attempt_idx > 0))
             except TimeoutError as exc:

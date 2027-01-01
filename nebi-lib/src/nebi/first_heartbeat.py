@@ -9,11 +9,15 @@ posture report of the robot. Two of its bits are level bits, and nebi has to cho
 
 `first_heartbeat` gives these facts for one session, and `FirstHeartbeat.line` says them in one sentence: the UCP transport logs
 it on the logger of this module, at INFO, each time it sends the first heartbeat, and `shown_on_stderr` prints that logger for
-a program that sets no logging of its own. Nothing here changes a bit or sends a byte.
+a program that sets no logging of its own. A program that keeps an emergency stop for a robot out of reach and sends it once the
+session is up tells its client (`AsyncNebiClient.note_kept_stop`), so that the same line says it. Nothing here changes a bit or
+sends a byte.
 
 What the robot does with this heartbeat is not checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10): the simulator
 stands, folds or releases the pause as the bits say, and the record of two stand-ups of a real robot is in `nebi.latch`.
 `first_report_warning` is the check that goes with it: the first posture report that reads FOLDED or BALANCING, against bit 59.
+It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100 (#10):
+a simulator that an app changed with joystick words obeys the first heartbeat before its first report, so the report agrees.
 `docs/protocol/joystick-word.md` and `docs/protocol/passive-recording.md` say what is known and what is not.
 """
 
@@ -25,16 +29,30 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
+from enum import StrEnum
 from typing import Any
 
-from nebi.latch import SOURCE_BORROWED, SOURCE_NONE, SOURCE_OWN, LatchRead
-from nebi.types import JOY_ESTOP_BIT, JOY_STAND_FOLD_BIT, RobotPostureState
+from nebi.latch import LatchRead, LatchSource, latch_for_posture
+from nebi.types import JOY_ESTOP_BIT, JOY_STAND_FOLD_BIT
 
 logger = logging.getLogger(__name__)
 
-# Where bit 58 came from. Like the sources of bit 59 (`nebi.latch`), a new one is one more word here.
-PAUSE_NEW_SESSION = "new_session"  # a session of a new client: no pause, the bit is 0
-PAUSE_KEPT_BY_CLIENT = "kept_by_client"  # the same client reconnects with its pause on: the bit stays at 1
+
+class PauseSource(StrEnum):
+    """Where bit 58 of the first heartbeat came from. Like `LatchSource` for bit 59, a new one is one more member here and one
+    more case in `FirstHeartbeat`."""
+
+    NEW_SESSION = "new_session"  # a session of a new client: no pause, the bit is 0
+    KEPT_BY_CLIENT = "kept_by_client"  # the same client reconnects with its pause on: the bit stays at 1
+
+
+class KeptStop(StrEnum):
+    """The emergency stop that a program keeps for a robot out of reach and sends once the session is up, as it tells its client
+    (`AsyncNebiClient.note_kept_stop`). It is told before the connection, when the program does not know yet whether the robot
+    that answers is the one that the stop is meant for, and again after the stop went out."""
+
+    WAITING = "waiting"  # kept: it goes out once the session is up, if it is meant for this robot
+    SENT = "sent"  # it went out after the first heartbeat of this session
 
 
 @dataclass(frozen=True)
@@ -49,16 +67,16 @@ class FirstHeartbeat:
     bit_58: int
     # The key of this robot in the latch store. None: no latch is kept for this host (loopback, simulator).
     latch_key: str | None
-    # Where bit 59 came from: `nebi.latch.SOURCE_OWN`, `SOURCE_BORROWED` or `SOURCE_NONE`.
-    latch_source: str
+    # Where bit 59 came from.
+    latch_source: LatchSource
     # The key of the entry that bit 59 was read from (another robot's when it was borrowed). None without one.
     latch_entry: str | None
     # Now minus `saved_at` of that entry. None without an entry, or when it has no time.
     latch_age_s: float | None
-    # Where bit 58 came from: `PAUSE_NEW_SESSION` or `PAUSE_KEPT_BY_CLIENT`.
-    pause_source: str
-    # The host keeps a stop for this robot, which it sends once the session is up (the cockpit's kept stops).
-    stop_kept: bool = False
+    # Where bit 58 came from.
+    pause_source: PauseSource
+    # The stop that the program keeps for this robot, which goes out after this heartbeat (the cockpit's kept stops). None: none.
+    kept_stop: KeptStop | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """The facts and their sentence, as JSON holds them."""
@@ -69,39 +87,47 @@ class FirstHeartbeat:
         return f"First heartbeat to {self.target}: {self.describe()}"
 
     def describe(self) -> str:
-        """The two bits and where each comes from, and the stop that the host keeps for this robot, if it does."""
+        """The two bits and where each comes from, and the stop that the program keeps for this robot, if it does."""
         fold = "fold" if self.bit_59 else "stand"
         pause = "paused" if self.bit_58 else "not paused"
         text = (
             f"bit 59 at {self.bit_59} ({fold}), {self._latch_words()}; bit 58 at {self.bit_58} ({pause}), {self._pause_words()}"
         )
-        if self.stop_kept:
-            text += "; a stop is kept for this robot and goes out once the session is up"
+        if self.kept_stop is not None:
+            text += f"; {_stop_words(self.kept_stop)}"
         return text
 
     def _latch_words(self) -> str:
         if self.latch_key is None:
             return "no latch is kept for a loopback address or the simulator, so it starts at 0"
-        if self.latch_source == SOURCE_OWN:
-            return f"the last value nebi sent to {self.latch_key}{self._saved()}"
-        if self.latch_source == SOURCE_BORROWED:
-            return (
-                f"borrowed from the entry of {self.latch_entry}, the latest one{self._saved()}, "
-                f"as there is none for {self.latch_key}"
-            )
-        if self.latch_source == SOURCE_NONE:
-            return f"the latch has no entry for {self.latch_key}, nor for any other robot, so it starts at 0"
-        return f"from {self.latch_source}{self._saved()}"  # a source that this version does not know
+        match self.latch_source:
+            case LatchSource.OWN:
+                return f"the last value nebi sent to {self.latch_key}{self._saved()}"
+            case LatchSource.BORROWED:
+                return (
+                    f"borrowed from the entry of {self.latch_entry}, the latest one{self._saved()}, "
+                    f"as there is none for {self.latch_key}"
+                )
+            case LatchSource.NONE:
+                return f"the latch has no entry for {self.latch_key}, nor for any other robot, so it starts at 0"
 
     def _saved(self) -> str:
         return ", saved at an unknown time" if self.latch_age_s is None else f", saved {_ago(self.latch_age_s)}"
 
     def _pause_words(self) -> str:
-        if self.pause_source == PAUSE_NEW_SESSION:
-            return "a new session starts with no pause"
-        if self.pause_source == PAUSE_KEPT_BY_CLIENT:
-            return "the pause of this client, which it keeps when it reconnects"
-        return f"from {self.pause_source}"  # a source that this version does not know
+        match self.pause_source:
+            case PauseSource.NEW_SESSION:
+                return "a new session starts with no pause"
+            case PauseSource.KEPT_BY_CLIENT:
+                return "the pause of this client, which it keeps when it reconnects"
+
+
+def _stop_words(kept_stop: KeptStop) -> str:
+    match kept_stop:
+        case KeptStop.WAITING:
+            return "a stop that this program keeps goes out once the session is up, if it is meant for this robot"
+        case KeptStop.SENT:
+            return "a stop that this program kept for this robot went out after this heartbeat"
 
 
 def _ago(seconds: float) -> str:
@@ -120,16 +146,16 @@ def first_heartbeat(
     latch: LatchRead,
     *,
     target: str,
-    pause_source: str = PAUSE_NEW_SESSION,
-    stop_kept: bool = False,
+    pause_source: PauseSource = PauseSource.NEW_SESSION,
+    kept_stop: KeptStop | None = None,
     now: float | None = None,
 ) -> FirstHeartbeat:
     """The facts of the first heartbeat of a session.
 
     `word` is the joystick word that it carries, and the two bits are read from it, so they are what is sent. `latch` is what
     the store gave for bit 59 when the word was made, and says where it came from, and `pause_source` says where bit 58 did.
-    `stop_kept` is for a host that keeps a stop for this robot, which goes out after the heartbeat. The age of the entry is `now`
-    (the time by default) minus the time that it was saved, and is 0 for an entry saved in the future."""
+    `kept_stop` is for a program that keeps a stop for this robot, which goes out after the heartbeat. The age of the entry is
+    `now` (the time by default) minus the time that it was saved, and is 0 for an entry saved in the future."""
     at = time.time() if now is None else now
     return FirstHeartbeat(
         target=target,
@@ -140,29 +166,50 @@ def first_heartbeat(
         latch_entry=latch.entry_key,
         latch_age_s=None if latch.saved_at is None else round(max(0.0, at - latch.saved_at), 1),
         pause_source=pause_source,
-        stop_kept=stop_kept,
+        kept_stop=kept_stop,
     )
 
 
 def first_report_warning(facts: FirstHeartbeat, robot_state: int) -> str | None:
     """The warning for the first posture report of a session, or None when it agrees with the heartbeats.
 
-    It differs in the pair that `MotionController._reconcile_latch` reads the same report for: FOLDED with bit 59 at 0 (stand), or
-    BALANCING with bit 59 at 1 (fold). Any other state says nothing here: one that is in transition (`MOTOR_RESET`,
-    `JOINT_POS_CTRL`) is not a state to compare. The text names both values and says that the robot may have been changed outside
-    nebi. It is a message only: no bit changes and nothing is sent."""
-    if robot_state == RobotPostureState.FOLDED and facts.bit_59 == 0:
-        report = "FOLDED"
-    elif robot_state == RobotPostureState.BALANCING and facts.bit_59 == 1:
-        report = "BALANCING"
-    else:
+    It differs in the pair that `MotionController._reconcile_latch` reads the same report for (`nebi.latch.latch_for_posture`):
+    FOLDED with bit 59 at 0 (stand), or BALANCING with it at 1 (fold). Any other state says nothing here. The text names both
+    values, and says what the difference can mean for where bit 59 came from: a value that nebi sent to this robot can be out of
+    date, and a value that nebi had no entry for was a guess. It is a message only: no bit changes and nothing is sent."""
+    fold_reported = latch_for_posture(robot_state)
+    if fold_reported is None or fold_reported == bool(facts.bit_59):
         return None
+    report = "FOLDED" if fold_reported else "BALANCING"
     sent = "fold" if facts.bit_59 else "stand"
     return (
         f"The first posture report of this session from {facts.target} says {report}, but the heartbeats carried bit 59 at "
-        f"{facts.bit_59} ({sent}). The robot may have been changed outside nebi since nebi last sent to it (the official app, a "
-        "button of the robot or of the remote). This warning changes no bit and sends nothing."
+        f"{facts.bit_59} ({sent}). {_what_it_can_mean(facts)} This warning changes no bit and sends nothing."
     )
+
+
+def _what_it_can_mean(facts: FirstHeartbeat) -> str:
+    if facts.latch_key is None:
+        return (
+            "Nebi keeps no latch for a loopback address or the simulator, so bit 59 started at 0: a guess, not a value that nebi "
+            "sent to this robot."
+        )
+    match facts.latch_source:
+        case LatchSource.OWN:
+            return (
+                "The robot may have been changed outside nebi since nebi last sent to it (the official app, a button of the "
+                "robot or of the remote)."
+            )
+        case LatchSource.BORROWED:
+            return (
+                f"Nebi had no entry of its own for this robot, so bit 59 was borrowed from the entry of {facts.latch_entry}: "
+                "a guess, not a value that nebi sent to this robot."
+            )
+        case LatchSource.NONE:
+            return (
+                "Nebi had no entry for this robot, nor for any other, so bit 59 started at 0: a guess, not a value that nebi "
+                "sent to this robot."
+            )
 
 
 class _StderrHandler(logging.Handler):

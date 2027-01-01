@@ -42,11 +42,12 @@ that it carries, bit 59 (stand or fold) and bit 58 (the pause), and where each c
 the latch file and how old it is, another robot's entry that nebi borrowed because there is none for this one, or none, so 0; for
 bit 58 a new session, so 0 (`nebi.first_heartbeat`). The report has the same facts, as `first_heartbeat`. It also warns, once,
 when the first posture report that reads FOLDED or BALANCING differs from what the heartbeats carried (FOLDED with bit 59 at 0, or
-BALANCING with it at 1): on stderr, and as `first_report_warning` in the report. The warning names both values and says that the
-robot may have been changed outside nebi. It changes no bit and sends nothing. The simulator obeys the first heartbeat before its
-first report reaches the client, so there the report agrees with it, unless something that sends no joystick word changed the
-robot. Whether an LZ100 acts on the first heartbeat before its first status arrives is not checked
-(https://github.com/mmaudet/nebi/issues/10).
+BALANCING with it at 1): on stderr, and as `first_report_warning` in the report. The warning names both values and says what the
+difference can mean for where bit 59 came from: that the robot may have been changed outside nebi since nebi last sent to it, or
+that bit 59 was a guess, because nebi had no entry of its own for this robot. It changes no bit and sends nothing. It only helps
+if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100
+(https://github.com/mmaudet/nebi/issues/10): the simulator obeys the first heartbeat before its first report reaches the client,
+so there the report agrees with it, unless something that sends no joystick word changed the robot.
 
 What the recording can settle, if the protocol is followed: the six points of https://github.com/mmaudet/nebi/issues/75 that
 depend on what an LZ100 sends.
@@ -142,7 +143,10 @@ It prints the line of that first heartbeat on stderr: bits 59 and 58 as sent,
 and where each comes from (the latch entry of this robot and its age, another
 robot's entry, or none). It warns, once, when the first posture report differs
 from it (FOLDED with bit 59 at 0, BALANCING with it at 1): the robot may have
-been changed outside nebi. The report has both. It changes no bit.
+been changed outside nebi, or bit 59 was a guess that nebi had no entry of its
+own for. The report has both. It changes no bit. The warning only helps if a
+robot reports its posture before it acts on the first heartbeat, which nobody
+has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10).
 
 It ends after --duration seconds, on Ctrl-C, or when the link is lost, and
 prints the file, how it ended and the count of messages per topic."""

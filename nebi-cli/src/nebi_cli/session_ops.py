@@ -27,19 +27,23 @@ class SessionCommands(CommandGroup):
         super().__init__(rt)
         self.target: str | None = None  # "sim" | "host:<ip>" | "flow:<name>" of the current connection
 
-    def _status_core(self) -> dict[str, Any]:
+    def _status_core(self, *, with_first_heartbeat: bool = True) -> dict[str, Any]:
+        """The state of the link. The first heartbeat of the session and its warning are news for the call that made the session,
+        and data for `nebi status`: a later `nebi up` of the same session leaves them out (`with_first_heartbeat`)."""
         conn = self.manager.connection_summary()
-        return {
+        core = {
             "connected": bool(conn.get("connected")),
             "flow": conn.get("flow"),
             "stage": conn.get("stage"),
             "host": conn.get("host"),
             "md_ts_active": conn.get("md_ts_active"),
-            "first_heartbeat": conn.get("first_heartbeat"),  # what the first heartbeat of this session carried, and from where
-            "first_report_warning": conn.get("first_report_warning"),  # set when the first posture report disagreed with it
-            "last_error": conn.get("last_error"),
-            "cockpit_url": f"http://127.0.0.1:{self.rt.port}/",
         }
+        if with_first_heartbeat:
+            core["first_heartbeat"] = conn.get("first_heartbeat")  # what the first heartbeat carried, and from where
+            core["first_report_warning"] = conn.get("first_report_warning")  # set when the first posture report disagreed with it
+        core["last_error"] = conn.get("last_error")
+        core["cockpit_url"] = f"http://127.0.0.1:{self.rt.port}/"
+        return core
 
     def _carried_source_reply(self, a: Args) -> dict[str, Any]:
         """`nebi up --carried-source`, or `--no-carried-source` (which sends False): turn nebi's own carried-state source on, and
@@ -100,8 +104,13 @@ class SessionCommands(CommandGroup):
         carried_source = self._carried_source_reply(a)
         c = self.manager.client
         if c is not None and c.connected and self.target == target and not a.get("reconnect"):
-            self._warn_of_first_report(a)
-            return {"target": target, "already_connected": True, **carried_source, **self._status_core()}
+            # The session is not a new one: its first heartbeat and its warning were in the reply of the call that made it
+            return {
+                "target": target,
+                "already_connected": True,
+                **carried_source,
+                **self._status_core(with_first_heartbeat=False),
+            }
         self._refuse_while_paused()
         self.motion.new_epoch()
         self.target = target

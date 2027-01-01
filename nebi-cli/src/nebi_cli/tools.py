@@ -286,12 +286,14 @@ def _seconds(text: str) -> float:
     return value
 
 
-def _async(fn: Callable[[argparse.Namespace], Any], *, first_heartbeat: bool = False) -> Callable[[argparse.Namespace], None]:
-    """The command as the parser runs it. With `first_heartbeat`, it also prints on stderr the line of each session that it
+def _async(
+    fn: Callable[[argparse.Namespace], Any], *, show_first_heartbeat: bool = False
+) -> Callable[[argparse.Namespace], None]:
+    """The command as the parser runs it. With `show_first_heartbeat`, it also prints on stderr the line of each session that it
     opens (the bits of the first heartbeat and where they come from), and the warning of a first posture report that disagrees."""
 
     def run(args: argparse.Namespace) -> None:
-        with shown_on_stderr("[nebi] ") if first_heartbeat else contextlib.nullcontext():
+        with shown_on_stderr("[nebi] ") if show_first_heartbeat else contextlib.nullcontext():
             asyncio.run(fn(args))
 
     return run
@@ -312,7 +314,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_stat = sub.add_parser("status", help="Connect to a Nebi robot via any local flow and print JSON telemetry")
     p_stat.add_argument("--flow", default="direct", choices=FLOW_CHOICES)
     _add_link_options(p_stat)
-    p_stat.set_defaults(func=_async(_run_status, first_heartbeat=True))
+    p_stat.set_defaults(func=_async(_run_status, show_first_heartbeat=True))
 
     p_tap = sub.add_parser(
         "tap",
@@ -336,7 +338,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
         help="The file to write: new, readable by you only, never replacing another (default: taps/ in ~/.cache/pynebi)",
     )
     _add_link_options(p_tap)
-    p_tap.set_defaults(func=_async(_run_tap, first_heartbeat=True))
+    p_tap.set_defaults(func=_async(_run_tap, show_first_heartbeat=True))
 
     p_disc = sub.add_parser("discover", help="Scan USB-NCM, Home Wi-Fi LAN, SoftAP, and BLE for Nebi robots")
     p_disc.add_argument("--timeout", type=float, default=2.0)
@@ -377,7 +379,7 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_wifi.add_argument("--no-os-wifi-switch", action="store_true", help="Do not switch host OS Wi-Fi to SoftAP")
     p_wifi.add_argument("--no-lan-verify", action="store_true", help="Do not open LAN session after cutover")
     _add_show_secrets(p_wifi)
-    p_wifi.set_defaults(func=_async(_run_setup_wifi, first_heartbeat=True))
+    p_wifi.set_defaults(func=_async(_run_setup_wifi, show_first_heartbeat=True))
     return parser
 
 

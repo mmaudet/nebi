@@ -80,9 +80,12 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "Other commands auto-run `nebi up` with them when the daemon is not running. "
         "Without --carried-source, and without an installed extension that tells it, the carried state is unknown "
         "(`nebi status` says which); with it, the state is still unknown unless the robot is carried. "
-        "The reply has `first_heartbeat`: the stand or fold bit (59) and the pause bit (58) that the first heartbeat of the "
-        "session carried, and where bit 59 comes from. When the robot's first posture report differs from it, `warnings` and "
-        "`first_report_warning` say so (safety rule 9 of `nebi guide`).",
+        "The reply of the call that makes a session has `first_heartbeat`: the stand or fold bit (59) and the pause bit (58) "
+        "that the first heartbeat of the session carried, and where bit 59 comes from. When the robot's first posture report "
+        "differs from it, `warnings` and `first_report_warning` say so (safety rule 9 of `nebi guide`), and that only helps if a "
+        "robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100 "
+        "(https://github.com/mmaudet/nebi/issues/10). A later `nebi up` of the same session does not repeat them, and "
+        "`nebi status` gives them.",
         local=True,
         timeout_s=90.0,
     ),

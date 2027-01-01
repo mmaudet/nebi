@@ -64,11 +64,14 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
 9. Between two nebi sessions, nothing else should move or pause the robot: not the official app, not a button of the robot or
    of its remote. A new session starts with a heartbeat that carries the stand or fold value that nebi last sent to this robot,
    and no pause, so if something changed the robot meanwhile, the next connect can stand it up, fold it or release the pause
-   (not checked on an LZ100). `nebi up` and `nebi status` give what that heartbeat carried as `first_heartbeat`: `bit_59`,
-   `bit_58`, and where bit 59 comes from (`latch_source`, `latch_entry`, `latch_age_s`). When the robot's first posture report
-   differs from it (folded with bit 59 at 0, standing with it at 1), `warnings` and `first_report_warning` name both values:
-   the robot is not where nebi left it, so `nebi look` and ask a person before you move it. The warning changes no bit and
-   sends nothing, and it does not say whether the change came before the session or from its first heartbeat.
+   (not checked on an LZ100, [issue 10](https://github.com/mmaudet/nebi/issues/10)). The `nebi up` that makes a session, and
+   `nebi status`, give what that heartbeat carried as `first_heartbeat`: `bit_59`, `bit_58`, and where bit 59 comes from
+   (`latch_source`, `latch_entry`, `latch_age_s`). When the robot's first posture report differs from it (folded with bit 59 at
+   0, standing with it at 1), `warnings` and `first_report_warning` name both values: the robot is not where nebi left it, or
+   nebi had no entry of its own to say where it did (`latch_source` is `borrowed` or `none`), so `nebi look` and ask a person
+   before you move it. The warning changes no bit and sends nothing, and it does not say whether the change came before the
+   session or from its first heartbeat. It only helps if a robot reports its posture before it acts on the first heartbeat,
+   which nobody has checked on an LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10)).
 10. Before ending a session: `nebi stop` and `nebi sit`.
 11. Only pass `--force` after you understand why a command was refused. It overrides a command's own checks
     (flip or self-calibration confirmation, obstacle/clearance stop, not-standing, a destructive `pub`/`req` topic), never

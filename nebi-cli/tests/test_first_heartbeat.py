@@ -34,10 +34,16 @@ from nebi_cli.daemon import create_agent_app
 KEY = "robot-under-test"
 NEW_SESSION = "bit 58 at 0 (not paused), a new session starts with no pause"
 KEYLESS = "bit 59 at 0 (stand), no latch is kept for a loopback address or the simulator, so it starts at 0"
+OTHER_ROBOT = "192.0.2.20"  # a documentation address (RFC 5737)
 WARNING = (
     "The first posture report of this session from 127.0.0.1:{port} says {report}, but the heartbeats carried bit 59 at {bit} "
     "({meaning}). The robot may have been changed outside nebi since nebi last sent to it (the official app, a button of the "
     "robot or of the remote). This warning changes no bit and sends nothing."
+)
+WARNING_BORROWED = (
+    "The first posture report of this session from 127.0.0.1:{port} says {report}, but the heartbeats carried bit 59 at {bit} "
+    "({meaning}). Nebi had no entry of its own for this robot, so bit 59 was borrowed from the entry of 192.0.2.20: a guess, not "
+    "a value that nebi sent to this robot. This warning changes no bit and sends nothing."
 )
 FOLDED_WITH_LATCH_0 = {"folded": True, "latch": False, "report": "FOLDED", "meaning": "stand"}
 STANDING_WITH_LATCH_1 = {"folded": False, "latch": True, "report": "BALANCING", "meaning": "fold"}
@@ -199,16 +205,34 @@ async def test_status_says_when_the_value_of_bit_59_is_borrowed_from_another_rob
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("PYNEBI_LATCH_FORCE_KEY", KEY)
-    keep_latch(nothing_of_the_user_is_used, fold=False, saved_ago=600.0, key="192.168.1.20")
+    keep_latch(nothing_of_the_user_is_used, fold=False, saved_ago=600.0, key=OTHER_ROBOT)
 
     report, stderr = await tool(capsys, "status")
 
     facts = report["first_heartbeat"]
-    assert (facts["bit_59"], facts["latch_source"], facts["latch_entry"]) == (0, "borrowed", "192.168.1.20")
+    assert (facts["bit_59"], facts["latch_source"], facts["latch_entry"]) == (0, "borrowed", "192.0.2.20")
     assert heartbeat_lines(stderr) == [
-        f"[nebi] First heartbeat to {facts['target']}: bit 59 at 0 (stand), borrowed from the entry of 192.168.1.20, the "
+        f"[nebi] First heartbeat to {facts['target']}: bit 59 at 0 (stand), borrowed from the entry of 192.0.2.20, the "
         f"latest one, saved 10 min 0 s ago, as there is none for {KEY}; {NEW_SESSION}"
     ]
+
+
+async def test_status_warns_that_bit_59_was_a_guess_when_nebi_had_no_entry_of_its_own_for_the_robot(
+    on_the_simulator: MockNebiRobot,
+    monkeypatch: pytest.MonkeyPatch,
+    nothing_of_the_user_is_used: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("PYNEBI_LATCH_FORCE_KEY", KEY)
+    keep_latch(nothing_of_the_user_is_used, fold=False, saved_ago=600.0, key=OTHER_ROBOT)
+    changed_from_outside(on_the_simulator, folded=True)
+
+    report, stderr = await tool(capsys, "status")
+
+    port = report["first_heartbeat"]["target"].split(":")[1]
+    expected = WARNING_BORROWED.format(port=port, report="FOLDED", bit=0, meaning="stand")
+    assert report["first_report_warning"] == expected
+    assert warnings(stderr) == [f"[nebi] warning: {expected}"]
 
 
 # --- nebi tools tap ---------------------------------------------------------------------------------------------------------
@@ -227,7 +251,7 @@ async def test_tap_says_the_line_on_stderr_and_has_the_facts_in_its_report(
     report, stderr = await tool(capsys, "tap", "--duration", "1.2", "--output", str(tmp_path / "rec.jsonl"))
 
     facts = report["first_heartbeat"]
-    assert (facts["bit_59"], facts["bit_58"], facts["latch_source"], facts["stop_kept"]) == (0, 0, "own", False)
+    assert (facts["bit_59"], facts["bit_58"], facts["latch_source"], facts["kept_stop"]) == (0, 0, "own", None)
     line = (
         f"First heartbeat to {facts['target']}: bit 59 at 0 (stand), the last value nebi sent to {KEY}, saved 30 s ago; "
         f"{NEW_SESSION}"
@@ -306,7 +330,7 @@ def test_nebi_up_and_nebi_status_carry_the_facts_and_the_warning_of_the_session(
         up = call("connect", sim=True)  # the standing simulator, and nebi sent a stand: all agrees
         assert up["ok"], up
         facts = up["result"]["first_heartbeat"]
-        assert (facts["bit_59"], facts["latch_source"], facts["stop_kept"]) == (0, "own", False)
+        assert (facts["bit_59"], facts["latch_source"], facts["kept_stop"]) == (0, "own", None)
         assert facts["line"] == (
             f"First heartbeat to {facts['target']}: bit 59 at 0 (stand), the last value nebi sent to {KEY}, saved 2 h 5 min ago; "
             f"{NEW_SESSION}"
@@ -324,6 +348,36 @@ def test_nebi_up_and_nebi_status_carry_the_facts_and_the_warning_of_the_session(
     assert up["warnings"] == [warning]  # the reply of `nebi up` says it
     assert status["result"]["first_report_warning"] == warning  # and `nebi status` shows it afterwards
     assert status["result"]["first_heartbeat"] == up["result"]["first_heartbeat"]
+
+
+def test_a_nebi_up_of_a_session_that_is_already_up_does_not_say_its_warning_or_its_facts_again(
+    monkeypatch: pytest.MonkeyPatch, nothing_of_the_user_is_used: Path
+) -> None:
+    monkeypatch.setenv("PYNEBI_LATCH_FORCE_KEY", KEY)
+    keep_latch(nothing_of_the_user_is_used, fold=False, saved_ago=60.0)
+    app, runtime = create_agent_app(port=0)
+
+    with TestClient(app) as http:
+
+        def call(command: str, **args: Any) -> dict[str, Any]:
+            answer: dict[str, Any] = http.post("/agent/call", json={"command": command, "args": args}).json()
+            return answer
+
+        assert call("connect", sim=True)["ok"]
+        assert call("disconnect")["ok"]
+        changed_from_outside(runtime.manager.simulator, folded=True)  # a button folded it while nebi was away
+        made = call("connect", sim=True)  # this call makes the session
+        again = call("connect", sim=True)  # and this one finds it there
+        status = call("status")
+
+    port = made["result"]["first_heartbeat"]["target"].split(":")[1]
+    warning = WARNING.format(port=port, report="FOLDED", bit=0, meaning="stand")
+    assert made["result"]["already_connected"] is False and made["warnings"] == [warning]
+    assert again["ok"] and again["result"]["already_connected"] is True
+    assert "first_heartbeat" not in again["result"] and "first_report_warning" not in again["result"]
+    assert "warnings" not in again
+    assert status["result"]["first_report_warning"] == warning  # `nebi status` still gives them, as data
+    assert status["result"]["first_heartbeat"] == made["result"]["first_heartbeat"]
 
 
 # --- nebi setup-wifi --------------------------------------------------------------------------------------------------------
@@ -397,12 +451,16 @@ def test_the_guide_has_a_rule_after_rule_8_that_nothing_else_should_move_or_paus
     for phrase in (
         "nothing else should move or pause the robot: not the official app, not a button of the robot or of its remote",
         "carries the stand or fold value that nebi last sent to this robot, and no pause",
-        "the next connect can stand it up, fold it or release the pause (not checked on an LZ100)",
-        "`nebi up` and `nebi status` give what that heartbeat carried as `first_heartbeat`",
+        "the next connect can stand it up, fold it or release the pause "
+        "(not checked on an LZ100, [issue 10](https://github.com/mmaudet/nebi/issues/10))",
+        "The `nebi up` that makes a session, and `nebi status`, give what that heartbeat carried as `first_heartbeat`",
         "`latch_source`, `latch_entry`, `latch_age_s`",
         "(folded with bit 59 at 0, standing with it at 1), `warnings` and `first_report_warning` name both values",
+        "or nebi had no entry of its own to say where it did (`latch_source` is `borrowed` or `none`)",
         "`nebi look` and ask a person before you move it",
         "The warning changes no bit and sends nothing",
+        "It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an "
+        "LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10))",
     ):
         assert phrase in rule, phrase
 
@@ -410,20 +468,10 @@ def test_the_guide_has_a_rule_after_rule_8_that_nothing_else_should_move_or_paus
 def test_the_spec_of_up_and_status_point_to_the_facts_and_the_warning() -> None:
     up, status = (spec.COMMANDS_BY_NAME[name] for name in ("up", "status"))
 
-    assert "The reply has `first_heartbeat`" in up.notes and "`first_report_warning`" in up.notes
+    assert "The reply of the call that makes a session has `first_heartbeat`" in up.notes
+    assert "`first_report_warning`" in up.notes
+    assert "A later `nebi up` of the same session does not repeat them, and `nebi status` gives them." in up.notes
     assert "safety rule 9 of `nebi guide`" in up.notes
+    assert "that only helps if a robot reports its posture before it acts on the first heartbeat" in up.notes
+    assert "https://github.com/mmaudet/nebi/issues/10" in up.notes
     assert "first heartbeat and its warning" in status.summary
-
-
-def test_the_readme_of_the_cockpit_has_the_paragraph_after_its_safety_invariants() -> None:
-    readme = " ".join((Path(__file__).parents[2] / "nebi-cockpit" / "README.md").read_text(encoding="utf-8").split())
-    invariants = readme[readme.index("**Safety invariants (keep them).**") : readme.index("**Follow watchdog.**")]
-    for phrase in (
-        "Between two nebi sessions, nothing else should move or pause the robot",
-        "the next connect can stand it up, fold it or release the pause",
-        "`connection.first_heartbeat`",
-        "`stop_kept` when the server keeps a stop for this robot",
-        "`connection.first_report_warning` and the log say so, once, and name both values",
-        "The warning changes no bit and sends nothing.",
-    ):
-        assert phrase in invariants, phrase

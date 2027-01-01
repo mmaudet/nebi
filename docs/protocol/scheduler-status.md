@@ -118,7 +118,7 @@ It warns when the robot is in a mode other than Manual or ego, since the robot m
 - What an LZ100 reports in `obstacle_avoidance_flags`, if it sends the field at all, bit by bit, and whether bit 0
   follows the `nav_flag` that nebi sends in the joystick word, where its speed gear sits (see the
   [joystick word note](joystick-word.md#where-nebi-differs)). Since [issue 122][i122] nebi sends 1 there, the value of
-  Standard, and refuses the two other gears until this is read back on a robot.
+  Standard, and refuses the two other gears until this is read back on a robot ([issue 10][i10]).
 - Whether a follow, by camera sub-mode 2 or by motion 132 or 133, needs `ego_active` at 1, as the notes of open_ineb say
   of the motions ([issue 102][i102]).
 - Whether an LZ100 sends `/status/function/status` at all, and what its `is_locked` holds next to the one of the

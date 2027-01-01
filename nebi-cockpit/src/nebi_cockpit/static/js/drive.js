@@ -298,8 +298,9 @@ on("btn-ping", "click", () => post("/api/system/ping", {}, (r) => `Pong: ${r.ech
 
 on("btn-stand", "click", () => post("/api/motion/stand", {}, "Standing & self-balancing"));
 on("btn-sit", "click", () => post("/api/motion/sit", {}, "Folding legs"));
-// The two dock buttons are off (index.html): nobody has checked docking on a robot with a base. The API answers 501 with
-// DOCK_UNSUPPORTED and a hint, which `post` toasts if a button is ever enabled again.
+// The two dock buttons are off (index.html): nobody has checked docking on a robot with a base
+// (https://github.com/mmaudet/nebi/issues/10). The API answers 501 with DOCK_UNSUPPORTED and a hint, which `post` toasts if a
+// button is ever enabled again.
 on("btn-dock", "click", () => post("/api/motion/dock", {}, "Autonomous docking engaged"));
 on("btn-undock", "click", () => post("/api/motion/undock", {}, "Undocking"));
 on("btn-jump", "click", (e) =>
@@ -325,7 +326,9 @@ $$("[data-flip]").forEach((btn) =>
   })
 );
 
-// Soft and Sport are off (index.html): the API refuses them with 501 SPEED_GEAR_UNSUPPORTED. Only Standard posts.
+// Soft and Sport are off (index.html): the API refuses them with 501 SPEED_GEAR_UNSUPPORTED. Only Standard posts. A browser
+// does not click a button that is off, so the guard below is for a click event that something else dispatches on one: the page
+// test does it by hand (tests_ui/test_cockpit_unverified_controls.py).
 on("gear-selector", "click", (e) => {
   const b = e.target.closest("[data-gear]");
   if (!b || b.disabled) return;

@@ -8,10 +8,11 @@ The Detect menu of the Follow tab: the topic that it sends, `/cmd/tracking/model
 its values select was not checked (https://github.com/mmaudet/nebi/issues/75). The menu is off, and its title says so. The
 Positioning menu next to it is not part of this: it stays on.
 
-What Mondo's reference reads otherwise than nebi, and nobody has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/122):
-the Soft and Sport gears (it calls the two bits `nav_flag`, a navigation level), the dock and undock buttons (it lists docking
-as sub-mode 2 of the Pet mission, and no 1), and the Roll tilt switch (bit 61, third-person mode). They are off, with a title
-that says that they are not verified, and whatever a click on them would have sent stays unsent. Standard stays on, and posts.
+What Mondo's reference reads otherwise than nebi, and nobody has checked on an LZ100 (issue 10,
+https://github.com/mmaudet/nebi/issues/10, refused in https://github.com/mmaudet/nebi/issues/122): the Soft and Sport gears (it
+names the two bits `nav_flag`), the dock and undock buttons (it lists no sub-mode 1 for the Pet mission and gives 2 to the
+docking), and the Roll tilt switch (bit 61, third-person mode). They are off, with a title that says that they are not verified,
+and whatever a click on them would have sent stays unsent. Standard stays on, and posts.
 """
 
 from __future__ import annotations
@@ -82,16 +83,42 @@ def nothing_was_sent_to(page, page_log, path: str) -> None:
     assert page_log.sent("POST", path) == []
 
 
-@pytest.mark.parametrize(("gear", "name", "bit"), [("1", "Soft", "0 means off"), ("3", "Sport", "2 means automatic jumping")])
-def test_the_soft_and_sport_gears_are_off_and_say_that_they_are_not_verified(page, page_log, gear, name, bit) -> None:
+@pytest.mark.parametrize(("gear", "name", "number"), [("1", "Soft", "0"), ("3", "Sport", "2")])
+def test_the_soft_and_sport_gears_are_off_and_say_that_they_are_not_verified(page, page_log, gear, name, number) -> None:
     button = page.locator(f'#gear-selector [data-gear="{gear}"]')
 
     expect(button).to_have_text(name)
     expect(button).to_be_disabled()
     expect(button).to_have_attribute("title", NOT_VERIFIED)
     expect(button).to_have_attribute("title", re.compile(r"Mondo's reference"))
-    expect(button).to_have_attribute("title", re.compile(rf"nav_flag.*{bit}"))
-    button.click(force=True)  # a button that is off does not click, and the page ignores one that does
+    expect(button).to_have_attribute("title", re.compile(rf"{name} would send {number} on two bits.*nav_flag"))
+    button.click(force=True)  # a button that is off does not click
+    expect(button).not_to_have_class(re.compile(r"\bactive\b"))
+    expect(page.locator('#gear-selector [data-gear="2"]')).to_have_class(re.compile(r"\bactive\b"))
+    nothing_was_sent_to(page, page_log, "/api/motion/speed_gear")
+
+
+@pytest.mark.parametrize("gear", ["1", "3"], ids=["soft", "sport"])
+def test_a_click_event_that_is_dispatched_on_a_gear_button_that_is_off_sends_nothing(page, page_log, gear) -> None:
+    """A browser does not click a button that is off, so `drive.js` keeps a guard for an event that something else sends it.
+
+    The event is dispatched by hand, and the test first checks that it reaches the selector: a browser that stopped delivering it
+    would make the test say nothing about the guard, and it would rather fail than pass without it."""
+    button = page.locator(f'#gear-selector [data-gear="{gear}"]')
+    expect(button).to_be_disabled()
+
+    reached = button.evaluate(
+        """button => {
+            let reached = false;
+            button.parentElement.addEventListener("click", () => { reached = true; }, { once: true });
+            button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            return reached;
+        }"""
+    )
+
+    assert reached, (
+        "this browser does not deliver a click event that is dispatched on a button that is off: the guard is not tested"
+    )
     expect(button).not_to_have_class(re.compile(r"\bactive\b"))
     expect(page.locator('#gear-selector [data-gear="2"]')).to_have_class(re.compile(r"\bactive\b"))
     nothing_was_sent_to(page, page_log, "/api/motion/speed_gear")
@@ -113,8 +140,8 @@ def test_the_standard_gear_stays_on_and_posts(cockpit, page, page_log) -> None:
 @pytest.mark.parametrize(
     ("button", "path", "words"),
     [
-        ("btn-dock", "/api/motion/dock", r"sub-modes 0 \(idle\) and 2 \(docking\).*no 1"),
-        ("btn-undock", "/api/motion/undock", r"says nothing of leaving a dock"),
+        ("btn-dock", "/api/motion/dock", r"sub-mode 1 of the Pet mission, which Mondo's reference does not list"),
+        ("btn-undock", "/api/motion/undock", r"sub-mode 2 of the Pet mission.*does not say how to leave a base"),
     ],
 )
 def test_the_dock_and_undock_buttons_are_off_and_say_that_they_are_not_verified(page, page_log, button, path, words) -> None:

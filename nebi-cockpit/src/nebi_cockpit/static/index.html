@@ -194,8 +194,11 @@
             <div class="grid-4">
               <button class="btn btn-primary" id="btn-stand">Stand up</button>
               <button class="btn btn-light" id="btn-sit">Fold / sit</button>
-              <button class="btn btn-light" id="btn-dock" disabled title="Not verified: Mondo's reference lists sub-modes 0 (idle) and 2 (docking) of the Pet mission and no 1, which nebi sent to dock, and nobody has checked docking on a robot with a base. Charge the robot by hand.">Auto dock</button>
-              <button class="btn btn-light" id="btn-undock" disabled title="Not verified: Mondo's reference says nothing of leaving a dock, and what nebi sent to undock is what it calls docking. Nobody has checked it on a robot with a base.">Undock</button>
+              <!-- The dock and undock buttons, the Soft and Sport gears and the Roll tilt switch are off until a robot checks them:
+                   their titles say why. The checks on a robot are recorded on https://github.com/mmaudet/nebi/issues/10, and the
+                   refusals are https://github.com/mmaudet/nebi/issues/122. -->
+              <button class="btn btn-light" id="btn-dock" disabled title="Not verified: nebi's dock sent sub-mode 1 of the Pet mission, which Mondo's reference does not list, and nobody has checked docking on a robot with a base. Charge the robot by hand.">Auto dock</button>
+              <button class="btn btn-light" id="btn-undock" disabled title="Not verified: nebi's undock sent sub-mode 2 of the Pet mission, which Mondo's reference gives to the docking, and it does not say how to leave a base. Nobody has checked it on a robot with a base.">Undock</button>
             </div>
           </div>
 
@@ -215,9 +218,9 @@
             <div class="field">
               <label>Speed gear</label>
               <div class="segmented" id="gear-selector">
-                <button data-gear="1" disabled title="Not verified: Mondo's reference reads the bits of the gear as nav_flag, where Soft's 0 means off, and nobody has checked it on an LZ100.">Soft</button>
+                <button data-gear="1" disabled title="Not verified: Soft would send 0 on two bits that Mondo's reference names nav_flag and does not give to the speed gear, and nobody has checked what an LZ100 does with it.">Soft</button>
                 <button data-gear="2" class="active">Standard</button>
-                <button data-gear="3" disabled title="Not verified: Mondo's reference reads the bits of the gear as nav_flag, where Sport's 2 means automatic jumping, and nobody has checked it on an LZ100.">Sport</button>
+                <button data-gear="3" disabled title="Not verified: Sport would send 2 on two bits that Mondo's reference names nav_flag and does not give to the speed gear, and nobody has checked what an LZ100 does with it.">Sport</button>
               </div>
             </div>
             <div class="field">

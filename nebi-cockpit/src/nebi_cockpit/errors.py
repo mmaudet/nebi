@@ -36,7 +36,7 @@ _UNSUPPORTED_CODES = frozenset(
         "CAMERA_HORIZON_LOCK_UNSUPPORTED",
         "FOLLOW_NOT_AVAILABLE",
         "SPEED_GEAR_UNSUPPORTED",  # /api/motion/speed_gear for Soft and Sport
-        "DOCK_UNSUPPORTED",  # /api/motion/dock and /undock
+        "DOCK_UNSUPPORTED",  # /api/motion/dock and /undock, and /api/motion/mission for the Pet sub-modes 1 and 2
     }
 )
 _BAD_REQUEST_CODES = frozenset(

@@ -232,7 +232,7 @@ async def ws_control(ws: WebSocket, manager: ManagerDep) -> None:
       `gamepad_source` only set their bit of the joystick word. With `roll_mode`, the simulator tilts the body with `lx`. Mondo's
       reference gives `lx`, `rx` and that bit other meanings (https://github.com/mmaudet/nebi/issues/72). The cockpit's page keeps
       its Roll tilt switch off and sends `roll_mode` false, because nobody has checked bit 61 on an LZ100
-      (https://github.com/mmaudet/nebi/issues/122).
+      (https://github.com/mmaudet/nebi/issues/10, refused in https://github.com/mmaudet/nebi/issues/122).
     - `turn`, with an `action`: `start` makes half a turn to the left, which the client holds like a stick. It sends `hold` again
       within the delay of the dead-man switch, and within 0.5 s at most, and `stop` ends the turn.
     - `game_input`: the fields of `POST /api/games/input`.

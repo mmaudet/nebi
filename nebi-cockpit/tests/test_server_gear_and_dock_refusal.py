@@ -1,10 +1,12 @@
-"""`POST /api/motion/speed_gear` refuses Soft and Sport, `/dock` and `/undock` always refuse: a 501, and nothing is sent.
+"""`POST /api/motion/speed_gear` refuses Soft and Sport, `/dock` and `/undock` always refuse, and so does `/mission` for the Pet
+mission with sub-mode 1 or 2: a 501, and nothing is sent.
 
 nebi-lib writes the reasons once (`SPEED_GEAR_REFUSAL_REASON` and `DOCK_REFUSAL_REASON`, which tests of nebi-lib pin). They name
-Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), which calls the two bits of the gear
-`nav_flag` and lists two sub-modes of the Pet mission, 0 and 2 (docking). Nobody has checked any of it on an LZ100
-(https://github.com/mmaudet/nebi/issues/122). These tests ask for the status, the code and the name of the reference, and for what
-the simulator receives. The API's `roll_mode` is not part of this: it stays, and the page is what stops sending it.
+Mondo's reference (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`), which names the two bits of the gear
+`nav_flag` and lists no sub-mode 1 for the Pet mission. Nobody has checked any of it on an LZ100
+(https://github.com/mmaudet/nebi/issues/10; the refusals are https://github.com/mmaudet/nebi/issues/122). These tests ask for the
+status, the code and the name of the reference, and for what the simulator receives. The API's `roll_mode` is not part of this:
+it stays, and the page is what stops sending it.
 """
 
 from __future__ import annotations
@@ -87,34 +89,46 @@ def test_a_gear_outside_1_to_3_is_still_a_422_that_names_its_field(cockpit) -> N
         assert [entry["loc"] for entry in response.json()["detail"]] == [["body", "gear"]]
 
 
-@pytest.mark.parametrize("route", ["/api/motion/dock", "/api/motion/undock"])
-def test_dock_and_undock_answer_501_with_the_reason_and_send_no_mission_request(cockpit, route) -> None:
+# Every route that asks for a dock or an undock, with its body: the route of the dock and of the undock, and the route that
+# sends any mission, with the Pet mission and the sub-mode 1 or 2 that the dock and the undock would send.
+DOCKING_ROUTES = [
+    pytest.param("/api/motion/dock", None, "dock", 1, id="dock"),
+    pytest.param("/api/motion/undock", None, "undock", 2, id="undock"),
+    pytest.param("/api/motion/mission", {"mission_id": 3, "sub_mode": 1}, "dock", 1, id="mission-pet-1"),
+    pytest.param("/api/motion/mission", {"mission_id": 3, "sub_mode": 2}, "undock", 2, id="mission-pet-2"),
+]
+
+
+@pytest.mark.parametrize(("route", "body", "request_name", "sub_mode"), DOCKING_ROUTES)
+def test_dock_and_undock_answer_501_with_the_reason_and_send_no_mission_request(
+    cockpit, route, body, request_name, sub_mode
+) -> None:
     mission = (cockpit.simulator.mission_id, cockpit.simulator.sub_mode)
 
-    response = cockpit.client.post(route)
+    response = cockpit.client.post(route, json=body)
 
     assert response.status_code == 501, response.text
-    body = response.json()
-    assert body["ok"] is False
-    error = body["error"]
+    answer = response.json()
+    assert answer["ok"] is False
+    error = answer["error"]
     assert (error["code"], error["recoverable"], error["details"]) == (
         "DOCK_UNSUPPORTED",
         False,
-        {"request": route.rsplit("/", 1)[1]},
+        {"request": request_name, "mission_id": 3, "sub_mode": sub_mode},
     )
-    assert "Mondo's reference" in body["detail"] and "no 1" in body["detail"]
+    assert "Mondo's reference" in answer["detail"] and "no sub-mode 1" in answer["detail"]
     assert "charging cable" in error["hint"]
     time.sleep(0.4)
     assert "/cmd/mission/request" not in cockpit.received
     assert (cockpit.simulator.mission_id, cockpit.simulator.sub_mode) == mission
 
 
-@pytest.mark.parametrize("route", ["/api/motion/dock", "/api/motion/undock"])
-def test_a_stop_that_holds_does_not_turn_the_501_of_a_dock_into_a_409(cockpit, route) -> None:
+@pytest.mark.parametrize(("route", "body", "request_name", "sub_mode"), DOCKING_ROUTES)
+def test_a_stop_that_holds_does_not_turn_the_501_of_a_dock_into_a_409(cockpit, route, body, request_name, sub_mode) -> None:
     """Resume would not make the request go out, so the refusal of the dock is the answer, and the stop goes on."""
     assert cockpit.client.post("/api/motion/estop").json()["is_paused"] is True
 
-    response = cockpit.client.post(route)
+    response = cockpit.client.post(route, json=body)
 
     assert response.status_code == 501, response.text
     assert response.json()["error"]["code"] == "DOCK_UNSUPPORTED"
@@ -123,11 +137,12 @@ def test_a_stop_that_holds_does_not_turn_the_501_of_a_dock_into_a_409(cockpit, r
 
 
 def test_the_mission_route_still_sends_the_companion_mode(cockpit) -> None:
-    """The route that sends any mission stays as it was: the refusal is for the calls that nebi itself offers."""
+    """Pet with sub-mode 0 goes out: the route refuses the Pet sub-modes 1 and 2, and only those (see `DOCKING_ROUTES`)."""
     response = cockpit.client.post("/api/motion/mission", json={"mission_id": 3, "sub_mode": 0})
 
     assert response.status_code == 200, response.text
     assert "/cmd/mission/request" in cockpit.received
+    wait_until(lambda: (cockpit.simulator.mission_id, cockpit.simulator.sub_mode) == (3, 0))
 
 
 def test_the_api_still_sets_bit_61_when_a_client_of_the_control_socket_asks_for_it(cockpit) -> None:
@@ -148,7 +163,11 @@ def test_the_routes_say_in_their_descriptions_and_responses_what_they_refuse_and
     assert "`SPEED_GEAR_UNSUPPORTED`" in gear["responses"]["501"]["description"]
     for route in ("/api/motion/dock", "/api/motion/undock"):
         dock = paths[route]["post"]
-        assert dock["description"].startswith("Always refused, and nothing is sent. Mondo's reference")
-        assert "nobody has checked" in dock["description"]
+        assert dock["description"].startswith("Always refused, and nothing is sent. A dock would send the Pet mission")
+        assert "Nobody has checked" in dock["description"]
         assert "`DOCK_UNSUPPORTED`" in dock["responses"]["501"]["description"]
         assert "409" not in dock["responses"]  # the refusal comes before the check of the stop
+    mission = paths["/api/motion/mission"]["post"]
+    assert "Pet mission with sub-mode 1 or 2" in mission["description"] and "`DOCK_UNSUPPORTED`" in mission["description"]
+    assert "`DOCK_UNSUPPORTED`" in mission["responses"]["501"]["description"]
+    assert "`ROBOT_PAUSED`" in mission["responses"]["409"]["description"]  # the other missions still wait for Resume

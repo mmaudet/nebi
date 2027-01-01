@@ -259,10 +259,11 @@ Errors:
 ### `POST /api/motion/speed_gear`
 
 Set the speed gear. Only 2, the standard gear, is sent: 1 (soft) and 3 (sport) are refused with the code
-`SPEED_GEAR_UNSUPPORTED`, and nothing is sent. nebi sets the speed gear on two bits of the joystick word that Mondo's
-reference calls nav_flag, a navigation level: 0 is off, 1 obstacle avoidance, 2 automatic jumping. Soft would send 0 and
-Sport 2, and nobody has checked what an LZ100 does with either, so nebi keeps to Standard, which it sends as 1. See
-https://github.com/mmaudet/nebi/issues/122. The cockpit's page disables the two buttons.
+`SPEED_GEAR_UNSUPPORTED`, and nothing is sent. nebi puts its speed gear on bits 56 and 57 of the joystick word: Soft
+would send 0 there and Sport 2. Mondo's reference names those two bits nav_flag and puts the speed gear on bits 54 and
+55, so the robot may read a 0 or a 2 as a navigation setting and not as a gear, and nobody has checked on an LZ100 what
+it does with either. nebi keeps to Standard, which it sends as 1. See https://github.com/mmaudet/nebi/issues/122, and
+https://github.com/mmaudet/nebi/issues/10 for the checks on a robot. The cockpit's page disables the two buttons.
 
 Body:
 
@@ -280,6 +281,10 @@ Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6)
 to show that the robot is in the one that was asked for. While the emergency stop holds, only Camera Manual (mission 1,
 sub-mode 0) is sent: it ends what the robot does by itself.
 
+The Pet mission with sub-mode 1 or 2, which is what the dock and the undock would send, is refused with the code
+`DOCK_UNSUPPORTED` and nothing is sent, also while the emergency stop holds, as `POST /api/motion/dock` and `/undock`
+refuse it. Pet with sub-mode 0 goes out.
+
 Body:
 
 - `mission_id`: integer, 0 to 4294967295, required. 1 camera, 2 game, 3 pet, 4 self-calibration, 10 QA, 11 RL.
@@ -290,15 +295,16 @@ Errors:
 
 - 400: `UNKNOWN_SUB_MODE`
 - 409: `ROBOT_PAUSED`
-- 501: `FOLLOW_NOT_AVAILABLE`
+- 501: `FOLLOW_NOT_AVAILABLE`, `DOCK_UNSUPPORTED`
 - 502: `MISSION_REJECTED`, `SUB_MODE_NOT_APPLIED`
 
 ### `POST /api/motion/dock`
 
-Always refused, and nothing is sent. Mondo's reference lists two sub-modes of the Pet mission, 0 (idle) and 2 (docking),
-with no 1, and says nothing of leaving a dock. nebi's dock would send 1 and its undock 2, which the reference calls
-docking, and nobody has checked either on an LZ100 with a base, so nebi sends neither. See
-https://github.com/mmaudet/nebi/issues/122. The cockpit's page disables the button.
+Always refused, and nothing is sent. A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2.
+Mondo's reference lists no sub-mode 1 for that mission and gives 2 to the docking, so an undock could send a robot that
+is off its base back to it, and the reference does not say how to leave a base. Nobody has checked either request on an
+LZ100 with a base. See https://github.com/mmaudet/nebi/issues/122, and https://github.com/mmaudet/nebi/issues/10 for the
+checks on a robot. The cockpit's page disables the button.
 
 Errors:
 
@@ -306,10 +312,11 @@ Errors:
 
 ### `POST /api/motion/undock`
 
-Always refused, and nothing is sent. Mondo's reference lists two sub-modes of the Pet mission, 0 (idle) and 2 (docking),
-with no 1, and says nothing of leaving a dock. nebi's dock would send 1 and its undock 2, which the reference calls
-docking, and nobody has checked either on an LZ100 with a base, so nebi sends neither. See
-https://github.com/mmaudet/nebi/issues/122. The cockpit's page disables the button.
+Always refused, and nothing is sent. A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2.
+Mondo's reference lists no sub-mode 1 for that mission and gives 2 to the docking, so an undock could send a robot that
+is off its base back to it, and the reference does not say how to leave a base. Nobody has checked either request on an
+LZ100 with a base. See https://github.com/mmaudet/nebi/issues/122, and https://github.com/mmaudet/nebi/issues/10 for the
+checks on a robot. The cockpit's page disables the button.
 
 Errors:
 
@@ -982,7 +989,7 @@ The client sends:
   `gamepad_source` only set their bit of the joystick word. With `roll_mode`, the simulator tilts the body with `lx`.
   Mondo's reference gives `lx`, `rx` and that bit other meanings (https://github.com/mmaudet/nebi/issues/72). The
   cockpit's page keeps its Roll tilt switch off and sends `roll_mode` false, because nobody has checked bit 61 on an
-  LZ100 (https://github.com/mmaudet/nebi/issues/122).
+  LZ100 (https://github.com/mmaudet/nebi/issues/10, refused in https://github.com/mmaudet/nebi/issues/122).
 - `turn`, with an `action`: `start` makes half a turn to the left, which the client holds like a stick. It sends `hold`
   again within the delay of the dead-man switch, and within 0.5 s at most, and `stop` ends the turn.
 - `game_input`: the fields of `POST /api/games/input`.

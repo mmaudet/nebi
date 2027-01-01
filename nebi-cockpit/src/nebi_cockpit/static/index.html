@@ -194,8 +194,8 @@
             <div class="grid-4">
               <button class="btn btn-primary" id="btn-stand">Stand up</button>
               <button class="btn btn-light" id="btn-sit">Fold / sit</button>
-              <button class="btn btn-light" id="btn-dock">Auto dock</button>
-              <button class="btn btn-light" id="btn-undock">Undock</button>
+              <button class="btn btn-light" id="btn-dock" disabled title="Not verified: Mondo's reference lists sub-modes 0 (idle) and 2 (docking) of the Pet mission and no 1, which nebi sent to dock, and nobody has checked docking on a robot with a base. Charge the robot by hand.">Auto dock</button>
+              <button class="btn btn-light" id="btn-undock" disabled title="Not verified: Mondo's reference says nothing of leaving a dock, and what nebi sent to undock is what it calls docking. Nobody has checked it on a robot with a base.">Undock</button>
             </div>
           </div>
 
@@ -215,9 +215,9 @@
             <div class="field">
               <label>Speed gear</label>
               <div class="segmented" id="gear-selector">
-                <button data-gear="1">Soft</button>
+                <button data-gear="1" disabled title="Not verified: Mondo's reference reads the bits of the gear as nav_flag, where Soft's 0 means off, and nobody has checked it on an LZ100.">Soft</button>
                 <button data-gear="2" class="active">Standard</button>
-                <button data-gear="3">Sport</button>
+                <button data-gear="3" disabled title="Not verified: Mondo's reference reads the bits of the gear as nav_flag, where Sport's 2 means automatic jumping, and nobody has checked it on an LZ100.">Sport</button>
               </div>
             </div>
             <div class="field">
@@ -229,7 +229,7 @@
               <input type="range" id="slider-roll" min="-1.0" max="1.0" step="0.05" value="0.0" title="Double-click to center body tilt" />
             </div>
             <div class="drive-footer">
-              <label class="switch"><input type="checkbox" id="chk-roll-mode" /><span class="switch-track"></span> Roll tilt</label>
+              <label class="switch" title="Not verified: Mondo's reference names bit 61 third-person mode and describes no effect, and only the simulator tilts with it. Nobody has checked it on an LZ100."><input type="checkbox" id="chk-roll-mode" disabled title="Not verified: Mondo's reference names bit 61 third-person mode and describes no effect, and only the simulator tilts with it. Nobody has checked it on an LZ100." /><span class="switch-track"></span> Roll tilt</label>
               <button class="btn btn-light btn-sm" id="btn-ego-mode" title="Pet interaction mode (reacts to touch, gestures, voice). Stand Nebi up first: it only starts while standing still.">Pet mode</button>
               <div class="input-status">
             <span class="pill" id="pill-keyboard"><svg class="i i-xs"><use href="#i-keyboard"/></svg> Keyboard</span>

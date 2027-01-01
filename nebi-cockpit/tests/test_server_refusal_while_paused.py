@@ -99,8 +99,6 @@ MOVES = {
     "jump": ("/api/motion/jump", {"confirm": True}),
     "flip": ("/api/motion/flip", {"confirm": True, "direction": 2}),
     "a mission": ("/api/motion/mission", {"mission_id": 3, "sub_mode": 0}),
-    "docking": ("/api/motion/dock", None),
-    "undocking": ("/api/motion/undock", None),
     "ego mode": ("/api/motion/ego", None),
     "Spotlight": ("/api/tracking/follow_mode", {"sub_mode": 1}),
     "a game": ("/api/games/start", {"game_type": 1}),

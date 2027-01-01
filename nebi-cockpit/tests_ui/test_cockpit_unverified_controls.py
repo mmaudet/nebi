@@ -7,14 +7,22 @@ The empty album points to Record, and no longer to Photo.
 The Detect menu of the Follow tab: the topic that it sends, `/cmd/tracking/model_switch_cmd`, is not in Mondo's reference, and what
 its values select was not checked (https://github.com/mmaudet/nebi/issues/75). The menu is off, and its title says so. The
 Positioning menu next to it is not part of this: it stays on.
+
+What Mondo's reference reads otherwise than nebi, and nobody has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/122):
+the Soft and Sport gears (it calls the two bits `nav_flag`, a navigation level), the dock and undock buttons (it lists docking
+as sub-mode 2 of the Pet mission, and no 1), and the Roll tilt switch (bit 61, third-person mode). They are off, with a title
+that says that they are not verified, and whatever a click on them would have sent stays unsent. Standard stays on, and posts.
 """
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
 from playwright.sync_api import expect
+
+NOT_VERIFIED = re.compile(r"not verified", re.IGNORECASE)
 
 
 def test_the_photo_button_is_off_and_its_title_names_the_reference(cockpit, page, page_log) -> None:
@@ -65,3 +73,95 @@ def test_the_detect_menu_is_off_and_says_that_it_is_not_verified(cockpit, page, 
     expect(detect).to_have_attribute("title", re.compile(r"Mondo's reference"))
     expect(page.locator("#select-pnl-mode")).to_be_enabled()  # the menu next to it is another matter
     assert page_log.sent("POST", "/api/tracking/target_type") == []
+
+
+def nothing_was_sent_to(page, page_log, path: str) -> None:
+    """A later request goes out after any that a click would have made, so once its answer is in, the log is complete."""
+    with page.expect_response("**/api/system/ping"):
+        page.click("#btn-ping")
+    assert page_log.sent("POST", path) == []
+
+
+@pytest.mark.parametrize(("gear", "name", "bit"), [("1", "Soft", "0 means off"), ("3", "Sport", "2 means automatic jumping")])
+def test_the_soft_and_sport_gears_are_off_and_say_that_they_are_not_verified(page, page_log, gear, name, bit) -> None:
+    button = page.locator(f'#gear-selector [data-gear="{gear}"]')
+
+    expect(button).to_have_text(name)
+    expect(button).to_be_disabled()
+    expect(button).to_have_attribute("title", NOT_VERIFIED)
+    expect(button).to_have_attribute("title", re.compile(r"Mondo's reference"))
+    expect(button).to_have_attribute("title", re.compile(rf"nav_flag.*{bit}"))
+    button.click(force=True)  # a button that is off does not click, and the page ignores one that does
+    expect(button).not_to_have_class(re.compile(r"\bactive\b"))
+    expect(page.locator('#gear-selector [data-gear="2"]')).to_have_class(re.compile(r"\bactive\b"))
+    nothing_was_sent_to(page, page_log, "/api/motion/speed_gear")
+
+
+def test_the_standard_gear_stays_on_and_posts(cockpit, page, page_log) -> None:
+    standard = page.locator('#gear-selector [data-gear="2"]')
+
+    expect(standard).to_be_enabled()
+    expect(standard).not_to_have_attribute("title", NOT_VERIFIED)
+    with page.expect_response("**/api/motion/speed_gear") as response:
+        standard.click()
+
+    assert response.value.status == 200
+    assert [(r.body, r.status) for r in page_log.sent("POST", "/api/motion/speed_gear")] == [({"gear": 2}, 200)]
+    expect(page.locator("#toast-container")).to_contain_text("Speed gear: Standard")
+
+
+@pytest.mark.parametrize(
+    ("button", "path", "words"),
+    [
+        ("btn-dock", "/api/motion/dock", r"sub-modes 0 \(idle\) and 2 \(docking\).*no 1"),
+        ("btn-undock", "/api/motion/undock", r"says nothing of leaving a dock"),
+    ],
+)
+def test_the_dock_and_undock_buttons_are_off_and_say_that_they_are_not_verified(page, page_log, button, path, words) -> None:
+    control = page.locator(f"#{button}")
+
+    expect(control).to_be_visible()
+    expect(control).to_be_disabled()
+    expect(control).to_have_attribute("title", NOT_VERIFIED)
+    expect(control).to_have_attribute("title", re.compile(r"Mondo's reference"))
+    expect(control).to_have_attribute("title", re.compile(words))
+    control.click(force=True)
+    nothing_was_sent_to(page, page_log, path)
+
+
+def test_the_roll_tilt_switch_is_off_and_the_page_never_sets_bit_61(cockpit, page, page_log) -> None:
+    """The switch cannot be turned on, so the sticks that the page sends keep `roll_mode` false, as the joystick word's bit 61."""
+    frames: list[dict] = []
+
+    def connect(socket) -> None:
+        server = socket.connect_to_server()
+
+        def relay(message) -> None:
+            frames.append(json.loads(message))
+            server.send(message)
+
+        socket.on_message(relay)
+
+    page.route_web_socket("**/ws/control", connect)
+    page.reload()
+    expect(page.locator("#conn-dot")).to_have_class(re.compile(r"\bonline\b"))
+    roll = page.locator("#chk-roll-mode")
+    tilt = page.locator("label.switch", has=roll)
+
+    expect(tilt).to_contain_text("Roll tilt")
+    expect(roll).to_be_disabled()
+    expect(roll).to_have_attribute("title", NOT_VERIFIED)
+    expect(tilt).to_have_attribute("title", NOT_VERIFIED)  # the one that shows when the pointer is on the switch
+    expect(roll).to_have_attribute("title", re.compile(r"Mondo's reference.*bit 61.*third-person mode"))
+    tilt.click(force=True)  # the input itself has no size, and a click on its label does nothing while it is off
+    expect(roll).not_to_be_checked()
+
+    page.keyboard.down("w")  # the page sends its sticks, with `roll_mode`, about every 40 ms while one is held
+    for _ in range(100):
+        if any(frame.get("ly", 0) > 0 for frame in frames):
+            break
+        page.wait_for_timeout(50)
+    page.keyboard.up("w")
+    sticks = [frame for frame in frames if frame.get("type") == "joystick"]
+    assert any(frame["ly"] > 0 for frame in sticks), "the page sent no stick with W held"
+    assert [frame["roll_mode"] for frame in sticks if frame["roll_mode"] is not False] == []

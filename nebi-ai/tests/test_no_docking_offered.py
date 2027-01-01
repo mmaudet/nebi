@@ -1,10 +1,10 @@
 """nebi-ai no longer offers to dock the robot, and no prompt tells it to.
 
-`nebi dock` and `nebi undock` are refused until a robot with a base has been checked: Mondo's reference lists docking
-as sub-mode 2 of the Pet mission, where nebi sent 1 to dock and 2 to undock (https://github.com/mmaudet/nebi/issues/122).
-So an assistant has no tool for either, in the agent or in the live session, the web page has no button for them, and the
-prompts ask it to sit when the battery is low. `robot_command` refuses both names, as it refuses every command that has
-no tool.
+`nebi dock` and `nebi undock` are refused until a robot with a base has been checked: Mondo's reference gives the docking
+sub-mode 2 of the Pet mission, where nebi sent 1 to dock and 2 to undock, and nobody has checked either on an LZ100
+(https://github.com/mmaudet/nebi/issues/10; the refusal is https://github.com/mmaudet/nebi/issues/122). So an assistant
+has no tool for either, in the agent or in the live session, the web page has no button for them, and the prompts ask it
+to sit when the battery is low. `robot_command` refuses both names, as it refuses every command that has no tool.
 """
 
 from __future__ import annotations

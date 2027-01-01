@@ -59,17 +59,19 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 - While the stop holds, nebi-lib refuses every request that moves the robot, with a `NebiRobotPausedError` (code
   `ROBOT_PAUSED`) whose hint names Resume, and sends nothing: no change of the stand bit, no stunt, no stick. The
   requests are standing up, folding, a jump, a flip, a turn, a stick that is not centred or another height (a value
-  that is not a number is neither), a switch to any mission or sub-mode other than Camera Manual (the pet mission with
-  its dock and undock, ego interaction, self-calibration, the RL control, Spotlight), the start of a game and its
-  input, and a trajectory replay. The cockpit's page and its HTTP API get the refusal from there, and so do the `nebi`
-  command and nebi-ai, which calls its commands. What ends a movement goes through: E-STOP, Resume, centred sticks,
-  Camera Manual and closing the session. Resume starts nothing by itself, because nothing was sent. (code,
-  `_refuse_while_paused` in [`_base.py`](../../nebi-lib/src/nebi/domains/_base.py) and the controllers that call it; ran
+  that is not a number is neither), a switch to any mission or sub-mode other than Camera Manual (the pet mission, ego
+  interaction, self-calibration, the RL control, Spotlight), the start of a game and its input, and a trajectory replay.
+  The cockpit's page and its HTTP API get the refusal from there, and so do the `nebi` command and nebi-ai, which calls
+  its commands. What ends a movement goes through: E-STOP, Resume, centred sticks, Camera Manual and closing the
+  session. Resume starts nothing by itself, because nothing was sent. (code, `_refuse_while_paused` in
+  [`_base.py`](../../nebi-lib/src/nebi/domains/_base.py) and the controllers that call it; ran
   on the simulator, 2026-12-21; [issue 93][i93] and [its record on issue 10][i10c]) Only standing up is known to move a
   paused robot. The refusal of every other request is a precaution. (assumption) Not refused, because they move nothing
-  by themselves: the speed gear and the flags of the word, which change how a centred stick is read, a target that is
-  selected or released, a game or a replay that is paused or ended, and the settings of the LEDs, the sound and the
-  camera. (assumption)
+  by themselves: the speed gear (Standard, the one that nebi sends) and the flags of the word, which change how a
+  centred stick is read, a target that is selected or released, a game or a replay that is paused or ended, and the
+  settings of the LEDs, the sound and the camera. (assumption) The dock and the undock are not in the list of refused
+  requests: since [issue 122][i122] `return_to_dock` and `undock` refuse at any time, with `DOCK_UNSUPPORTED`, before
+  this check, and the [note on camera sub-modes](camera-sub-modes.md#where-nebi-differs) says why.
 - A stop is looked at again after every wait that comes before what a request sends. A stand-up from a folded robot
   whose latch is at 0 (the remote folded it) raises the bit for about 100 ms and then drops it, which is the edge that
   stood the LZ100 up: a stop that is asked between the two steps, or while the request waits for the lock of the bit,
@@ -150,20 +152,34 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   [`locomotion_ops.py`](../../nebi-cli/src/nebi_cli/locomotion_ops.py)) Which of the two turns the body on an LZ100 was
   not recorded: the timed turn is waiting for its check on the robot. ([issue 34][i34] and [issue 72][i72])
 - Bits 56 and 57. The reference calls them `nav_flag`, a navigation level with three values: off (0), obstacle
-  avoidance (1) and automatic jumping (2). nebi puts its speed gear there: Soft 0, Standard 1, Sport 2. So Soft sends
-  "off" and Sport sends "automatic jumping", as the reference reads them. (documented, [joystick][joy]; code,
+  avoidance (1) and automatic jumping (2). nebi puts its speed gear there: Soft 0, Standard 1, Sport 2. So Soft would
+  send "off" and Sport "automatic jumping", as the reference reads them. (documented, [joystick][joy]; code,
   `SpeedGearWire` in [`types.py`](../../nebi-lib/src/nebi/types.py)) What an LZ100 does with each value was not
-  recorded. ([issue 72][i72])
-- Bits 54 and 55. The reference calls them `max_speed`. nebi calls them a posture command: it writes 1 during the short
-  first step of a stand sequence that starts with bit 59 at 0, and 2 when it folds the robot. (code,
-  `_set_stand_fold_bit` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) What the robot does with it was
-  not recorded. ([issue 72][i72])
-- Bits 60 and 61. With bit 60 at 0 the robot reads the camera's vertical stick as an angle, and at 1 as a speed. Bit 61
-  is the third-person mode. (documented, [joystick][joy]) nebi calls the first one an action button and always sends 0.
-  It calls the second one the roll mode, and the "Roll tilt" switch of the cockpit sets it. The simulator then tilts the
-  body with `lx`. On the wire `lx` stays on its own channel, so a robot should go on driving with it (assumption).
-  (code, `JoystickState` in [`types.py`](../../nebi-lib/src/nebi/types.py) and `parse_joystick` in
-  [`ws_routes.py`](../../nebi-cockpit/src/nebi_cockpit/ws_routes.py); [issue 72][i72])
+  recorded. ([issue 72][i72]) The reference puts the speed gear on bits 54 and 55, which it calls `max_speed` (see
+  below), so the gear of nebi may not be the gear of the robot. (documented, [joystick][joy]; assumption) Since
+  [issue 122][i122], `set_speed_gear` refuses Soft and Sport with `SPEED_GEAR_UNSUPPORTED` and sends nothing, so only
+  Standard and Default, which goes out as Standard, reach the robot.
+  `nebi gear soft`, `nebi gear sport` and `POST /api/motion/speed_gear` with 1 or 3 give the same refusal, and the
+  cockpit's Soft and Sport buttons are off, with a title that says they are not verified. (code, `set_speed_gear` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) `nebi state` shows `gear` from nebi's own setting, not from
+  a reading of the robot. (code, `compact_state` in [`views.py`](../../nebi-cli/src/nebi_cli/views.py))
+- Bits 54 and 55. The reference calls them `max_speed` and ties them to the speed gear. (documented,
+  [joystick][joy]) nebi calls them a posture command: it writes 1 during the short first step of a stand sequence that
+  starts with bit 59 at 0, and 2 when it folds the robot. (code, `_set_stand_fold_bit` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) What the robot does with it was not recorded.
+  ([issue 72][i72])
+- Bits 60 and 61. The reference calls them `pitch_input_is_stick` and `third_person_mode`. Bit 60 chooses how the
+  camera's vertical stick is read: as an angle to reach when it is 0, and as the position of the stick at that moment
+  when it is 1. The reference ties the second reading to a check of "version 2" support. Bit 61 is the third-person
+  mode, and the reference describes no effect. (documented, [joystick][joy]) nebi names the first
+  `pitch_input_is_stick`, as `JoystickState` and `JOY_PITCH_IS_STICK_BIT` do since [issue 122][i122] (it called it an
+  action button before), and always sends 0: no client sets it, and nothing in nebi confirms "version 2". It calls the
+  second one the roll mode (`roll_mode`), which the library and the `/ws/control` socket of the cockpit still take. The
+  simulator then tilts the body with `lx`. On the wire `lx` stays on its own channel, so a robot should go on driving
+  with it (assumption). The cockpit's page no longer sets it: its "Roll tilt" switch is off, with a title that says it is
+  not verified, so the page sends `roll_mode` false. (code, `JoystickState` in
+  [`types.py`](../../nebi-lib/src/nebi/types.py), `parse_joystick` in
+  [`ws_routes.py`](../../nebi-cockpit/src/nebi_cockpit/ws_routes.py); [issue 72][i72] and [issue 122][i122])
 - The reference words bit 59 as a request. nebi's code treats a change of the bit as the trigger, and raises it for a
   moment before it lowers it. (code, comments in `stand` and `sit`) Whether the LZ100 follows the level or the change
   was not recorded. ([issue 75][i75]) On a folded robot, the raise before the lowering does nothing, whichever it follows:
@@ -174,6 +190,19 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 ## Not checked
 
 - Which stick turns the body, and which one moves it sideways, on an LZ100.
+- Where the speed gear of an LZ100 is set: the reference puts it on bits 54 and 55, and nebi sent its gears on bits 56
+  and 57 (after [issue 72][i72] and [issue 122][i122]).
+- What an LZ100 does with each value of `nav_flag`, and above all with 0 (Soft) and 2 (Sport), which nebi no longer
+  sends. The check asks for the sticks centred, a clear floor, since level 2 may make the robot jump, the
+  `obstacle_avoidance_flags` of the scheduler status read back after each value, and the gear set back to Standard at the
+  end. Whether level 2 had a part in the two spontaneous jumps recorded on [issue 10][i10], on 2026-12-19 and
+  2026-12-20, is not known: the records do not say which gear was set (after [issue 72][i72] and [issue 122][i122]).
+- Whether the robot reports the gear that nebi sets. The [user guide][ug] gives the scheduler status a field of 14 bytes,
+  `sub_mode_state`, and one byte of its Manual layout holds the current speed gear. (documented, [user guide][ug]) nebi's
+  decoder of that status reads the mode, the sub-mode, the three flags and `obstacle_avoidance_flags`, and none of those
+  bytes. (code, `_on_status_scheduler_status` in [`telemetry.py`](../../nebi-lib/src/nebi/telemetry.py)) Which bits of
+  the word that byte follows is not known.
+- Whether bit 61 does anything on an LZ100, and what "version 2" of bit 60 means (after [issue 122][i122]).
 - What the pause does while the robot walks, jumps or sits.
 - What ended the pause of 2026-12-21: the stand bit of Stand up, or the firmware once the robot balanced (after
   [issue 93][i93] and [its record on issue 10][i10c]).
@@ -192,6 +221,7 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 
 [joy]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/rc/joystick
 [quick]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#quick-start
+[ug]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/MONDO%20SDK%20User%20Guide.en.md
 [hms]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/hms-fault-codes.en.md
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [i10c]: https://github.com/mmaudet/nebi/issues/10#issuecomment-7937426329
@@ -202,3 +232,4 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 [i75]: https://github.com/mmaudet/nebi/issues/75
 [i93]: https://github.com/mmaudet/nebi/issues/93
 [i112]: https://github.com/mmaudet/nebi/issues/112
+[i122]: https://github.com/mmaudet/nebi/issues/122

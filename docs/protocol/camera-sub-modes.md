@@ -62,12 +62,19 @@ says what each one does, what nebi sends, and what the robot's answer to a reque
 
 ## Where nebi differs
 
-- Pet sub-modes. nebi sends 0 for companion mode, 1 to return to the dock and 2 to leave it. (code, `PetSubMode` in
+- Pet sub-modes. nebi sends 0 for companion mode. It used to send 1 to return to the dock and 2 to leave it, and since
+  [issue 122][i122] `return_to_dock` and `undock` refuse with `DOCK_UNSUPPORTED` and send nothing. (code, `PetSubMode` in
   [`types.py`](../../nebi-lib/src/nebi/types.py), `return_to_dock` and `undock` in
   [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) The reference lists 0 (idle) and 2 (return to the base and
-  dock) for the Pet mission, and no 1. (documented, [mission request][req]) So nebi's "leave the dock" sends what the
-  reference calls docking, and its "return to the dock" sends a number that the reference does not list. Not checked on
-  the LZ100. ([issue 72][i72])
+  dock) for the Pet mission, and no 1, and it says nothing of leaving a dock. (documented, [mission request][req]) So
+  nebi's "leave the dock" sent what the reference calls docking, and its "return to the dock" sent a number that the
+  reference does not list. Not checked on the LZ100. ([issue 72][i72]) `nebi dock`, `nebi undock`, `POST
+  /api/motion/dock` and `/undock` (which answer 501) and the cockpit's two buttons (off, with a title that says they
+  are not verified) give the same refusal, and nebi-ai has no tool for either. The plan for after a check with a base is
+  that `dock` sends 2. ([issue 122][i122])
+- The requests that carry any mission are not refused. `set_mission`, `POST /api/motion/mission` and the cockpit's
+  System tab send the Pet sub-mode that they are given, 1 and 2 included. (code, `set_mission` in
+  [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py))
 - Follow is the one sub-mode of the reference that nebi does not send: it answers `FOLLOW_NOT_AVAILABLE`, because
   Follow drives the robot and nobody has checked it on a robot. (code, `NebiFollowUnavailableError` in
   [`exceptions.py`](../../nebi-lib/src/nebi/exceptions.py))
@@ -76,9 +83,12 @@ says what each one does, what nebi sends, and what the robot's answer to a reque
 
 - Follow, trailing and alongside, on the robot.
 - What the drive mode and the control orientation of Manual do on the LZ100. nebi does not send them by default.
+- Docking with a base: which sub-mode of the Pet mission an LZ100 docks with, whether it arrives, and how it leaves a
+  dock, which the reference does not say (after [issue 72][i72] and [issue 122][i122]).
 
 [req]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request
 [ack]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#t/cmd/mission/request_ack
 [guide]: https://github.com/Mondo-Robotics/Beni-SDK/blob/main/docs/protocol-reference.en.md#camera-mode-guide
 [i10]: https://github.com/mmaudet/nebi/issues/10
 [i72]: https://github.com/mmaudet/nebi/issues/72
+[i122]: https://github.com/mmaudet/nebi/issues/122

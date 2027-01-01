@@ -17,7 +17,9 @@ the current one (`types.py` `MissionId`, `domains/_mission.py`, `telemetry.py`).
 **Sub-mode**:
 A number that picks a variant inside a mission, sent in the same request and optionally with `mode_params` bytes. Its
 names depend on the mission: `CameraSubMode` for CAMERA (MANUAL 0, SPOTLIGHT 1, FOLLOW 2, EGO_INTERACTION 6),
-`PetSubMode` for PET (COMPANION, DOCK, UNDOCK) and `GameType` for GAME (`types.py`, `domains/games.py`, `telemetry.py`).
+`PetSubMode` for PET (COMPANION, DOCK, UNDOCK, of which nebi sends COMPANION only: `return_to_dock` and `undock`
+refuse until a robot with a base has been checked, and Mondo's reference lists the Pet sub-modes 0 and 2 alone) and
+`GameType` for GAME (`types.py`, `domains/games.py`, `telemetry.py`).
 
 **Spotlight**:
 The camera sub-mode that keeps the selected target in the picture while the sticks still drive the robot (`types.py`,
@@ -68,10 +70,11 @@ for a code that the table does not know (`catalog/faults.py` `Severity`, `teleme
 
 **Joystick word**:
 The 64-bit word that carries the whole manual control state: the sticks, roll, body height, jump, flip, posture command
-and speed gear, the pause bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it as the 8-byte payload
-of UCP channel 0, or publishes it on `/cmd/rc/joystick` itself when no UCP session is open. A docstring of upstream's code
-says that the robot publishes the words of channel 0 to `/cmd/rc/joystick`, which nobody checked on an LZ100 (`types.py`,
-`transport/ucp.py` `send_heartbeat_probe`, `domains/motion.py`).
+and speed gear (Standard alone: Mondo's reference reads the two bits of the gear as a navigation level, `nav_flag`,
+and Soft and Sport are refused), the pause bit and the stand/fold latch. `JoystickState` packs it, and nebi sends it
+as the 8-byte payload of UCP channel 0, or publishes it on `/cmd/rc/joystick` itself when no UCP session is open. A
+docstring of upstream's code says that the robot publishes the words of channel 0 to `/cmd/rc/joystick`, which nobody
+checked on an LZ100 (`types.py`, `transport/ucp.py` `send_heartbeat_probe`, `domains/motion.py`).
 
 **Frame of the motion layer**:
 A joystick word that `MotionController` hands to the transport, by `UcpEndpointSession.send_joystick_word` or, with no UCP

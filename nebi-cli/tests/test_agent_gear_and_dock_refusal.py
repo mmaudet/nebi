@@ -188,7 +188,7 @@ def test_the_guide_no_longer_says_to_dock_and_says_that_dock_is_refused() -> Non
     assert "Go charge" not in guide
     assert "nebi dock && nebi wait" not in guide
     assert "(or `nebi dock`)" not in guide
-    assert "9. Before ending a session: `nebi stop` and `nebi sit`.\n" in guide
+    assert "10. Before ending a session: `nebi stop` and `nebi sit`.\n" in guide
     assert "(stand, drive, turn, move, height, mode, follow, body, jump, flip)" in guide  # rule 7 lists no dock or undock
     text = " ".join(guide.split())  # the guide is wrapped, and where it breaks a line is not what is asked
     assert "`nebi dock` and `nebi undock` are refused with `DOCK_UNSUPPORTED` and send nothing" in text

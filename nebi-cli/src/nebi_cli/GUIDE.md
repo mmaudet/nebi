@@ -61,8 +61,16 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
    refused then too, since the stop would end with the daemon. What the robot was doing by itself, such as docking, may go
    on after Resume: `nebi mode manual` ends it. Prefer `nebi stop`, then `nebi sit`, to `nebi estop`: once the stop is on,
    `nebi sit` is refused.
-9. Before ending a session: `nebi stop` and `nebi sit`.
-10. Only pass `--force` after you understand why a command was refused. It overrides a command's own checks
+9. Between two nebi sessions, nothing else should move or pause the robot: not the official app, not a button of the robot or
+   of its remote. A new session starts with a heartbeat that carries the stand or fold value that nebi last sent to this robot,
+   and no pause, so if something changed the robot meanwhile, the next connect can stand it up, fold it or release the pause
+   (not checked on an LZ100). `nebi up` and `nebi status` give what that heartbeat carried as `first_heartbeat`: `bit_59`,
+   `bit_58`, and where bit 59 comes from (`latch_source`, `latch_entry`, `latch_age_s`). When the robot's first posture report
+   differs from it (folded with bit 59 at 0, standing with it at 1), `warnings` and `first_report_warning` name both values:
+   the robot is not where nebi left it, so `nebi look` and ask a person before you move it. The warning changes no bit and
+   sends nothing, and it does not say whether the change came before the session or from its first heartbeat.
+10. Before ending a session: `nebi stop` and `nebi sit`.
+11. Only pass `--force` after you understand why a command was refused. It overrides a command's own checks
     (flip or self-calibration confirmation, obstacle/clearance stop, not-standing, a destructive `pub`/`req` topic), never
     the carried check nor the emergency stop. Force a calibration or a destructive topic only when the human asked for
     exactly that operation.

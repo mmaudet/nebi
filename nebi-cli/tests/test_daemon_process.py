@@ -102,6 +102,40 @@ def test_nebi_down_ends_it_with_the_page_of_the_cockpit_open(nebi, port, pidfile
 
 
 @pytest.fixture()
+def empty_home(monkeypatch, tmp_path) -> Path:
+    """A home folder with nothing in it, which the processes of the test use: the latch file of the user is not there to read. It
+    has to come before `nebi` in the arguments of a test, since `nebi` copies the environment when it is made."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("PYNEBI_LATCH_FILE", "PYNEBI_LATCH_FORCE_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    return home
+
+
+def test_nebi_up_says_the_first_heartbeat_in_its_reply_and_the_daemon_log_has_the_line(empty_home, nebi, pidfile) -> None:
+    """Issue 123. The daemon's log is the one that `nebi up` points to when something is wrong: it has the line of each
+    session."""
+    up = nebi("up", "--sim")
+    assert up["ok"], up
+    facts = up["result"]["first_heartbeat"]
+    line = (
+        f"First heartbeat to {facts['target']}: bit 59 at 0 (stand), no latch is kept for a loopback address or the simulator, "
+        "so it starts at 0; bit 58 at 0 (not paused), a new session starts with no pause"
+    )
+    assert facts["line"] == line and facts["target"].startswith("127.0.0.1:")
+    assert nebi("status")["result"]["first_heartbeat"] == facts  # `nebi status` shows it while the session lasts
+
+    assert nebi("down")["ok"]
+    log = (pidfile.parent / "daemon.log").read_text().splitlines()
+    said = next(entry for entry in log if "First heartbeat to " in entry)
+    assert said.endswith(f" INFO nebi.first_heartbeat: {line}")
+    # The daemon saves the identity of its client under the home folder, as for any use of nebi. A simulator keeps no latch, so
+    # there is none to write there.
+    assert "stand_fold_latch.json" not in {written.name for written in empty_home.rglob("*")}
+
+
+@pytest.fixture()
 def process() -> Iterator[subprocess.Popen[bytes]]:
     """In the place of the daemon: a process that runs until it is killed."""
     with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"]) as sleeper:

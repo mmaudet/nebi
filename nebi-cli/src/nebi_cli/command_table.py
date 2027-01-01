@@ -79,7 +79,10 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         notes="Without arguments reuses the last saved target and carried-source choice (~/.config/pynebi/agent.json). "
         "Other commands auto-run `nebi up` with them when the daemon is not running. "
         "Without --carried-source, and without an installed extension that tells it, the carried state is unknown "
-        "(`nebi status` says which); with it, the state is still unknown unless the robot is carried.",
+        "(`nebi status` says which); with it, the state is still unknown unless the robot is carried. "
+        "The reply has `first_heartbeat`: the stand or fold bit (59) and the pause bit (58) that the first heartbeat of the "
+        "session carried, and where bit 59 comes from. When the robot's first posture report differs from it, `warnings` and "
+        "`first_report_warning` say so (safety rule 9 of `nebi guide`).",
         local=True,
         timeout_s=90.0,
     ),
@@ -87,7 +90,8 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "status",
         "session",
-        "Daemon + link status (connected?, flow, stage, cockpit URL, last error, loaded extensions). Never auto-starts anything.",
+        "Daemon + link status (connected?, flow, stage, first heartbeat and its warning, cockpit URL, last error, loaded "
+        "extensions). Never auto-starts anything.",
         (),
         ("nebi status",),
         local=True,

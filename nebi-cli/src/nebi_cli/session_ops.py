@@ -35,6 +35,8 @@ class SessionCommands(CommandGroup):
             "stage": conn.get("stage"),
             "host": conn.get("host"),
             "md_ts_active": conn.get("md_ts_active"),
+            "first_heartbeat": conn.get("first_heartbeat"),  # what the first heartbeat of this session carried, and from where
+            "first_report_warning": conn.get("first_report_warning"),  # set when the first posture report disagreed with it
             "last_error": conn.get("last_error"),
             "cockpit_url": f"http://127.0.0.1:{self.rt.port}/",
         }
@@ -64,6 +66,14 @@ class SessionCommands(CommandGroup):
         carried, detail = await self.rt.safety.carried_state()
         return {"source": self.rt.hooks.owner_of("carried"), "carried": carried, "detail": detail}
 
+    def _warn_of_first_report(self, a: Args) -> None:
+        """The reply of `nebi up` carries the warning that the client made of the session's first posture report, if it made
+        one (`AsyncNebiClient.first_report_warning`, see `nebi.first_heartbeat`). The settling time of `connect` waits for the
+        report."""
+        c = self.manager.client
+        if c is not None and c.first_report_warning:
+            warn_once(a["_warnings"], c.first_report_warning)
+
     def _refuse_while_paused(self) -> None:
         """A new session starts with the stop's bit at 0, so ending this one may release the pause. A robot out of reach has
         lost its session already, and the server sends the stop again in the next one."""
@@ -90,12 +100,14 @@ class SessionCommands(CommandGroup):
         carried_source = self._carried_source_reply(a)
         c = self.manager.client
         if c is not None and c.connected and self.target == target and not a.get("reconnect"):
+            self._warn_of_first_report(a)
             return {"target": target, "already_connected": True, **carried_source, **self._status_core()}
         self._refuse_while_paused()
         self.motion.new_epoch()
         self.target = target
         await self.manager.switch_connection(body)
         await asyncio.sleep(CONNECT_SETTLE_S)
+        self._warn_of_first_report(a)
         self.events.emit("connected", target=target)
         return {"target": target, "already_connected": False, **carried_source, **self._status_core()}
 

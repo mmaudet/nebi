@@ -27,7 +27,7 @@ no video. It connects over the direct link only: the other flows connect with th
 What the transport sends all the same. The UCP transport sends joystick words of its own, in this session as in every nebi
 session, `nebi tools status` included: every heartbeat, every 200 ms, and every acknowledgement carries the hold word, with the
 sticks centred, the pause bit at 0 and the stand or fold bit at the value that nebi last sent to this robot, the first one before
-any posture report is read (`send_heartbeat_probe`, `apply_latch` and `prepare_new_session` in `nebi.transport.ucp`, and
+any posture report is read (`send_heartbeat_probe` and `prepare_new_session` in `nebi.transport.ucp`, and `read_latch` in
 `nebi.latch`). So on a robot whose posture or pause something else changed since nebi last sent to it, the official app or a
 button of the robot or of the remote, connecting can stand it up, fold it or release the pause. The simulator does all three, and
 `tests/test_tools_tap.py` pins them as known hazards of the transport. Nobody checked it on an LZ100 with a session that sends no
@@ -36,6 +36,17 @@ of `nebi.latch` (seen 2026-11-16) and a comment in `nebi.transport.ucp` (2026-11
 says that the robot publishes each of these words as `/cmd/rc/joystick`, which nobody checked either, nor what the robot does
 with a session that sends no frame of nebi's motion layer. A change of the transport is a ticket of its own:
 `docs/protocol/joystick-word.md` says what is known.
+
+What it says of that first heartbeat. When the connection sends it, the command prints one line on stderr with the two level bits
+that it carries, bit 59 (stand or fold) and bit 58 (the pause), and where each comes from: for bit 59 the entry of this robot in
+the latch file and how old it is, another robot's entry that nebi borrowed because there is none for this one, or none, so 0; for
+bit 58 a new session, so 0 (`nebi.first_heartbeat`). The report has the same facts, as `first_heartbeat`. It also warns, once,
+when the first posture report that reads FOLDED or BALANCING differs from what the heartbeats carried (FOLDED with bit 59 at 0, or
+BALANCING with it at 1): on stderr, and as `first_report_warning` in the report. The warning names both values and says that the
+robot may have been changed outside nebi. It changes no bit and sends nothing. The simulator obeys the first heartbeat before its
+first report reaches the client, so there the report agrees with it, unless something that sends no joystick word changed the
+robot. Whether an LZ100 acts on the first heartbeat before its first status arrives is not checked
+(https://github.com/mmaudet/nebi/issues/10).
 
 What the recording can settle, if the protocol is followed: the six points of https://github.com/mmaudet/nebi/issues/75 that
 depend on what an LZ100 sends.
@@ -126,6 +137,12 @@ it (the official app, a button), connecting can stand it up, fold it or
 release the pause. Seen on the simulator, not checked on an LZ100. Read the
 protocol, which starts with a precondition, before you run it:
 {NOTE_URL}
+
+It prints the line of that first heartbeat on stderr: bits 59 and 58 as sent,
+and where each comes from (the latch entry of this robot and its age, another
+robot's entry, or none). It warns, once, when the first posture report differs
+from it (FOLDED with bit 59 at 0, BALANCING with it at 1): the robot may have
+been changed outside nebi. The report has both. It changes no bit.
 
 It ends after --duration seconds, on Ctrl-C, or when the link is lost, and
 prints the file, how it ended and the count of messages per topic."""
@@ -240,6 +257,10 @@ class TapResult:
     started: float
     counts: dict[str, int]
     sent: dict[str, int]
+    # The facts of the first heartbeat of the session (`nebi.first_heartbeat.FirstHeartbeat.to_dict`), and the warning that its
+    # first posture report gave rise to, if it did. None when no heartbeat was sent.
+    first_heartbeat: dict[str, Any] | None = None
+    first_report_warning: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -257,6 +278,11 @@ class TapResult:
             "messages": sum(self.counts.values()),
             "received": self.counts,
             "sent": self.sent,
+            **(
+                {"first_heartbeat": self.first_heartbeat, "first_report_warning": self.first_report_warning}
+                if self.first_heartbeat is not None
+                else {}
+            ),
         }
 
 
@@ -316,8 +342,16 @@ async def record(
             unsubscribe()
         await client.close()
     stopped, detail = outcome[0]
+    facts = client.first_heartbeat  # still there when the client is closed
     return TapResult(
-        stopped, detail, round(seconds, 1), started, dict(sorted(recorder.counts.items())), dict(sorted(sent.items()))
+        stopped,
+        detail,
+        round(seconds, 1),
+        started,
+        dict(sorted(recorder.counts.items())),
+        dict(sorted(sent.items())),
+        facts.to_dict() if facts is not None else None,
+        client.first_report_warning,
     )
 
 

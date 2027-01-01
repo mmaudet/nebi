@@ -117,7 +117,7 @@ class FlipBody(_Body):
 
 
 class SpeedGearBody(_Body):
-    gear: int = Field(default=2, ge=1, le=3, description="1 is soft, 2 standard, 3 sport.")
+    gear: int = Field(default=2, ge=1, le=3, description="1 is soft and 3 is sport, and both are refused. 2 is standard.")
 
 
 class MissionBody(_Body):

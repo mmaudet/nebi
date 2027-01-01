@@ -57,6 +57,9 @@ RANGES = [
     ),
 ]
 CALLS = sorted({param.values[5] for param in RANGES} | {"system.clear_hms_fault"})
+# What a value on the edge of its range gets when nebi-lib refuses it, and not the range: Soft (1) and Sport (3), the two edges
+# of the gear, answer 501 (https://github.com/mmaudet/nebi/issues/122). The call is still made, so the edge is not a 422.
+REFUSED_EDGES = {"/api/motion/speed_gear": 501}
 
 # a bad value that is not a number out of range: route, body, the field that the 422 names, the call
 BAD_TEXT = [
@@ -156,7 +159,7 @@ def test_a_number_outside_its_range_is_a_422_that_names_its_field(sim, path, oth
 def test_a_number_on_the_edge_of_its_range_still_goes_through(sim, path, others, field, first, last, call, edge) -> None:
     r = sim.post(path, json={**others, field: first if edge == "first" else last})
 
-    assert r.status_code == 200, r.text
+    assert r.status_code == REFUSED_EDGES.get(path, 200), r.text
     assert call in sim.calls
 
 

@@ -145,7 +145,7 @@ def is_the_hold_word(state: JoystickState, *, latch: bool = False) -> bool:
     return (
         (state.lx, state.ly, state.rx, state.ry, state.roll) == (0.0, 0.0, 0.0, 0.0, 0.0)
         and state.stand_up_fold == latch
-        and not (state.jump_trigger or state.estop or state.action_button)
+        and not (state.jump_trigger or state.estop or state.pitch_input_is_stick)
         and state.stunt == StuntDirection.NONE
     )
 

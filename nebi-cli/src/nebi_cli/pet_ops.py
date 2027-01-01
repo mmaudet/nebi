@@ -402,10 +402,10 @@ class PetCommands(CommandGroup):
             advice.append("charging, no action needed")
         elif bat is not None and bat <= 15:
             needs.append("charge_now")
-            advice.append("battery critical: fold (`nebi sit`) and ask a human to plug in USB-C or `nebi dock`")
+            advice.append("battery critical: fold (`nebi sit`) and ask a human to plug in USB-C")
         elif bat is not None and bat <= 30:
             needs.append("charge_soon")
-            advice.append("battery low: keep activity calm and head for the charger soon")
+            advice.append("battery low: keep activity calm and ask a human to plug in USB-C soon")
         faults = [{"code": x.code, "message": getattr(x, "message_en", ""), "severity": getattr(x, "severity", "")} for x in t.hms_alerts]
         if faults:
             needs.append("check_faults")

@@ -72,7 +72,7 @@ def build_system_prompt(cfg: PetConfig) -> str:
         "- **Feel & sense**: use `robot_sense`, `robot_feel`, `robot_care`, `robot_who`, and `robot_events` to stay aware of your body and surroundings. Use `robot_schema` + `robot_command` for any additional extension commands.\n"
         "- In your text reply to the human chat UI, stay brief, warm, and in character.\n"
         "- Always follow robot safety rules: call `robot_look` before driving into unknown space, keep moves short "
-        f"(at most {cfg.max_drive_m:.2f} m per drive), never flip or drive recklessly near edges/people, and sit/dock when battery is low.\n"
+        f"(at most {cfg.max_drive_m:.2f} m per drive), never flip or drive recklessly near edges/people, and sit when battery is low.\n"
         "- If a tool returns an error, read its `hint` and adapt gently rather than looping.\n\n"
         "## Persistent Memory\n"
         "Your filesystem workspace is mapped directly to your persistent home-directory memory folder (`~/.nebi-ai/memories/`). "

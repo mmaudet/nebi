@@ -82,6 +82,11 @@ def missions(seen: Seen) -> list[int]:
     return [int(msg.data.mission_id) for topic, msg in seen() if topic == MISSION_REQUEST]
 
 
+def mission_and_sub_mode(seen: Seen) -> list[tuple[int, int]]:
+    """The `(mission_id, sub_mode)` of every mission request the robot received."""
+    return [(int(msg.data.mission_id), int(msg.data.sub_mode)) for topic, msg in seen() if topic == MISSION_REQUEST]
+
+
 def test_req_refuses_the_factory_reset_without_force(robot: tuple[Call, Seen]) -> None:
     call, seen = robot
     r = call("req", topic="/cmd/system/factory_reset_req")
@@ -181,6 +186,66 @@ def test_the_mission_request_needs_force_for_the_self_calibration_only(robot: tu
     assert missions(seen) == [1, 3, 0, 1, 4]
 
 
+@pytest.mark.parametrize("command", ["pub", "req"])
+@pytest.mark.parametrize("sub_mode", [1, 2])
+def test_the_pet_mission_with_sub_mode_1_or_2_needs_force_as_the_self_calibration_does(
+    robot: tuple[Call, Seen], command: str, sub_mode: int
+) -> None:
+    """nebi's dock (1) and undock (2) are refused by the library, and a raw request does not go through it: the way that
+    sends them to a robot with a base (https://github.com/mmaudet/nebi/issues/10) asks for --force too."""
+    call, seen = robot
+    for fields in (
+        {"mission_id": 3, "sub_mode": sub_mode},
+        {"version": 1, "mission_id": 3, "sub_mode": sub_mode},
+        f'{{"mission_id": 3, "sub_mode": {sub_mode}}}',  # the JSON text, as it comes from the command line
+    ):
+        r = call(command, topic=MISSION_REQUEST, fields=fields)
+        assert r["error"]["code"] == "CONFIRM_REQUIRED" and r["exit_code"] == S.EXIT_SAFETY, (fields, r)
+        assert "Pet mission with sub_mode 1 or 2" in r["error"]["hint"] and "--force" in r["error"]["hint"], r
+    for topic in ("app/cmd/mission/request", "/app/cmd/mission/request", "cmd/mission/request", "//cmd/mission/request"):
+        r = call(command, topic=topic, fields={"mission_id": 3, "sub_mode": sub_mode})  # the topic as the catalog reads it
+        assert r["error"]["code"] == "CONFIRM_REQUIRED" and r["exit_code"] == S.EXIT_SAFETY, (topic, r)
+    assert mission_and_sub_mode(seen) == []
+
+    r = call(command, topic=MISSION_REQUEST, fields={"version": 1, "mission_id": 3, "sub_mode": sub_mode}, force=True)
+    assert r["ok"], r
+    assert mission_and_sub_mode(seen) == [(3, sub_mode)]
+
+
+def test_a_sub_mode_1_or_2_of_another_mission_and_the_other_pet_sub_modes_need_no_force(robot: tuple[Call, Seen]) -> None:
+    call, seen = robot
+    for command, fields in (
+        ("pub", {"mission_id": 1, "sub_mode": 1}),
+        ("req", {"mission_id": 2, "sub_mode": 2}),
+        ("pub", {"mission_id": 3, "sub_mode": 0}),
+        ("req", {"mission_id": 3, "sub_mode": 3}),
+        ("pub", {"mission_id": 3}),
+    ):
+        r = call(command, topic=MISSION_REQUEST, fields=fields)
+        assert r["ok"], (command, fields, r)
+    assert mission_and_sub_mode(seen) == [(1, 1), (2, 2), (3, 0), (3, 3), (3, 0)]
+
+
+def test_the_command_line_that_sends_the_undock_to_a_robot_asks_for_force(robot: tuple[Call, Seen]) -> None:
+    """The line, as it is typed, for whoever checks a robot with a base (https://github.com/mmaudet/nebi/issues/10): `nebi req
+    /cmd/mission/request '{"version": 1, "mission_id": 3, "sub_mode": 2}' --force`. The response topic is the default one."""
+    call, seen = robot
+    line = ["req", MISSION_REQUEST, '{"version": 1, "mission_id": 3, "sub_mode": 2}']
+
+    without = ns_to_args(S.COMMANDS_BY_NAME["req"], build_parser().parse_args(line))
+    r = call("req", **without)
+    assert r["error"]["code"] == "CONFIRM_REQUIRED" and r["exit_code"] == S.EXIT_SAFETY, r
+    assert mission_and_sub_mode(seen) == []
+
+    forced = ns_to_args(S.COMMANDS_BY_NAME["req"], build_parser().parse_args([*line, "--force"]))
+    r = call("req", **forced)
+    assert r["ok"], r
+    assert (
+        r["result"]["response"]["data"]["current_mission_id"] == 3 and r["result"]["response"]["data"]["current_sub_mode"] == 2
+    ), r
+    assert mission_and_sub_mode(seen) == [(3, 2)]
+
+
 def test_mode_calibrate_needs_force_too(robot: tuple[Call, Seen], disconnected: Call) -> None:
     """The self-calibration asks for a confirmation through its own command as it does through a mission request."""
     call, seen = robot
@@ -269,5 +334,8 @@ def test_schema_and_guide_mention_force() -> None:
     hatch = guide.split("## Expert escape hatch")[1]
     assert "--force" in hatch and "CONFIRM_REQUIRED" in hatch and "needs_force: true" in hatch
     assert all(word in hatch for word in NETWORK_WORDS)
+    assert "`mission_id` 3 and `sub_mode` 1 or 2" in " ".join(hatch.split())  # what `nebi dock` and `nebi undock` are refused for
+    assert all("sub_mode 1 or 2" in S.schema_dict(name)["commands"][0]["notes"] for name in ("pub", "req"))
+    assert "mission_id 3 with sub_mode 1 or 2" in S.schema_dict("topics")["commands"][0]["notes"]
     rule = guide.split("10. Only pass `--force`")[1].split("\n\n")[0]  # the safety rule on --force
     assert "destructive" in rule and "exactly that operation" in rule and "self-calibration" in rule

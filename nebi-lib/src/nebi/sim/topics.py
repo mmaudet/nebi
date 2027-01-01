@@ -85,6 +85,8 @@ def _cmd_mission_request(robot: MockNebiRobot, d: Any, seq: int) -> None:
     if (not camera or sub in _CAMERA_SUB_MODES) and (not ego or robot.posture_state == RobotPostureState.BALANCING):
         robot.mission_id = mission
         robot.sub_mode = sub
+    # 1 to dock and 2 to undock are nebi's own numbers (`PetSubMode`), and the reference gives 2 to the docking. Only a raw
+    # request on the bus reaches this: the library refuses both (`DOCK_UNSUPPORTED`).
     if robot.mission_id == int(MissionId.PET) and robot.sub_mode == int(PetSubMode.DOCK):
         robot.posture_state = RobotPostureState.DOCKING
     elif robot.mission_id == int(MissionId.PET) and robot.sub_mode == int(PetSubMode.UNDOCK):

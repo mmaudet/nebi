@@ -21,7 +21,6 @@ from nebi_cockpit.security import SecurityConfig, SecurityMiddleware
 _QUICK_ACTIONS: dict[str, tuple[str, dict[str, Any]]] = {
     "stand": ("stand", {}),
     "sit": ("sit", {}),
-    "dock": ("dock", {}),
     "look": ("look", {"annotate": True}),
     "greet": ("emote", {"emotion": "greet"}),
     "happy": ("emote", {"emotion": "happy"}),

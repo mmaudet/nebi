@@ -216,12 +216,11 @@ is being made, goes to the robot that is then connected.
 
 While the stop holds, or waits, a request that moves the robot is refused, and nothing is sent to the robot, so that
 `/resume` starts nothing by itself. Over HTTP the answer is a 409 with the code `ROBOT_PAUSED`, for stand, sit, jump,
-flip, a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/dock`, `/undock`, `/ego`, and
-`/api/tracking/follow_mode` for Spotlight), the start, the resume and the restart of a game, a game's input, and the
-replay of a camera trajectory. On `/ws/control`, a stick that is not centred, another height and a `game_input` get no
-answer: they are dropped, and the socket goes on, so that its dead-man switch still works. A half-turn is answered with
-`ok: false` and the same error. What ends a movement goes through: `/estop`, `/resume`, centred sticks and Camera
-Manual.
+flip, a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/ego`, and `/api/tracking/follow_mode`
+for Spotlight), the start, the resume and the restart of a game, a game's input, and the replay of a camera trajectory.
+On `/ws/control`, a stick that is not centred, another height and a `game_input` get no answer: they are dropped, and
+the socket goes on, so that its dead-man switch still works. A half-turn is answered with `ok: false` and the same
+error. What ends a movement goes through: `/estop`, `/resume`, centred sticks and Camera Manual.
 
 ### `POST /api/motion/resume`
 
@@ -259,11 +258,20 @@ Errors:
 
 ### `POST /api/motion/speed_gear`
 
-Choose the speed gear, which says how fast the sticks drive the robot.
+Set the speed gear. Only 2, the standard gear, is sent: 1 (soft) and 3 (sport) are refused with the code
+`SPEED_GEAR_UNSUPPORTED`, and nothing is sent. nebi puts its speed gear on bits 56 and 57 of the joystick word: Soft
+would send 0 there and Sport 2. Mondo's reference names those two bits nav_flag and puts the speed gear on bits 54 and
+55, so the robot may read a 0 or a 2 as a navigation setting and not as a gear, and nobody has checked on an LZ100 what
+it does with either. nebi keeps to Standard, which it sends as 1. See https://github.com/mmaudet/nebi/issues/122, and
+https://github.com/mmaudet/nebi/issues/10 for the checks on a robot. The cockpit's page disables the two buttons.
 
 Body:
 
-- `gear`: integer, 1 to 3, default `2`. 1 is soft, 2 standard, 3 sport.
+- `gear`: integer, 1 to 3, default `2`. 1 is soft and 3 is sport, and both are refused. 2 is standard.
+
+Errors:
+
+- 501: `SPEED_GEAR_UNSUPPORTED`
 
 ### `POST /api/motion/mission`
 
@@ -272,6 +280,10 @@ Ask the robot for another mission. `result_code` is the robot's answer: 0 when i
 Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6). For the first two, the answer also has
 to show that the robot is in the one that was asked for. While the emergency stop holds, only Camera Manual (mission 1,
 sub-mode 0) is sent: it ends what the robot does by itself.
+
+The Pet mission with sub-mode 1 or 2, which is what the dock and the undock would send, is refused with the code
+`DOCK_UNSUPPORTED` and nothing is sent, also while the emergency stop holds, as `POST /api/motion/dock` and `/undock`
+refuse it. Pet with sub-mode 0 goes out.
 
 Body:
 
@@ -283,26 +295,32 @@ Errors:
 
 - 400: `UNKNOWN_SUB_MODE`
 - 409: `ROBOT_PAUSED`
-- 501: `FOLLOW_NOT_AVAILABLE`
+- 501: `FOLLOW_NOT_AVAILABLE`, `DOCK_UNSUPPORTED`
 - 502: `MISSION_REJECTED`, `SUB_MODE_NOT_APPLIED`
 
 ### `POST /api/motion/dock`
 
-Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived. It is refused
-while the emergency stop holds.
+Always refused, and nothing is sent. A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2.
+Mondo's reference lists no sub-mode 1 for that mission and gives 2 to the docking, so an undock could send a robot that
+is off its base back to it, and the reference does not say how to leave a base. Nobody has checked either request on an
+LZ100 with a base. See https://github.com/mmaudet/nebi/issues/122, and https://github.com/mmaudet/nebi/issues/10 for the
+checks on a robot. The cockpit's page disables the button.
 
 Errors:
 
-- 409: `ROBOT_PAUSED`
+- 501: `DOCK_UNSUPPORTED`
 
 ### `POST /api/motion/undock`
 
-Make the robot leave its charging dock. `result_code` 0 says that it accepted. It is refused while the emergency stop
-holds.
+Always refused, and nothing is sent. A dock would send the Pet mission with sub-mode 1 and an undock with sub-mode 2.
+Mondo's reference lists no sub-mode 1 for that mission and gives 2 to the docking, so an undock could send a robot that
+is off its base back to it, and the reference does not say how to leave a base. Nobody has checked either request on an
+LZ100 with a base. See https://github.com/mmaudet/nebi/issues/122, and https://github.com/mmaudet/nebi/issues/10 for the
+checks on a robot. The cockpit's page disables the button.
 
 Errors:
 
-- 409: `ROBOT_PAUSED`
+- 501: `DOCK_UNSUPPORTED`
 
 ### `POST /api/motion/ego`
 
@@ -969,7 +987,9 @@ The client sends:
 - `joystick`: the sticks, from -1 to 1. `ly` drives forward, `lx` sideways, `rx` turns the robot, `ry` tilts the camera
   and `roll` the body. `height` is the body's, from 0 to 1. A stick that is left out is centred. `roll_mode` and
   `gamepad_source` only set their bit of the joystick word. With `roll_mode`, the simulator tilts the body with `lx`.
-  Mondo's reference gives `lx`, `rx` and that bit other meanings (https://github.com/mmaudet/nebi/issues/72).
+  Mondo's reference gives `lx`, `rx` and that bit other meanings (https://github.com/mmaudet/nebi/issues/72). The
+  cockpit's page keeps its Roll tilt switch off and sends `roll_mode` false, because nobody has checked bit 61 on an
+  LZ100 (https://github.com/mmaudet/nebi/issues/10, refused in https://github.com/mmaudet/nebi/issues/122).
 - `turn`, with an `action`: `start` makes half a turn to the left, which the client holds like a stick. It sends `hold`
   again within the delay of the dead-man switch, and within 0.5 s at most, and `stop` ends the turn.
 - `game_input`: the fields of `POST /api/games/input`.

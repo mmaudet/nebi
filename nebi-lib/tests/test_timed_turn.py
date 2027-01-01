@@ -85,7 +85,10 @@ async def test_a_half_turn_turns_the_robot_by_about_180_degrees(sim, robot, dire
 
 @pytest.mark.asyncio
 async def test_turn_around_is_a_half_turn_to_the_left(sim, robot) -> None:
-    await robot.motion.set_speed_gear(SpeedGear.SPORT)
+    # set_speed_gear refuses Sport (https://github.com/mmaudet/nebi/issues/122): the estimate of the turn has to follow the gear
+    # that the word holds, whoever set it, and the simulator turns by the gear that it reads in the words
+    robot.motion.joystick.speed_gear = SpeedGear.SPORT
+    robot.motion.send_joystick_once()
     heading = Heading(sim)
     result = await robot.motion.turn_around()
     assert (result["direction"], result["requested_deg"]) == ("left", 180.0)

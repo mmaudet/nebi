@@ -51,7 +51,7 @@ flowchart LR
 
 | Attribute | Class | Responsibilities |
 |---|---|---|
-| `robot.motion` | `MotionController` | 50 Hz `RcJoystick` stream, `stand()`, `sit()`, `emergency_stop()` / `resume()`, `jump()`, 4-way `flip()`, `turn()` / `turn_around()`, `speed_gear`, `set_mission()`, `return_to_dock()`, `undock()`, `start_ego_mode()` |
+| `robot.motion` | `MotionController` | 50 Hz `RcJoystick` stream, `stand()`, `sit()`, `emergency_stop()` / `resume()`, `jump()`, 4-way `flip()`, `turn()` / `turn_around()`, `set_speed_gear()` (Standard only: it refuses Soft and Sport), `set_mission()` (it refuses the Pet mission with sub-mode 1 or 2), `start_ego_mode()` (`return_to_dock()` and `undock()` always refuse) |
 | `robot.camera` | `CameraController` | `start_live_stream()`, `stop_live_stream()`, `request_keyframe()`, `take_photo()`, `start_recording()` / `stop_recording()`, `mark_highlight()`, `set_zoom()`, `set_eis()`, `set_horizon_lock()`, `set_profile()` (46 sensor profiles), `set_pro_exposure()`, `list_trajectory_replays()` |
 | `robot.tracking` | `TrackingController` | `lock_target(id)` (by the position of its box), `lock_point(x, y)` click-to-track, `unlock_target()`, `set_follow_mode()` (`SPOTLIGHT`, or `MANUAL` to leave it; Follow is not offered yet), `switch_target_type()`, `set_pnl_mode()` |
 | `robot.intercom` | `Intercom` | Full-duplex intercom: `start()` / `stop()` (`/cmd/audio/op_req` `0`/`1`), `send_pcm()` / `send_opus()` (Zenoh `/data/audio/playback_data`), `add_pcm_listener()` / `add_opus_listener()` (UCP Ch 2 robot mic), auto re-arm after reconnect |

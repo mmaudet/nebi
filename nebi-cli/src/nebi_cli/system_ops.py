@@ -9,7 +9,7 @@ from google.protobuf.json_format import MessageToDict
 
 from nebi.catalog.registry import CATALOG, normalize_topic
 from nebi.domains.system import param_values
-from nebi.types import MissionId
+from nebi.types import MissionId, PetSubMode
 from nebi_cli import spec as S
 from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.registry import Args, CommandGroup, command
@@ -40,7 +40,15 @@ DESTRUCTIVE_TOPICS: dict[str, str] = {
     "/cmd/security/device_activate_req": "activates the device",
     "/cmd/security/e2e_provision_req": "provisions the device for end-to-end security",
 }
-MISSION_REQUEST = "/cmd/mission/request"  # only destructive for the self-calibration mission
+MISSION_REQUEST = "/cmd/mission/request"  # destructive for the self-calibration mission, and for nebi's dock and undock
+# The other request of `/cmd/mission/request` that needs --force: the Pet mission with sub_mode 1 or 2, which is what nebi's dock
+# and undock would send. The library refuses both (`DOCK_UNSUPPORTED`), because nobody has checked either on an LZ100 with a base
+# (https://github.com/mmaudet/nebi/issues/10), and `pub` and `req` publish on the bus without going through that refusal: this is
+# the way for whoever checks a robot with a base, and it asks for --force as the self-calibration does.
+DOCK_REQUEST_WHAT = (
+    "requests the Pet mission with sub_mode 1 or 2, which nebi's dock and undock would send: nebi refuses both in its own "
+    "commands, and nobody has checked either on an LZ100 with a base"
+)
 
 
 def parse_fields(raw: Any) -> dict[str, Any]:
@@ -70,7 +78,13 @@ def _require_force_for_destructive(a: Args, fields: dict[str, Any]) -> None:
         return
     path = normalize_topic(a["topic"])
     what = DESTRUCTIVE_TOPICS.get(path)
-    if what is None or (path == MISSION_REQUEST and fields.get("mission_id") != MissionId.SELF_CALIBRATION):
+    if path == MISSION_REQUEST:
+        mission, sub_mode = fields.get("mission_id"), fields.get("sub_mode")
+        if mission == MissionId.PET and sub_mode in (PetSubMode.DOCK, PetSubMode.UNDOCK):
+            what = DOCK_REQUEST_WHAT
+        elif mission != MissionId.SELF_CALIBRATION:
+            what = None
+    if what is None:
         return
     raise AgentError(
         "CONFIRM_REQUIRED",

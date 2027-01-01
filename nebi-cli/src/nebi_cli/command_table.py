@@ -28,9 +28,12 @@ IGNORE_CARRIED = Arg(
 RAW_TOPIC_NOTE = (
     "Refuses the destructive topics (factory reset, OTA upgrade control, storage operations, activation and deactivation, "
     "joystick calibration, positioning mode control, changes of Wi-Fi network, MQTT endpoint, end-to-end provisioning, the "
-    "joystick word, which can release an emergency stop, and /cmd/mission/request with mission_id 4) with CONFIRM_REQUIRED, "
-    "sending nothing, unless you pass --force. `nebi topics` marks them with `needs_force: true`."
+    "joystick word, which can release an emergency stop, and /cmd/mission/request with mission_id 4, or with mission_id 3 and "
+    "sub_mode 1 or 2, which nebi's `dock` and `undock` refuse) with CONFIRM_REQUIRED, sending nothing, unless you pass --force. "
+    "`nebi topics` marks them with `needs_force: true`."
 )
+# `dock` and `undock` send nothing, so `ignore_carried` means nothing to them.
+NOTHING_IS_SENT = Arg("ignore_carried", "bool", "Ignored: nothing is sent.")
 
 CORE_COMMANDS: tuple[Cmd, ...] = (
     # ------------------------------------------------------------------ session
@@ -307,9 +310,20 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
     Cmd(
         "gear",
         "move",
-        "Set speed gear (affects all driving).",
-        (Arg("gear", "str", "Gear.", positional=True, required=True, choices=("soft", "standard", "sport")),),
-        ("nebi gear soft",),
+        "Set speed gear (affects all driving). Only standard is sent. Soft and sport are refused with SPEED_GEAR_UNSUPPORTED, "
+        "and nothing is sent: they would send 0 and 2 on two bits that Mondo's reference names `nav_flag` and does not give to "
+        "the speed gear, and nobody has checked that on an LZ100.",
+        (
+            Arg(
+                "gear",
+                "str",
+                "Gear. Standard is the one that is sent; soft and sport are refused.",
+                positional=True,
+                required=True,
+                choices=("soft", "standard", "sport"),
+            ),
+        ),
+        ("nebi gear standard",),
     ),
     Cmd("jump", "move", "Jump in place (~15-20cm). Needs clear space; refused unless balancing.", (FORCE, IGNORE_CARRIED), ("nebi jump",), moves_robot=True, motion_kind="stunt"),
     Cmd(
@@ -320,15 +334,26 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         ("nebi flip back --force",),
         moves_robot=True, motion_kind="stunt",
     ),
+    # `dock` and `undock` are refused and send nothing, so they are not `moves_robot`, and they have no `motion_kind`: the
+    # refusal comes before the check of a carried or paused robot, and is the same answer in every state. The ticket that lifts
+    # the refusal must give both entries back `moves_robot=True` and `motion_kind="body"`, so that a robot that is carried or
+    # paused is refused before the request goes out (and must move the calls of `locomotion_ops.py` behind the neutral stick).
     Cmd(
         "dock",
         "move",
-        "Autonomously return to the charging dock (ArUco + IR). Use `nebi wait docked=true` to await.",
-        (IGNORE_CARRIED,),
-        ("nebi dock && nebi wait docked=true --timeout 3m",),
-        moves_robot=True, motion_kind="body",
+        "Refused with DOCK_UNSUPPORTED, and nothing is sent: nebi's dock sent sub-mode 1 of the Pet mission, which Mondo's "
+        "reference does not list, and nobody has checked docking on a robot with a base. Charge the robot by hand.",
+        (NOTHING_IS_SENT,),
+        (),
     ),
-    Cmd("undock", "move", "Leave the charging dock.", (IGNORE_CARRIED,), ("nebi undock",), moves_robot=True, motion_kind="body"),
+    Cmd(
+        "undock",
+        "move",
+        "Refused with DOCK_UNSUPPORTED, and nothing is sent: nebi's undock sent sub-mode 2 of the Pet mission, the number that "
+        "Mondo's reference gives to the docking, and nobody has checked it on a robot with a base.",
+        (NOTHING_IS_SENT,),
+        (),
+    ),
     Cmd(
         "mode",
         "move",
@@ -631,7 +656,8 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "List protocol topics (184) usable with `nebi pub` / `nebi req`.",
         (Arg("search", "str", "Substring filter.", positional=True),),
         ("nebi topics led", "nebi topics /cmd/camera"),
-        notes="`needs_force: true` marks a topic that `pub` / `req` refuse without --force (`/cmd/mission/request`: mission_id 4 only).",
+        notes="`needs_force: true` marks a topic that `pub` / `req` refuse without --force (`/cmd/mission/request`: "
+        "mission_id 4, and mission_id 3 with sub_mode 1 or 2, only).",
     ),
     Cmd(
         "pub",

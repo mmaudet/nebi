@@ -1,4 +1,4 @@
-"""Locomotion commands: posture, stop, bounded drive/turn/move/tilt, stunts, dock, modes, follow.
+"""Locomotion commands: posture, stop, bounded drive/turn/move/tilt, stunts, modes, follow, and the refused dock and undock.
 
 Every moving command goes through the MotionGate: it takes the motion lock, starts a new epoch (so `stop`
 preempts it) and holds the sticks with a hard time bound, ending at neutral.
@@ -370,6 +370,9 @@ class LocomotionCommands(CommandGroup):
     @command("gear")
     async def gear(self, a: Args) -> dict[str, Any]:
         c = self.client()
+        # `set_speed_gear` raises SPEED_GEAR_UNSUPPORTED for soft and sport, and sends nothing: Mondo's reference names the two
+        # bits `nav_flag`, and nobody has checked Soft's 0 and Sport's 2 on an LZ100 (https://github.com/mmaudet/nebi/issues/10,
+        # refused in https://github.com/mmaudet/nebi/issues/122).
         await c.motion.set_speed_gear(GEAR_BY_NAME[a["gear"]])
         return {"gear": a["gear"]}
 
@@ -405,18 +408,19 @@ class LocomotionCommands(CommandGroup):
 
     # ------------------------------------------------------------------ dock and modes
 
+    # `dock` and `undock` always raise DOCK_UNSUPPORTED (https://github.com/mmaudet/nebi/issues/122): the library refuses before
+    # it sends a mission request. They come first, before the turn's epoch and the neutral stick, so that nothing is sent to the
+    # robot, and their entries of the command table say no `motion_kind`: the refusal is the answer, also while the robot is
+    # carried or paused. A later change that sends the request again has to give the entries their `moves_robot` and
+    # `motion_kind="body"` back, and to move the calls below behind the epoch and the neutral stick.
+
     @command("dock")
     async def dock(self, a: Args) -> dict[str, Any]:
-        c = self.client()
-        self.motion.new_epoch()
-        neutral(c)
-        r = await c.motion.return_to_dock()
-        return {**r, "next": "Await with `nebi wait docked=true --timeout 3m`; cancel with `nebi mode manual`."}
+        await self.client().motion.return_to_dock()
 
     @command("undock")
     async def undock(self, a: Args) -> dict[str, Any]:
-        c = self.client()
-        return await c.motion.undock()
+        await self.client().motion.undock()
 
     @command("mode")
     async def mode(self, a: Args) -> dict[str, Any]:

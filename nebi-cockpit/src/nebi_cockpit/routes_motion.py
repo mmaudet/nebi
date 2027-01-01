@@ -6,6 +6,7 @@ from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException
 
+from nebi.domains.motion import DOCK_REFUSAL_REASON, SPEED_GEAR_REFUSAL_REASON
 from nebi.exceptions import NebiError
 from nebi_cockpit.deps import ClientDep, ManagerDep
 from nebi_cockpit.errors import error_responses
@@ -30,6 +31,13 @@ games = APIRouter(prefix="/api/games", tags=["games"])
 control = APIRouter(prefix="/api/control", tags=["control"])
 
 # --- Motion & autonomy ---
+
+# What the API page says of the two routes that always refuse. The reason is the one of the error that `return_to_dock` and
+# `undock` raise, so the page and the error say the same.
+DOCK_ROUTE_DESCRIPTION = (
+    f"Always refused, and nothing is sent. {DOCK_REFUSAL_REASON} See https://github.com/mmaudet/nebi/issues/122, and "
+    "https://github.com/mmaudet/nebi/issues/10 for the checks on a robot. The cockpit's page disables the button."
+)
 
 _Stunt = TypeVar("_Stunt", JumpBody, FlipBody)
 
@@ -72,7 +80,7 @@ async def api_estop(manager: ManagerDep) -> dict[str, Any]:
 
     While the stop holds, or waits, a request that moves the robot is refused, and nothing is sent to the robot, so that
     `/resume` starts nothing by itself. Over HTTP the answer is a 409 with the code `ROBOT_PAUSED`, for stand, sit, jump, flip,
-    a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/dock`, `/undock`, `/ego`, and
+    a switch to any mission or sub-mode other than Camera Manual (`/mission`, `/ego`, and
     `/api/tracking/follow_mode` for Spotlight), the start, the resume and the restart of a game, a game's input, and the
     replay of a camera trajectory. On `/ws/control`, a stick that is not centred, another height and a `game_input` get no
     answer: they are dropped, and the socket goes on, so that its dead-man switch still works. A half-turn is answered with
@@ -104,16 +112,24 @@ async def api_flip(manager: ManagerDep, body: FlipBody | None = None) -> dict[st
     return {"ok": True, "seq": await manager.require_client().motion.flip(direction=stunt.direction)}
 
 
-@motion.post("/speed_gear")
+@motion.post(
+    "/speed_gear",
+    responses=error_responses("SPEED_GEAR_UNSUPPORTED"),
+    description="Set the speed gear. Only 2, the standard gear, is sent: 1 (soft) and 3 (sport) are refused with the code "
+    f"`SPEED_GEAR_UNSUPPORTED`, and nothing is sent. {SPEED_GEAR_REFUSAL_REASON} "
+    "See https://github.com/mmaudet/nebi/issues/122, and https://github.com/mmaudet/nebi/issues/10 for the checks on a robot. "
+    "The cockpit's page disables the two buttons.",
+)
 async def api_speed_gear(body: SpeedGearBody, client: ClientDep) -> dict[str, Any]:
-    """Choose the speed gear, which says how fast the sticks drive the robot."""
+    """Set the speed gear, and refuse Soft and Sport: `set_speed_gear` raises for them. The description of the route, in the API
+    page, is made from the same `SPEED_GEAR_REFUSAL_REASON` as the error that it raises."""
     return {"ok": True, "seq": await client.motion.set_speed_gear(body.gear)}
 
 
 @motion.post(
     "/mission",
     responses=error_responses(
-        "UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED", "ROBOT_PAUSED"
+        "UNKNOWN_SUB_MODE", "FOLLOW_NOT_AVAILABLE", "DOCK_UNSUPPORTED", "MISSION_REJECTED", "SUB_MODE_NOT_APPLIED", "ROBOT_PAUSED"
     ),
 )
 async def api_set_mission(body: MissionBody, client: ClientDep) -> dict[str, Any]:
@@ -121,21 +137,25 @@ async def api_set_mission(body: MissionBody, client: ClientDep) -> dict[str, Any
 
     Of the camera's sub-modes, nebi only sends Manual (0), Spotlight (1) and ego (6). For the first two, the answer also has to
     show that the robot is in the one that was asked for. While the emergency stop holds, only Camera Manual (mission 1,
-    sub-mode 0) is sent: it ends what the robot does by itself."""
+    sub-mode 0) is sent: it ends what the robot does by itself.
+
+    The Pet mission with sub-mode 1 or 2, which is what the dock and the undock would send, is refused with the code
+    `DOCK_UNSUPPORTED` and nothing is sent, also while the emergency stop holds, as `POST /api/motion/dock` and `/undock` refuse
+    it. Pet with sub-mode 0 goes out."""
     return await client.motion.set_mission(body.mission_id, body.sub_mode)
 
 
-@motion.post("/dock", responses=error_responses("ROBOT_PAUSED"))
+@motion.post("/dock", responses=error_responses("DOCK_UNSUPPORTED"), description=DOCK_ROUTE_DESCRIPTION)
 async def api_dock(client: ClientDep) -> dict[str, Any]:
-    """Send the robot to its charging dock by itself. `result_code` 0 says that it accepted, not that it arrived. It is refused
-    while the emergency stop holds."""
+    """Refuse to send the robot to its charging dock: `return_to_dock` always raises, before the check of the emergency stop.
+    The description of the route, in the API page, is made from the same `DOCK_REFUSAL_REASON` as the error that it raises."""
     return await client.motion.return_to_dock()
 
 
-@motion.post("/undock", responses=error_responses("ROBOT_PAUSED"))
+@motion.post("/undock", responses=error_responses("DOCK_UNSUPPORTED"), description=DOCK_ROUTE_DESCRIPTION)
 async def api_undock(client: ClientDep) -> dict[str, Any]:
-    """Make the robot leave its charging dock. `result_code` 0 says that it accepted. It is refused while the emergency stop
-    holds."""
+    """Refuse to make the robot leave its charging dock: `undock` always raises. The description of the route, in the API page, is
+    made from the same `DOCK_REFUSAL_REASON` as the error that it raises."""
     return await client.motion.undock()
 
 

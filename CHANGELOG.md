@@ -242,6 +242,46 @@ release.
   and with it the hand-back, can change shortly after the event. Which of these happens on an LZ100 is not known, and
   `table_severity` keeps the old reading. beni-voice pins nebi at one commit of this fork (`robot/pyproject.toml`, rev
   5c6d8f4 on 2026-12-31), so none of this reaches it until that pin moves (#115).
+- nebi-lib, nebi-cli and nebi-cockpit: Soft and Sport are refused until a robot checks them. `set_speed_gear` raises
+  `SPEED_GEAR_UNSUPPORTED` for them, before it changes or sends anything, and Standard and Default, which goes out as
+  Standard, work as before. nebi puts its gear on bits 56 and 57 of the joystick word, Soft as 0 and Sport as 2, and
+  Mondo's reference names those two bits `nav_flag` and puts the speed gear on bits 54 and 55, which nebi uses for its
+  posture hint. So the robot may read Soft's 0 and Sport's 2 as a navigation setting and not as a gear, and what an LZ100
+  does with either was not recorded (#10). `nebi gear soft` and `nebi gear sport` give the same code,
+  `POST /api/motion/speed_gear` answers 501 for 1 and 3 (2 works, and 0 and 4 stay 422), and the Soft and Sport buttons
+  of the cockpit are off, with a title that says they are not verified. The joystick word is as it was, and `nebi state`
+  still shows nebi's own setting, not a reading of the robot. The check that lifts the refusal is on #10: the sticks
+  centred, a clear floor in case a value makes the robot move by itself, `obstacle_avoidance_flags` read back after each
+  value, and the gear set back to Standard at the end (#122).
+- nebi-lib, nebi-cli and nebi-cockpit: the dock and the undock are refused until a robot with a base checks them, at the
+  one place that every request for a mission goes through. `request_mission` raises `DOCK_UNSUPPORTED` for the Pet
+  mission with sub-mode 1 or 2, which is what nebi's dock and undock sent, before it sends anything. So `return_to_dock`
+  and `undock` refuse, and so do `set_mission` and `POST /api/motion/mission` (501), which the mission form of the System
+  tab of the cockpit calls and whose hint its toast shows. Each refuses before the check of the pause, so a stop that
+  holds does not turn the answer into `ROBOT_PAUSED`, where the refusal of the pause came first. The Pet mission with
+  sub-mode 0 still goes out. `nebi dock` and `nebi undock`, which are no longer motion commands for the carried and pause
+  checks, `POST /api/motion/dock` and `/undock` (501) and the cockpit's two buttons (off, with a title that says they are
+  not verified) follow. Mondo's reference lists no sub-mode 1 for the Pet mission, gives 2 to the docking and does not say
+  how to leave a base, where nebi sent 1 to dock and 2 to undock, so its undock could send a robot that is off its base
+  back to it. Nobody has checked either request on an LZ100 with a base (#10). The one road that still sends them is a
+  raw `nebi req` or `nebi pub` of `/cmd/mission/request`, which publishes on the bus and does not go through the library:
+  it now needs `--force` for `mission_id` 3 with `sub_mode` 1 or 2, as for `mission_id` 4, and `nebi topics` marks the
+  topic as before. That road is how a person who checks a robot with a base sends them. After such a check, the plan is
+  that `dock` sends 2 (#122).
+- nebi-cockpit: the "Roll tilt" switch of the page is off, with a title that says it is not verified, so the page no
+  longer sends bit 61 of the joystick word. Mondo's reference names the bit `third_person_mode` and describes no effect,
+  and only the simulator tilts with it. `roll_mode` stays in the library and on the `/ws/control` socket, and the
+  simulator tilts as before (#122).
+- nebi-cli, nebi-cockpit and nebi-ai: no advice sends the robot to its dock. On a critical battery (15 % or less),
+  `nebi care` no longer adds `nebi dock` to the advice to fold (`nebi sit`) and to ask a person to plug in the USB-C
+  cable, and on a low one (30 % or less) it says to keep activity calm and to ask for the cable soon, where it said to
+  head for the charger. The hint of `ROBOT_CHARGING_LOCKED` says to unplug the cable and stand, and the guide of `nebi`
+  (rules 7 and 9 and the charging example), the capabilities of `nebi info`, the README of nebi-cockpit and the prompts
+  of nebi-ai do not mention the dock as something to do. The example of the README of nebi-cli waits for `charging=true`
+  where it waited for `docked=true`. nebi-ai has no `robot_dock` and `robot_undock` tools, no `robot_dock` declaration for
+  Gemini Live and no Dock shortcut on its page, so `robot_command` refuses `dock` and `undock` with `COMMAND_BLOCKED`.
+  nebi-ai is frozen in this fork (ADR 0001), and #122 changes it all the same, as a safety change: its `robot_dock` and
+  `robot_undock` tools could send the robot to its base, or away from it, which nobody has checked (#10) (#122).
 
 ### Removed
 
@@ -362,6 +402,16 @@ release.
   `target_state`; `nebi state` and `nebi look` list every entry without it, and the count in the `state` of every reply
   includes it. What state the entry of a person who left the image carries during its 4 s was not recorded, so nothing
   says that this hides that entry (#114).
+- nebi-lib: bit 60 of the joystick word is named after Mondo's reference. `JoystickState` called it `action_button`, with
+  the comment "hold timer reset", and `JOY_ACTION_BIT` was the name of the bit. The reference calls it
+  `pitch_input_is_stick` and describes no hold timer: the bit is about how the camera's vertical stick is read, and one
+  of its two readings needs "version 2" support, which nebi has no way to confirm. The field is now
+  `pitch_input_is_stick` and the constant `JOY_PITCH_IS_STICK_BIT`, which was an alias of it. Nothing keeps the old
+  names. The word is unchanged, and nebi still sends 0 in that bit, as nobody sets it. The comments on bit 61 say what
+  the reference says of it, `third_person_mode` with no effect described. The docstrings of `SpeedGear` and
+  `PetSubMode` say where the reference puts the gear and the Pet sub-modes, and what nebi sends. `joystick-word.md` and
+  `camera-sub-modes.md` say what is refused and why, and put what no robot has checked under "Not checked": what an
+  LZ100 does with each `nav_flag`, whether it reports the gear, bit 61, docking with a base (#122).
 
 ### Security
 

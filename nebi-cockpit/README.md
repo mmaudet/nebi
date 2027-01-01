@@ -111,6 +111,17 @@ Disconnecting from the robot, or connecting anew, may release the pause too, bec
 0. So `NebiServerManager` keeps the stop, by the robot's serial number, and sends it again in the first session with the same
 robot.
 
+Between two nebi sessions, nothing else should move or pause the robot: not the official app, not a button of the robot or of
+its remote. The first heartbeat of a session carries bit 59 at the value that nebi last sent to this robot (from the latch
+file) and bit 58 at 0, before the robot has reported anything, so if something else changed the robot meanwhile, the next
+connect can stand it up, fold it or release the pause. The simulator does all three, and it is not checked on an LZ100
+(`docs/protocol/joystick-word.md`). The answer of `POST /api/connection`, `/api/status` (`connection.first_heartbeat`) and
+the log of the server say what that heartbeat carried: bit 59 and bit 58 as sent, where bit 59 comes from (the entry of this
+robot in the latch file and its age, another robot's entry that nebi borrowed, or none, so 0), and `stop_kept` when the
+server keeps a stop for this robot and sends it once the session is up. When the first posture report of the session differs
+from it (FOLDED with bit 59 at 0, or BALANCING with it at 1), `connection.first_report_warning` and the log say so, once, and
+name both values. The warning changes no bit and sends nothing.
+
 **Follow watchdog.** A lock, Spotlight or follow requested through this server (a page, the REST API, the embedded
 `nebi` agent API, a raw `pub`) lasts only while a control client is alive: a `/ws/control` page that answered within 2 s,
 or a script that called `POST /api/control/heartbeat` within 2 s. A page answers the status messages the server pushes

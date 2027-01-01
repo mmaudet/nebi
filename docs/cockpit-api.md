@@ -39,6 +39,11 @@ Is the cockpit there (`ok`), and is a robot connected (`connected`)? `stage` and
 Everything the cockpit page shows. `/ws/control` pushes the same object about 15 times a second.
 
 - `connected`, and `connection`: the link, with its stage, its last error and the robot's address.
+  `connection.first_heartbeat` says what the first heartbeat of the session in force carried: bit 59 (stand or fold) and
+  bit 58 (the pause) as sent, where each came from (for bit 59 the latch entry of this robot, another robot's, or none,
+  and how old it is), and whether a stop is kept for this robot. It is null before a heartbeat was sent.
+  `connection.first_report_warning` is a text when the first posture report of the session disagreed with it (FOLDED
+  with bit 59 at 0, or BALANCING with it at 1), and null otherwise.
 - `telemetry`: what the robot reports. Null when no robot was connected. Two of its fields come from the robot's
   scheduler status. `ego_active` is true or false: whether the robot's own interaction is on, apart from the mission.
   `obstacle_avoidance_flags` is a number, as the robot sends it: nebi does not read its bits. Each is null, and not
@@ -118,7 +123,8 @@ Errors:
 
 ### `POST /api/connection`
 
-Close the current link and connect another way. The answer is the one of `/api/status`. After a connection over
+Close the current link and connect another way. The answer is the one of `/api/status`, whose
+`connection.first_heartbeat` says what the first heartbeat of the new session carried. After a connection over
 Bluetooth, it also holds the name and password of the robot's hotspot (`ble_credentials`). A newer request takes over:
 the older one then answers `LINK_OP_CANCELLED`.
 

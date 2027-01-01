@@ -23,6 +23,7 @@ from nebi.ble import NebiBleClient
 from nebi.client import AsyncNebiClient
 from nebi.domains.motion import STOP_TAKEN_BACK, STOP_WAITS
 from nebi.exceptions import NebiError, NebiNotConnectedError
+from nebi.first_heartbeat import logger as heartbeat_log
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST, ConnectionFlow, ConnectionStage
 from nebi_cockpit.errors import http_status_for_nebi_error
@@ -167,6 +168,12 @@ class NebiServerManager:
         self.client = client
         self.active_flow = client.flow
         if kept := self._stops_kept_for(client):
+            # The session's first heartbeat carried no pause: a client that is new starts with the bit at 0. The answer of the
+            # connection says so (`first_heartbeat`), and so does the log.
+            client.note_stop_kept()
+            heartbeat_log.info(
+                "A stop is kept for %s: it goes out now that the session is up, after the first heartbeat", client.host
+            )
             await client.motion.emergency_stop()
             self._kept_stops -= kept  # not before: a newer connection request may cancel this one
 
@@ -487,6 +494,8 @@ class NebiServerManager:
             "degraded": False,
             "reconnect_attempt": 0,
             "rx_silence_ms": 0,
+            "first_heartbeat": None,
+            "first_report_warning": None,
             "last_error": self.last_error,
             "stage_history": self.stage_history,
             "ble_credentials": masked_credentials(self.last_ble_credentials),
@@ -498,7 +507,10 @@ class NebiServerManager:
         c = self.client
         if c is not None:
             lnk = c.telemetry.link
+            facts = c.first_heartbeat
             summary.update(
+                first_heartbeat=facts.to_dict() if facts is not None else None,
+                first_report_warning=c.first_report_warning,
                 connected=c.connected,
                 flow=c.flow,
                 stage=lnk.stage,

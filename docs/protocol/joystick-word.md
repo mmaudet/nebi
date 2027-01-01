@@ -150,19 +150,25 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   as sent and where each comes from. Bit 59 comes from the entry of this robot in the latch file (`own`, with its age), from
   the entry that was saved last for another address when there is none for this one (`borrowed`), or from nothing (`none`,
   so 0: a loopback address and the simulator keep no latch). Bit 58 is 0 in a new session, and 1 when the same client
-  reconnects with its pause on. The facts are also in the reply of `nebi up` and `nebi status` (`first_heartbeat`), in the
-  answer of `POST /api/connection` and in `/api/status` (`connection.first_heartbeat`), in the report of `nebi tools status`
-  and `nebi tools tap`, and in what `nebi setup-wifi` prints (`provision.first_heartbeats`). `stop_kept` says that the
-  cockpit or the daemon keeps a stop for this robot, which goes out once the session is up, so after this heartbeat. (code,
-  `first_heartbeat` in [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `read_latch` in
+  reconnects with its pause on. The facts are also in the reply of the `nebi up` that makes a session (`first_heartbeat`; a
+  later `nebi up` of the same session leaves them out) and in that of `nebi status`, in the answer of `POST /api/connection`
+  and in `/api/status` (`connection.first_heartbeat`), in the report of `nebi tools status` and `nebi tools tap`, and in
+  what `nebi setup-wifi` prints (`provision.first_heartbeats`). `kept_stop` says that the cockpit or the daemon keeps a stop
+  for this robot, which goes out once the session is up, so after this heartbeat: `waiting` until it went out, `sent` after
+  that, and null when there is none for this robot and after Resume. The line that the library logs says it too, in the
+  words of `waiting` and with "if it is meant for this robot", since the program tells its client before the connection,
+  when the serial number of the robot that answers is not always known yet. (code, `first_heartbeat` in
+  [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `read_latch` in
   [`latch.py`](../../nebi-lib/src/nebi/latch.py), `connect` in [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py),
   `_attach` and `connection_summary` in
   [`connection_manager.py`](../../nebi-cockpit/src/nebi_cockpit/connection_manager.py); ran on the simulator, 2027-01-01;
   [issue 123][i123])
 - The client also warns, once per session, when the first posture report that reads FOLDED or BALANCING differs from what
   the heartbeats carried: FOLDED with bit 59 at 0, or BALANCING with it at 1, the pair that the motion layer uses to
-  reconcile the latch. The warning names both values, says that the robot may have been changed outside nebi, changes no
-  bit and sends nothing. (code, `first_report_warning` in
+  reconcile the latch (`latch_for_posture`). The warning names both values, changes no bit and sends nothing, and what it
+  says of the difference depends on where bit 59 came from. With the robot's own entry, the robot may have been changed
+  outside nebi since nebi last sent to it. With a borrowed entry, with none, or with no latch for the address, bit 59 was
+  a guess and not a value that nebi sent to this robot. (code, `first_report_warning` in
   [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `_check_first_posture_report` in
   [`client.py`](../../nebi-lib/src/nebi/client.py), `_reconcile_latch` in
   [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py); ran on the simulator, 2027-01-01; [issue 123][i123]) It cannot
@@ -172,7 +178,8 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   a word, which is how the tests model a button of the robot. (ran on the simulator, 2027-01-01, `test_first_heartbeat.py`
   in [nebi-lib](../../nebi-lib/tests/test_first_heartbeat.py) and
   [nebi-cli](../../nebi-cli/tests/test_first_heartbeat.py)) Whether an LZ100 acts on the first heartbeat before its first
-  status arrives is not checked.
+  status arrives is not checked ([issue 10][i10]), and the warning only helps if a robot reports its posture before it acts
+  on the first heartbeat.
 
 ## Where nebi differs
 
@@ -249,8 +256,9 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   changed, as the simulator does (after [issue 112][i112]).
 - Whether the first status report of an LZ100 reaches nebi before or after the robot acts on the first heartbeat. On the
   simulator the robot acts first when the app changed it with words, and then the report agrees with the heartbeat and
-  nebi's warning stays silent (after [issue 123][i123]). The same doubt covers the pause: nebi says what bit 58 carried,
-  and has no warning for a pause that something else set.
+  nebi's warning stays silent (after [issue 123][i123]). The warning only helps if a robot reports its posture before it
+  acts on the first heartbeat, which nobody has checked on an LZ100 ([issue 10][i10]). The same doubt covers the pause:
+  nebi says what bit 58 carried, and has no warning for a pause that something else set.
 - Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
   remote or the phone app set. nebi assumes both, so it listens to the robot for half a second before it sends a stop
   that waited.

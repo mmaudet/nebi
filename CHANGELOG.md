@@ -144,6 +144,19 @@ release.
   with the state 2 after a start and 0 after a stop. `MockNebiRobot.record_response_version` sets the version, or leaves
   it out with `None`, and a box that a test gives the simulator with a `"target_state"` of its own is sent with that
   state, which is how a test makes the robot report a lost entry. The simulator never loses a target by itself (#114).
+- nebi-lib: `nebi.first_heartbeat`, the facts of the first heartbeat of a session. `first_heartbeat()` makes a
+  `FirstHeartbeat` (with `to_dict()` and `line()`) from the joystick word that was sent and the `LatchRead` that gave its
+  bit 59, `first_report_warning()` makes the warning for a first posture report that differs from it, and
+  `shown_on_stderr()` prints the logger of the module on stderr, for a program that sets no logging of its own.
+  `PauseSource` says where bit 58 came from, and `KeptStop`, which `FirstHeartbeat.kept_stop` holds, says whether an
+  emergency stop that a program keeps for the robot waits for the session or went out (#123).
+- nebi-lib: `AsyncNebiClient.first_heartbeat` and `AsyncNebiClient.first_report_warning` hold the facts of the session's
+  first heartbeat and the warning for its first posture report. `AsyncNebiClient.note_kept_stop()` tells the client that
+  the program keeps an emergency stop for the robot, so that the facts and the line that the library logs say it, and
+  `connect_flow(kept_stop=...)` tells it before the connection (#123).
+- nebi-lib: `nebi.latch.read_latch()` gives the value of bit 59 with where it came from, as a `LatchRead` with a
+  `LatchSource` (`OWN`, `BORROWED` or `NONE`), and `latch_for_posture()` says which value of bit 59 a posture report
+  agrees with. The motion controller reads its reports with the same function (#123).
 
 ### Changed
 
@@ -276,7 +289,7 @@ release.
   `nebi care` no longer adds `nebi dock` to the advice to fold (`nebi sit`) and to ask a person to plug in the USB-C
   cable, and on a low one (30 % or less) it says to keep activity calm and to ask for the cable soon, where it said to
   head for the charger. The hint of `ROBOT_CHARGING_LOCKED` says to unplug the cable and stand, and the guide of `nebi`
-  (rules 7 and 9 and the charging example), the capabilities of `nebi info`, the README of nebi-cockpit and the prompts
+  (rules 7 and 10 and the charging example), the capabilities of `nebi info`, the README of nebi-cockpit and the prompts
   of nebi-ai do not mention the dock as something to do. The example of the README of nebi-cli waits for `charging=true`
   where it waited for `docked=true`. nebi-ai has no `robot_dock` and `robot_undock` tools, no `robot_dock` declaration for
   Gemini Live and no Dock shortcut on its page, so `robot_command` refuses `dock` and `undock` with `COMMAND_BLOCKED`.
@@ -285,24 +298,33 @@ release.
 - nebi-lib, nebi-cockpit and nebi-cli: a session says, at each connection, which bits 58 and 59 its first heartbeat sends and
   where they come from. One line gives bit 59 and bit 58 as sent, and the source of bit 59: the entry of this robot in the
   latch file and its age, another robot's entry that was borrowed, or none, so 0. The library logs it as
-  `nebi.first_heartbeat`. `nebi tools status`, `nebi tools tap` and `nebi setup-wifi` print it on stderr, and
+  `nebi.first_heartbeat`. When the cockpit or the daemon keeps an emergency stop for the robot, which it sends once the
+  session is up, the same line says so (not the line of the session that `POST /api/ble/provision_home_wifi` makes, whose
+  facts say it). `nebi tools status`, `nebi tools tap` and `nebi setup-wifi` print it on stderr, and
   `nebi-cockpit serve` and the daemon of `nebi up` have it in their logs. The facts are `first_heartbeat` in the reply of
-  `nebi up` and `nebi status`, `connection.first_heartbeat` in the answer of `POST /api/connection` and in `/api/status`
-  (with `stop_kept` when the cockpit or the daemon keeps a stop for the robot), `first_heartbeat` in the report of `nebi
-  tools status` and `nebi tools tap`, and `provision.first_heartbeats` in that of `nebi setup-wifi`. The client warns, once
-  per session, when its first posture report says FOLDED with bit 59 at 0, or BALANCING with it at 1
-  (`first_report_warning`, also in the tap): the warning names both values, says that the robot may have been changed
-  outside nebi, changes no bit and sends nothing. It does not tell a change before the session from a change by the first
-  heartbeat itself: on the simulator, a robot that an app changed with joystick words obeys the first heartbeat before its
-  first report reaches the client, so no warning is made. Rule 9 of the guide of `nebi` and the README of nebi-cockpit say
-  that between two nebi sessions nothing else should move or pause the robot, and the rules that were 9 and 10 are now 10
-  and 11. Nothing on the wire changes. Tried on the simulator only: whether an LZ100 acts on the first heartbeat before its
-  first status arrives is not checked (#10, #123).
+  the `nebi up` that makes a session (a later `nebi up` of the same session leaves it out) and in `nebi status`,
+  `connection.first_heartbeat` in the answer of `POST /api/connection` and in `/api/status` (with `kept_stop`: `"waiting"`
+  while a stop that the cockpit or the daemon keeps for this robot has not gone out, `"sent"` after it did, and null when
+  there is none, and after Resume), `first_heartbeat` in the report of `nebi tools status` and `nebi tools tap`, and
+  `provision.first_heartbeats` in that of `nebi setup-wifi`. The client warns, once per session, when its first posture
+  report says FOLDED with bit 59 at 0, or BALANCING with it at 1 (`first_report_warning`, also in the tap, and in
+  `warnings` of the `nebi up` that makes the session): the warning names both values, changes no bit and sends nothing,
+  and says what the difference can mean for where bit 59 came from. With an entry of nebi's own for the robot, it says that
+  the robot may have been changed outside nebi since nebi last sent to it. With an entry that was borrowed, with none, or
+  with no latch for the address (a loopback address, the simulator), it says that bit 59 was a guess and not a value that
+  nebi sent to this robot. It does not tell a change before the session from a change by the first heartbeat itself: on
+  the simulator, a robot that an app changed with joystick words obeys the first heartbeat before its first report
+  reaches the client, so no warning is made. The warning only helps if a robot reports its posture before it acts on the
+  first heartbeat, which nobody has checked on an LZ100 (#10). Rule 9 of the guide of `nebi` and the README of
+  nebi-cockpit say that between two nebi sessions nothing else should move or pause the robot, and the rules that were 9
+  and 10 are now 10 and 11. Nothing on the wire changes. Tried on the simulator only (#10, #123).
 
 ### Removed
 
 - nebi-cockpit: `POST /api/motion/turn_around`. The page asks for its half-turn on `/ws/control` (#34).
 - nebi-cockpit: the heading and the position in the System tab. Nothing in nebi sets them, so they always read 0 (#69).
+- nebi-lib: `nebi.latch.apply_latch()`. The transport reads the latch with `read_latch()` now, which says where bit 59
+  came from, and `read_latch(key).apply(word)` does what `apply_latch(word, key)` did (#123).
 
 ### Fixed
 

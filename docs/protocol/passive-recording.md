@@ -68,15 +68,18 @@ precondition: it tells you, afterwards, which value went out. (code, `first_hear
 - The tool warns, once, when the first posture report of the session that reads FOLDED or BALANCING differs from what the
   heartbeats carried: FOLDED with bit 59 at 0, or BALANCING with it at 1. It prints the warning on stderr, after
   `[nebi] warning:`, and the report of the command has it as `first_report_warning`, next to the facts of the first
-  heartbeat (`first_heartbeat`). The warning names both values and says that the robot may have been changed outside nebi
-  since nebi last sent to it. It changes no bit and sends nothing, and it cannot tell a change before the session from a
-  change by the first heartbeat itself. The simulator obeys a joystick word at once, so when the app changed the robot with
-  words, the simulator obeys the first heartbeat before the first report reaches the client, and the report agrees with it:
-  no warning. It warns on the simulator for a robot whose posture was set without a word, which is how the tests model a
-  button of the robot. (code, `first_report_warning` in [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py),
-  `record` in [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py); ran on the simulator, 2027-01-01, `test_first_heartbeat.py`
+  heartbeat (`first_heartbeat`). The warning names both values, and says that the robot may have been changed outside
+  nebi since nebi last sent to it when bit 59 came from the entry of this robot, and that bit 59 was a guess, not a value
+  that nebi sent to this robot, when it was borrowed or when there was no entry. It changes no bit and sends nothing, and
+  it cannot tell a change before the session from a change by the first heartbeat itself. The simulator obeys a joystick
+  word at once, so when the app changed the robot with words, the simulator obeys the first heartbeat before the first
+  report reaches the client, and the report agrees with it: no warning. It warns on the simulator for a robot whose
+  posture was set without a word, which is how the tests model a button of the robot. (code, `first_report_warning` in
+  [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `record` in
+  [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py); ran on the simulator, 2027-01-01, `test_first_heartbeat.py`
   in [nebi-cli](../../nebi-cli/tests/test_first_heartbeat.py); [issue 123][i123]) Whether an LZ100 acts on the first
-  heartbeat before its first status arrives is not checked.
+  heartbeat before its first status arrives is not checked ([issue 10][i10]), and the warning only helps if a robot
+  reports its posture before it acts on the first heartbeat.
 - The robot is said to publish each of these words as `/cmd/rc/joystick`, which the docstring of `send_heartbeat_probe`
   says. (assumption) Nobody checked it on an LZ100.
 - `nebi tools status` has the same session, and with a flow other than `direct` it also connects with the video and the
@@ -188,8 +191,9 @@ Those checks stay on [issue 10][i10].
   changed, as the simulator does.
 - Whether the robot publishes the joystick words of the transport as `/cmd/rc/joystick`.
 - Whether the first status report of an LZ100 reaches nebi before or after the robot acts on the first heartbeat, so
-  whether the warning above can tell a robot that something else changed from one that the heartbeat changed (after
-  [issue 123][i123]).
+  whether the warning above can tell a robot that something else changed from one that the heartbeat changed: it only
+  helps if a robot reports its posture before it acts on the first heartbeat (after [issue 123][i123] and
+  [issue 10][i10]).
 - What the LZ100 sends for any of the six points above. That is what the recording is for.
 - Whether the file holds what the command warns about when it ends.
 

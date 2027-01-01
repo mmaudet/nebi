@@ -15,7 +15,9 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
-from nebi.latch import apply_latch, latch_key_for_host
+from nebi.first_heartbeat import PAUSE_NEW_SESSION, FirstHeartbeat, first_heartbeat
+from nebi.first_heartbeat import logger as heartbeat_log
+from nebi.latch import LatchRead, latch_key_for_host, read_latch
 from nebi.network import create_bound_udp_socket
 from nebi.transport.ucp_codec import (
     HEVC_KEYFRAME_NALS,
@@ -204,7 +206,11 @@ class UcpEndpointSession:
         self.liveview_enabled: bool = True
         self.latch_key = latch_key
         # start from the persisted bit-59 latch so the very first heartbeat cannot create a stand/fold edge
-        self.joystick_word: int = apply_latch(UCP_JOYSTICK_NEUTRAL_WORD, latch_key)
+        self._latch_read: LatchRead = read_latch(latch_key)
+        self.joystick_word: int = self._latch_read.apply(UCP_JOYSTICK_NEUTRAL_WORD)
+        # Where bit 58 of the first heartbeat comes from: the client that puts its pause into the word says so (`PAUSE_*`).
+        self.pause_source: str = PAUSE_NEW_SESSION
+        self.first_heartbeat: FirstHeartbeat | None = None  # the facts of the first heartbeat of the last connection
         self._joystick_word_ts: float = 0.0  # monotonic time of the last fresh send_joystick_word (0 = never)
         self.link_dead: bool = False         # set when a reliable segment exceeded UCP_MAX_RETRIES
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -238,9 +244,20 @@ class UcpEndpointSession:
     def prepare_new_session(self) -> None:
         """Called before every (re)connect: never resume a stale command, and re-read the persisted latch
         (another process may have folded/stood the robot since this session object last sent)."""
-        self.joystick_word = apply_latch(joystick_hold_word(self.joystick_word), self.latch_key)
+        self._latch_read = read_latch(self.latch_key)  # one read: the word and the facts of the first heartbeat both come from it
+        self.joystick_word = self._latch_read.apply(joystick_hold_word(self.joystick_word))
         self._joystick_word_ts = 0.0
         self.link_dead = False
+        self.first_heartbeat = None  # the connection has not sent its first heartbeat yet
+
+    def note_first_heartbeat(self, target: str) -> FirstHeartbeat:
+        """Record the facts of the heartbeat that is about to be the first one of this connection, and return them: the word
+        that it carries, where its bit 59 came from (the read of `prepare_new_session`) and where its bit 58 did
+        (`pause_source`)."""
+        self.first_heartbeat = first_heartbeat(
+            self.joystick_word, self._latch_read, target=target, pause_source=self.pause_source
+        )
+        return self.first_heartbeat
 
     def reset_sequence_state(self) -> None:
         """Reset ARQ sequence counters and reassembly buffers (`ucp_set_conn_state(0)` equivalent)."""
@@ -683,8 +700,10 @@ class UcpClient:
             raise TimeoutError(f"UCP handshake timed out connecting to {self.host}:{self.port}")
 
         self.session.last_rx_monotonic = time.monotonic()
+        facts = self.session.note_first_heartbeat(f"{self.host}:{self.port}")
         # Immediately announce initial una=0 + SACK + no_liveview_flag=0 (31B Channel 0 + SACK)
         self.session.send_heartbeat_probe()
+        heartbeat_log.info("%s", facts.line())
         self._maint_task = asyncio.create_task(self._maintenance_loop(), name="ucp-client-maintenance")
 
     async def _maintenance_loop(self) -> None:

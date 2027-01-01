@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from nebi._callbacks import TaskSet, call_guarded
 from nebi.ble import BlePeripheralLink, SoftApCredentials
 from nebi.exceptions import NebiDiscoveryError, NebiError
+from nebi.first_heartbeat import FirstHeartbeat
 from nebi.flows import (
     StageCallback,
     ble_fetch_softap,
@@ -107,6 +108,7 @@ async def pair_ble_and_provision_home_wifi(
     # Real hardware: SoftAP -> encrypted Zenoh provisioning -> restore host Home Wi-Fi -> LAN handoff
     switched_host_wifi = False
     prov_res: dict[str, Any] = {}
+    heartbeats: list[FirstHeartbeat] = []  # what the first heartbeat of each session of this run sent, in order
     try:
         ap_iface_name = existing_ap_if.name if existing_ap_if is not None else None
         if ap_iface_name is None:
@@ -146,6 +148,7 @@ async def pair_ble_and_provision_home_wifi(
         ap_client.set_bootstrapped_credentials(creds, record_ssid=False)
 
         await ap_client.connect(timeout=6.0, start_joystick_stream=False, auto_start_video=False)
+        _note_first_heartbeat(ap_client, heartbeats)
         try:
             _emit(ConnectionStage.WIFI_PROVISIONING, f"Committing Home Wi-Fi '{ssid}' to Nebi over encrypted MD-TS Zenoh...")
             prov_res = await ap_client.system.provision_home_wifi(
@@ -196,11 +199,21 @@ async def pair_ble_and_provision_home_wifi(
         prov_res["lan_ip"] = prov_res["ipv4"] = lan_client.host
         prov_res["handed_off"] = True
         prov_res["md_ts_active"] = bool(lan_client.bus.md_ts_active)
+        _note_first_heartbeat(lan_client, heartbeats)
+        prov_res["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
         return prov_res, lan_client
 
     prov_res["handed_off"] = False
     prov_res["md_ts_active"] = bool(creds.md_ts_established)
+    prov_res["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
     return prov_res, None
+
+
+def _note_first_heartbeat(client: AsyncNebiClient, heartbeats: list[FirstHeartbeat]) -> None:
+    """Add the facts of the client's latest session to `heartbeats`, unless they are those that it holds last already."""
+    facts = client.first_heartbeat
+    if facts is not None and not (heartbeats and heartbeats[-1] is facts):
+        heartbeats.append(facts)
 
 
 async def _connect_lan_with_retries(
@@ -258,6 +271,8 @@ async def _provision_via_simulator(
     )
     sim_client.set_bootstrapped_credentials(creds, record_ssid=False)
     await sim_client.connect(timeout=4.0)
+    heartbeats: list[FirstHeartbeat] = []
+    _note_first_heartbeat(sim_client, heartbeats)
     try:
         prov = await sim_client.provision_home_wifi_and_handoff(
             ssid=ssid,
@@ -266,6 +281,8 @@ async def _provision_via_simulator(
             switch_connection=connect_lan_after,
             timeout_sec=timeout_sec,
         )
+        _note_first_heartbeat(sim_client, heartbeats)  # a hand-off that opened a session of its own adds its facts
+        prov["first_heartbeats"] = [facts.to_dict() for facts in heartbeats]
         prov["ble_credentials"] = creds.to_dict()
         prov["softap_credentials"] = creds.to_dict()
         prov["lan_ip"] = str(prov.get("ipv4") or sim_client.host)

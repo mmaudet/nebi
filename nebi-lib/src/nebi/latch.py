@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,12 @@ logger = logging.getLogger(__name__)
 
 BIT59 = 1 << 59  # RcJoystick stand_up_fold bit
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", ""}
+
+# Where the value of `read_latch` came from. `nebi.first_heartbeat` says it to the user, so a new source (a value that the robot
+# gave at connection, a key that is its serial number) is one more word here and changes nothing in the others.
+SOURCE_OWN = "own"  # the entry of the key that was asked for: the last value nebi sent to this robot
+SOURCE_BORROWED = "borrowed"  # no entry for the key: the entry saved last, another robot's or another address of this one
+SOURCE_NONE = "none"  # no entry at all, or no key: 0
 
 
 def latch_key_for_host(host: str | None) -> str | None:
@@ -43,20 +50,46 @@ def _read() -> dict[str, Any]:
         return {"robots": {}}
 
 
-def load_latch(key: str | None) -> bool:
-    """Last bit-59 value sent to the robot `key` (or, for an unknown key, the most recently saved one)."""
+@dataclass(frozen=True)
+class LatchRead:
+    """What the store gave for one key: the value of bit 59 to send, and where it came from (`SOURCE_*`)."""
+
+    key: str | None  # the key that was asked for; None: no latch is kept for this host (loopback, the simulator)
+    source: str
+    stand_up_fold: bool
+    entry_key: str | None = None  # the key of the entry that the value was read from: `key`, or another one when it was borrowed
+    saved_at: float | None = None  # when that entry was saved, in Unix seconds; None without an entry, or when it has no time
+
+    def apply(self, word: int) -> int:
+        """`word` with bit 59 at the value that was read."""
+        return (word | BIT59) if self.stand_up_fold else (word & ~BIT59)
+
+
+def read_latch(key: str | None) -> LatchRead:
+    """Last bit-59 value sent to the robot `key` (or, for an unknown key, the most recently saved one), with its source."""
     if key is None:
-        return False
+        return LatchRead(None, SOURCE_NONE, False)
     robots = _read()["robots"]
     if key in robots:
-        return bool(robots[key].get("stand_up_fold", False))
+        return _entry(key, SOURCE_OWN, key, robots[key])
     # Unknown host (e.g. the SoftAP 192.168.7.1 during setup-wifi, or a new DHCP address): it is almost always the
     # same robot, so start from the most recently saved value rather than 0. Starting at 0 after the official app
     # left the bit at 1 is a 1 -> 0 edge = stand up (2026-11-17: setup-wifi after using the app).
     if robots:
-        latest = max(robots.values(), key=lambda r: r.get("saved_at", 0))
-        return bool(latest.get("stand_up_fold", False))
-    return False
+        latest_key, latest = max(robots.items(), key=lambda item: item[1].get("saved_at", 0))
+        return _entry(key, SOURCE_BORROWED, latest_key, latest)
+    return LatchRead(key, SOURCE_NONE, False)
+
+
+def _entry(key: str, source: str, entry_key: str, entry: dict[str, Any]) -> LatchRead:
+    saved_at = entry.get("saved_at")
+    saved = float(saved_at) if isinstance(saved_at, int | float) and not isinstance(saved_at, bool) else None
+    return LatchRead(key, source, bool(entry.get("stand_up_fold", False)), entry_key, saved)
+
+
+def load_latch(key: str | None) -> bool:
+    """Last bit-59 value sent to the robot `key` (or, for an unknown key, the most recently saved one)."""
+    return read_latch(key).stand_up_fold
 
 
 def save_latch(key: str | None, value: bool) -> None:
@@ -77,4 +110,4 @@ def save_latch(key: str | None, value: bool) -> None:
 
 def apply_latch(word: int, key: str | None) -> int:
     """Initial joystick word with bit 59 set to the persisted latch for `key`."""
-    return (word | BIT59) if load_latch(key) else (word & ~BIT59)
+    return read_latch(key).apply(word)

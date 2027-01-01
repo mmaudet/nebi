@@ -20,6 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from google.protobuf.message import Message
@@ -42,6 +43,8 @@ from nebi.exceptions import (
     NebiLinkLostError,
     NebiWifiProvisionError,
 )
+from nebi.first_heartbeat import PAUSE_KEPT_BY_CLIENT, PAUSE_NEW_SESSION, FirstHeartbeat, first_report_warning
+from nebi.first_heartbeat import logger as heartbeat_log
 from nebi.flows import FlowRequest, StageCallback, infer_flow, troubleshooting_hint
 from nebi.flows import connect_flow as _run_connect_flow
 from nebi.http.clients import ConfigHttpClient, MediaHttpClient, OtaHttpClient
@@ -54,7 +57,7 @@ from nebi.telemetry import apply_topic_message
 from nebi.transport.ucp import BytesCallback, UcpClient, UcpEndpointSession, VideoFrameCallback
 from nebi.transport.zenoh_bus import PublishCallback
 from nebi.transport.zenoh_ucp import ZenohTopicBus, ZenohUcpClientTunnel
-from nebi.types import JOY_ESTOP_BIT, SOFTAP_HOST, ConnectionFlow, ConnectionStage, RobotTelemetrySnapshot
+from nebi.types import JOY_ESTOP_BIT, SOFTAP_HOST, ConnectionFlow, ConnectionStage, RobotPostureState, RobotTelemetrySnapshot
 
 if TYPE_CHECKING:
     from nebi.simulator import MockNebiRobot
@@ -135,6 +138,10 @@ class AsyncNebiClient:
         self.telemetry.wifi_ipv4 = host
         self._hms_refresh_pending = False
         self._hms_refresh_at = 0.0
+        # What the session's first heartbeat said, against the first posture report that follows (`nebi.first_heartbeat`)
+        self.first_report_warning: str | None = None  # the warning of this session, once made
+        self._first_report_checked = False
+        self._stop_kept = False  # the host keeps a stop for this robot (`note_stop_kept`)
 
         self._bg_tasks = TaskSet("client background")
         self._video_listeners: ListenerSet[VideoFrameCallback] = ListenerSet(self._bg_tasks)
@@ -250,6 +257,19 @@ class AsyncNebiClient:
     def md_ts_active(self) -> bool:
         """True when the Zenoh session is MD-TS encrypted."""
         return bool(self.bus.md_ts_active)
+
+    @property
+    def first_heartbeat(self) -> FirstHeartbeat | None:
+        """The facts of the first heartbeat of the latest session: bits 59 and 58 as sent and where each came from (None before
+        the first heartbeat of a connection is sent). They stay readable after the session ends, until the next one."""
+        facts = self.ucp.session.first_heartbeat
+        return replace(facts, stop_kept=True) if facts is not None and self._stop_kept else facts
+
+    def note_stop_kept(self) -> None:
+        """A host that keeps an emergency stop for this robot and sends it once the session is up (the cockpit's kept stops)
+        says so here, and `first_heartbeat` then says that a stop is kept. A new session forgets it: its heartbeats owe nothing
+        to it."""
+        self._stop_kept = True
 
     async def switch_wifi_to_ap(self) -> dict[str, Any]:
         """Send Nebi back to its SoftAP (192.168.7.1) and reflect that in telemetry."""
@@ -468,6 +488,7 @@ class AsyncNebiClient:
     async def _establish_session(self, *, timeout: float, is_reconnect: bool) -> None:
         """Full handshake. A reconnect reports no intermediate stages (it stays RECONNECTING until done)."""
         report = not is_reconnect
+        self.first_report_warning, self._first_report_checked, self._stop_kept = None, False, False  # a new session
         await self._probe_config_http(timeout, report)
         await self._open_zenoh_link(timeout, report, is_reconnect)
         await self._negotiate_security(timeout, report)
@@ -545,6 +566,9 @@ class AsyncNebiClient:
                 self._set_stage(ConnectionStage.UCP_HANDSHAKING, f"Opening UCP v1 UDP session ({self.host}:{self.ucp_port})...")
             if self.motion.pause_bit:  # the heartbeats start before the joystick stream: they must not release the pause
                 self.ucp.session.joystick_word |= 1 << JOY_ESTOP_BIT
+                self.ucp.session.pause_source = PAUSE_KEPT_BY_CLIENT
+            else:
+                self.ucp.session.pause_source = PAUSE_NEW_SESSION
             try:
                 await self.ucp.connect(timeout=timeout, reset_first=(attempt_idx > 0))
             except TimeoutError as exc:
@@ -956,5 +980,20 @@ class AsyncNebiClient:
         apply_topic_message(self.telemetry, topic, d)
         if topic == "/status/hms/event_broadcast":
             self._schedule_hms_refresh()
+        elif topic == "/status/robot/status":
+            self._check_first_posture_report()
         self._sync_link_metrics()
         self._notify_telemetry()
+
+    def _check_first_posture_report(self) -> None:
+        """Once per session, on the first posture report that reads FOLDED or BALANCING: warn if it differs from what the first
+        heartbeat carried (`nebi.first_heartbeat.first_report_warning`). It changes no bit and sends nothing."""
+        facts = self.ucp.session.first_heartbeat
+        state = self.telemetry.robot_state
+        if self._first_report_checked or facts is None or state not in (RobotPostureState.FOLDED, RobotPostureState.BALANCING):
+            return
+        self._first_report_checked = True
+        warning = first_report_warning(facts, state)
+        if warning is not None:
+            self.first_report_warning = warning
+            heartbeat_log.warning("%s", warning)

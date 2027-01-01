@@ -140,9 +140,7 @@ _LANG_BCP47: dict[str, str] = {
     "ko": "ko-KR",
 }
 
-_MOTION_TOOLS: frozenset[str] = frozenset(
-    {"robot_stand", "robot_sit", "robot_drive", "robot_turn", "robot_tilt", "robot_body", "robot_dock"}
-)
+_MOTION_TOOLS: frozenset[str] = frozenset({"robot_stand", "robot_sit", "robot_drive", "robot_turn", "robot_tilt", "robot_body"})
 
 _NON_BLOCKING_TOOLS: frozenset[str] = frozenset(
     {
@@ -158,7 +156,6 @@ _NON_BLOCKING_TOOLS: frozenset[str] = frozenset(
         "robot_sound",
         "robot_follow",
         "robot_unfollow",
-        "robot_dock",
     }
 )
 
@@ -195,7 +192,7 @@ def build_live_system_instruction(cfg: PetConfig, memory_snapshot: str) -> str:
         "instead, and only call `robot_sound` if the human explicitly asks for a sound effect (like meow or horn).\n"
         f"{wake_clause}"
         f"- **Safety**: Check your camera view before driving, keep each `robot_drive` <= {cfg.max_drive_m:.2f} m, "
-        "never drive near stairs/edges, and sit or dock if battery is low.\n"
+        "never drive near stairs/edges, and sit if battery is low.\n"
         "- **DeepAgent Brain (`ask_deep_agent`)**: Call `ask_deep_agent(task=...)` whenever you need to save or read "
         "persistent memories (`/MEMORY.md`), run health diagnostics, or execute complex multi-step plans.\n\n"
         f"## Current Persistent Memory (`/MEMORY.md`)\n{mem_excerpt}\n"
@@ -330,11 +327,6 @@ def build_live_tool_declarations() -> list[Any]:
         types.FunctionDeclaration(
             name="robot_unfollow",
             description="Stop visually tracking or following targets.",
-            parameters_json_schema={"type": "object", "properties": {}},
-        ),
-        types.FunctionDeclaration(
-            name="robot_dock",
-            description="Drive onto and dock with a visible charging station.",
             parameters_json_schema={"type": "object", "properties": {}},
         ),
         types.FunctionDeclaration(
@@ -615,7 +607,6 @@ class GeminiLiveManager:
             "robot_stop": ("stop", {}),
             "robot_state": ("state", {}),
             "robot_unfollow": ("unfollow", {}),
-            "robot_dock": ("dock", {}),
             "robot_drive": (
                 "drive",
                 {

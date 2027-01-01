@@ -43,8 +43,6 @@ WITH_A_TOOL = set(
         "stand",
         "sit",
         "stop",
-        "dock",
-        "undock",
         "drive",
         "turn",
         "height",
@@ -125,7 +123,8 @@ def robot_command(bridge: RobotBridge, *, autonomous: bool = False, **config: An
 
 
 @pytest.mark.parametrize(
-    "name", ["pub", "req", "params", "flip", "estop", "down", "move", "gear", "shutdown", "connect", "no-such"]
+    "name",
+    ["pub", "req", "params", "flip", "estop", "down", "move", "gear", "dock", "undock", "shutdown", "connect", "no-such"],
 )
 async def test_any_other_command_is_refused_before_it_reaches_the_robot(bridge: RecordingBridge, name: str) -> None:
     answer = await robot_command(bridge)(name)
@@ -242,8 +241,6 @@ MOVES = [
     ("turn", {"direction": "left"}),
     ("height", {"value": 0.5}),
     ("jump", {}),
-    ("dock", {}),
-    ("undock", {}),
     ("follow", {"style": "trail"}),
     ("patrol", {}),
 ]

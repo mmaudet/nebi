@@ -285,20 +285,6 @@ def build_robot_tools(
         return _fmt(await bridge.call("stop", {}))
 
     @tool
-    async def robot_dock() -> str:
-        """Autonomously return to the charging dock."""
-        if _locomotion_blocked():
-            return _locomotion_blocked_error("dock")
-        return _fmt(await bridge.call("dock", {}))
-
-    @tool
-    async def robot_undock() -> str:
-        """Leave the charging dock."""
-        if _locomotion_blocked():
-            return _locomotion_blocked_error("undock")
-        return _fmt(await bridge.call("undock", {}))
-
-    @tool
     async def robot_drive(direction: str = "forward", distance_m: float = 0.4, speed: float = 0.35) -> str:
         """Drive a short bounded distance (`direction`: forward, backward, left, right). Stops early for obstacles."""
         if _locomotion_blocked():
@@ -399,8 +385,6 @@ def build_robot_tools(
         robot_stand,
         robot_sit,
         robot_stop,
-        robot_dock,
-        robot_undock,
         robot_drive,
         robot_turn,
         robot_height,

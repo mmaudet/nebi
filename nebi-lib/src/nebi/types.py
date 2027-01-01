@@ -124,7 +124,13 @@ del _retired
 
 
 class PetSubMode(IntEnum):
-    """Sub-modes for MissionId.PET."""
+    """Sub-modes for MissionId.PET.
+
+    nebi's numbers, not all the robot's: Mondo's reference lists 0 (idle) and 2 (docking) for the Pet mission, and no 1
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`). nebi sends COMPANION
+    only. `return_to_dock` and `undock` refuse until a robot with a base has been checked
+    (https://github.com/mmaudet/nebi/issues/122).
+    """
 
     COMPANION = 0
     DOCK = 1
@@ -188,7 +194,12 @@ class PostureCmd(IntEnum):
 
 
 class SpeedGear(IntEnum):
-    """2-bit speed/sensitivity preset in RcJoystickData.joystick bits 56..57."""
+    """2-bit speed/sensitivity preset in RcJoystickData.joystick bits 56..57.
+
+    Mondo's reference calls those bits `nav_flag`, a navigation level (https://github.com/Mondo-Robotics/Beni-SDK,
+    `protocol-reference.en.md`, `/cmd/rc/joystick`). Only STANDARD and DEFAULT, which is sent as Standard, reach the robot:
+    `set_speed_gear` refuses SOFT and SPORT (https://github.com/mmaudet/nebi/issues/122).
+    """
 
     DEFAULT = 0
     SOFT = 1
@@ -243,15 +254,14 @@ JOY_POSTURE_SHIFT = 54  # 2 bits (official SDK: max_speed / speed gear)
 JOY_GEAR_SHIFT = 56  # 2 bits (official SDK: nav_flag: 0=off, 1=obstacle avoidance, 2=auto jump)
 JOY_ESTOP_BIT = 58  # the emergency stop (official SDK: ispause), changed by domains/_pause.py only
 JOY_STAND_FOLD_BIT = 59  # LATCHED: 0 -> 1 = fold, 1 -> 0 = stand (official SDK: islock)
-JOY_ACTION_BIT = 60  # official SDK: pitch_input_is_stick (0=angle ref, 1=instantaneous pitch stick)
-JOY_ROLL_MODE_BIT = 61  # official SDK: third_person_mode
+JOY_PITCH_IS_STICK_BIT = 60  # official SDK: pitch_input_is_stick (0=angle ref, 1=instantaneous pitch stick); nebi sends 0
+JOY_ROLL_MODE_BIT = 61  # official SDK: third_person_mode (nebi's `roll_mode`); the cockpit's page no longer sets it
 JOY_TURN_AROUND_BIT = 62  # official SDK: jump_mode (0=vertical jump, 1=standing long jump with jump_cmd=1)
 JOY_B63_BIT = 63  # official SDK: no_liveview (preview switch, inverted)
 
 # Official SDK bit-name aliases (same bit positions as the legacy JOY_* names above).
 JOY_MAX_SPEED_SHIFT = JOY_POSTURE_SHIFT
 JOY_NAV_FLAG_SHIFT = JOY_GEAR_SHIFT
-JOY_PITCH_IS_STICK_BIT = JOY_ACTION_BIT
 JOY_THIRD_PERSON_BIT = JOY_ROLL_MODE_BIT
 JOY_JUMP_MODE_BIT = JOY_TURN_AROUND_BIT
 
@@ -339,8 +349,10 @@ class JoystickState:
       - bits 56..57: speed_gear (`pack()`: SpeedGear value; wire via `pack_wire()`: 0=Soft, 1=Standard, 2=Sport)
       - bit 58:      estop (the pause: see `nebi.domains._pause`)
       - bit 59:      stand_up_fold (LATCHED switch: 0->1 edge = Fold, 1->0 edge = Stand Up)
-      - bit 60:      action_button (hold timer reset)
-      - bit 61:      roll_mode (client-side mode flag)
+      - bit 60:      pitch_input_is_stick (Mondo's reference: 0 reads the camera's vertical stick as an angle, 1 as a speed, and
+                     asks for "version 2" support to be confirmed first; nebi has no way to confirm it and always sends 0)
+      - bit 61:      roll_mode (Mondo's reference: `third_person_mode`, with no effect described; only the simulator tilts
+                     with it, and the cockpit's page no longer sets it)
       - bit 62:      turn_around (`jump_mode`: with bit 50, a long jump; alone, it did nothing visible on an LZ100,
                      https://github.com/mmaudet/nebi/issues/10)
       - bit 63:      no_liveview / gamepad_source (on UCP :9007, bit 63 is the app bridge's no_liveview_flag)
@@ -358,7 +370,7 @@ class JoystickState:
     speed_gear: SpeedGear = SpeedGear.DEFAULT  # bits 56..57
     estop: bool = False  # bit 58 (the pause)
     stand_up_fold: bool = False  # bit 59 (latched stand/fold switch)
-    action_button: bool = False  # bit 60
+    pitch_input_is_stick: bool = False  # bit 60 (nebi sends 0: nobody sets it)
     roll_mode: bool = False  # bit 61
     turn_around: bool = False  # bit 62 (official SDK: jump_mode), only with jump_trigger, for a long jump
     gamepad_source: bool = False  # bit 63 (masked off on UCP :9007 where bit 63 = no_liveview_flag)
@@ -382,7 +394,7 @@ class JoystickState:
             | ((int(self.speed_gear) & JOY_GEAR_MASK) << JOY_GEAR_SHIFT)
             | ((1 if self.estop else 0) << JOY_ESTOP_BIT)
             | ((1 if self.stand_up_fold else 0) << JOY_STAND_FOLD_BIT)
-            | ((1 if self.action_button else 0) << JOY_ACTION_BIT)
+            | ((1 if self.pitch_input_is_stick else 0) << JOY_PITCH_IS_STICK_BIT)
             | ((1 if self.roll_mode else 0) << JOY_ROLL_MODE_BIT)
             | ((1 if self.turn_around else 0) << JOY_TURN_AROUND_BIT)
             | (b63 << JOY_B63_BIT)
@@ -424,7 +436,7 @@ class JoystickState:
             speed_gear=SpeedGear((word >> JOY_GEAR_SHIFT) & JOY_GEAR_MASK),
             estop=_bit(word, JOY_ESTOP_BIT),
             stand_up_fold=_bit(word, JOY_STAND_FOLD_BIT),
-            action_button=_bit(word, JOY_ACTION_BIT),
+            pitch_input_is_stick=_bit(word, JOY_PITCH_IS_STICK_BIT),
             roll_mode=_bit(word, JOY_ROLL_MODE_BIT),
             turn_around=_bit(word, JOY_TURN_AROUND_BIT),
             gamepad_source=b63,

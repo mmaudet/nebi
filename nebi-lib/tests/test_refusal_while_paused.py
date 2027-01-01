@@ -194,8 +194,6 @@ async def test_a_request_that_moves_the_robot_is_refused_and_sends_nothing_while
 OTHER_REQUESTS = {
     "pet mode": (lambda r: r.motion.start_ego_mode(force=True, confirm_timeout=0.2), "/cmd/mission/request"),
     "companion mode": (lambda r: r.motion.start_companion_mode(), "/cmd/mission/request"),
-    "docking": (lambda r: r.motion.return_to_dock(), "/cmd/mission/request"),
-    "undocking": (lambda r: r.motion.undock(), "/cmd/mission/request"),
     "the self-calibration": (lambda r: r.motion.start_self_calibration(), "/cmd/mission/request"),
     "the RL control": (lambda r: r.motion.set_real_rl_control(timeout=0.3), "/cmd/real_rl/control_request"),
     "Spotlight": (lambda r: r.tracking.set_follow_mode(CameraSubMode.SPOTLIGHT), "/cmd/mission/request"),
@@ -237,7 +235,7 @@ ALLOWED = {
     "the flags, and the height that the robot has": lambda r: r.motion.set_axes(
         height=r.motion.joystick.height, roll_mode=True, gamepad_source=True
     ),
-    "the speed gear": lambda r: r.motion.set_speed_gear(SpeedGear.SOFT),
+    "the speed gear": lambda r: r.motion.set_speed_gear(SpeedGear.STANDARD),  # Soft and Sport are refused, stop or not
     "a second stop": lambda r: r.motion.emergency_stop(),
     "manual mode": lambda r: r.motion.start_manual_camera_mode(),
     "manual mode, as a mission": lambda r: r.motion.set_mission(MissionId.CAMERA, CameraSubMode.MANUAL),

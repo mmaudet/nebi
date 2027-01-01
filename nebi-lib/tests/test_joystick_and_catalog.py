@@ -12,6 +12,7 @@ from nebi import (
     PostureCmd,
     SpeedGear,
     StuntDirection,
+    types,
 )
 from nebi.types import JOYSTICK_NEUTRAL_WORD
 
@@ -60,7 +61,7 @@ def test_joystick_full_roundtrip_all_fields() -> None:
         speed_gear=SpeedGear.SPORT,
         estop=True,
         turn_around=True,
-        action_button=True,
+        pitch_input_is_stick=True,
         roll_mode=True,
         gamepad_source=True,
     )
@@ -79,9 +80,32 @@ def test_joystick_full_roundtrip_all_fields() -> None:
     assert dec.speed_gear == SpeedGear.SPORT
     assert dec.estop is True
     assert dec.turn_around is True
-    assert dec.action_button is True
+    assert dec.pitch_input_is_stick is True
     assert dec.roll_mode is True
     assert dec.gamepad_source is True
+
+
+def test_bit_60_is_pitch_input_is_stick_as_the_reference_names_it_and_no_field_is_an_action_button() -> None:
+    """Mondo's reference names bit 60 `pitch_input_is_stick`: 0 reads the camera's vertical stick as an angle, 1 as a speed
+    (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/rc/joystick`). nebi called it an action button,
+    and no caller ever set it (https://github.com/mmaudet/nebi/issues/122). Only the name changes: the word is the same."""
+    assert types.JOY_PITCH_IS_STICK_BIT == 60
+    assert not hasattr(types, "JOY_ACTION_BIT")
+    assert JoystickState().pitch_input_is_stick is False
+    assert not hasattr(JoystickState(), "action_button")
+    assert JoystickState().pack() == JOYSTICK_NEUTRAL_WORD  # off unless somebody asks: nothing that nebi sends has changed
+
+    word = JOYSTICK_NEUTRAL_WORD | (1 << 60)
+    assert JoystickState(pitch_input_is_stick=True).pack() == word
+    state = JoystickState.unpack(word)
+    assert state.pitch_input_is_stick is True and state.roll_mode is False
+    assert state.pack() == word
+    assert JoystickState.unpack(word & ~(1 << 60)).pitch_input_is_stick is False
+
+    # bits 60 and 61 together, with a stick, a height and the latch
+    busy = JoystickState(ly=0.5, height=0.5, stand_up_fold=True, pitch_input_is_stick=True, roll_mode=True).pack()
+    assert (busy >> 60) & 0b11 == 0b11
+    assert JoystickState.unpack(busy).pack() == busy
 
 
 def test_joystick_hardware_bit_positions_and_ucp_0x1051_mux() -> None:
@@ -93,7 +117,7 @@ def test_joystick_hardware_bit_positions_and_ucp_0x1051_mux() -> None:
     # Verify the exact RcJoystick bit positions
     assert ((JoystickState(estop=True).pack() >> 58) & 1) == 1
     assert ((JoystickState(stand_up_fold=True).pack() >> 59) & 1) == 1
-    assert ((JoystickState(action_button=True).pack() >> 60) & 1) == 1
+    assert ((JoystickState(pitch_input_is_stick=True).pack() >> 60) & 1) == 1
     assert ((JoystickState(turn_around=True).pack() >> 62) & 1) == 1
 
     # Verify UcpEndpointSession 31-byte 0x1051 packet preserves RcJoystick across ACK/heartbeat probes

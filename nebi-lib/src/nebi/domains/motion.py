@@ -9,7 +9,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NoReturn
 
 from nebi.domains._base import DomainController
 from nebi.domains._mission import request_mission, require_applied
@@ -55,6 +55,24 @@ DEFAULT_MAX_SPEED_MPS = 2.0  # md_function.max_speed
 DEFAULT_MAX_YAW_DPS = 90.0  # md_function.max_yaw_rate
 KINEMATICS_TIMEOUT_S = 2.5
 GEAR_SCALE = {SpeedGear.DEFAULT: 1.0, SpeedGear.SOFT: 0.55, SpeedGear.STANDARD: 1.0, SpeedGear.SPORT: 1.45}
+
+# Why `set_speed_gear` refuses Soft and Sport, and why `return_to_dock` and `undock` refuse. Each reason is written once: it is
+# the message of the error, and the cockpit's routes, the command table and the page give it or a part of it. Mondo's reference
+# (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`) calls the two bits of the gear `nav_flag`, in
+# `/cmd/rc/joystick`, and lists the Pet sub-modes 0 and 2, in `/cmd/mission/request`. None of it was checked on an LZ100:
+# https://github.com/mmaudet/nebi/issues/122.
+SPEED_GEAR_REFUSAL_REASON = (
+    "nebi sets the speed gear on two bits of the joystick word that Mondo's reference calls nav_flag, a navigation level: "
+    "0 is off, 1 obstacle avoidance, 2 automatic jumping. Soft would send 0 and Sport 2, and nobody has checked what an LZ100 "
+    "does with either, so nebi keeps to Standard, which it sends as 1."
+)
+DOCK_REFUSAL_REASON = (
+    "Mondo's reference lists two sub-modes of the Pet mission, 0 (idle) and 2 (docking), with no 1, and says nothing of "
+    "leaving a dock. nebi's dock would send 1 and its undock 2, which the reference calls docking, and nobody has checked "
+    "either on an LZ100 with a base, so nebi sends neither."
+)
+# The gears that `set_speed_gear` refuses. Default is sent as Standard (`SpeedGearWire.TO_WIRE`), so it stays.
+REFUSED_GEARS = frozenset({SpeedGear.SOFT, SpeedGear.SPORT})
 
 MAX_TURN_DEG = 720.0
 TURN_TICK_S = 0.04  # the stick of a timed turn is set again this often, well inside AXIS_TTL_S
@@ -689,8 +707,26 @@ class MotionController(DomainController):
         self._kinematics = None
 
     async def set_speed_gear(self, gear: SpeedGear | int) -> int:
-        """Set speed / sensitivity gear (`SOFT=1`, `STANDARD=2`, `SPORT=3`)."""
-        self.joystick.speed_gear = SpeedGear(int(gear))
+        """Set the speed gear: `STANDARD=2`, or `DEFAULT=0`, which is sent as Standard. Soft and Sport are refused.
+
+        `SOFT=1` and `SPORT=3` raise `NebiError(SPEED_GEAR_UNSUPPORTED)`, with `SPEED_GEAR_REFUSAL_REASON` as its message,
+        before anything is changed or sent: the gear that nebi keeps, and the words that it sends, stay as they were. Mondo's
+        reference reads the two bits of the gear as `nav_flag`, a navigation level (0 off, 1 obstacle avoidance, 2 automatic
+        jumping), so that Soft would send "off" and Sport "automatic jumping"
+        (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/rc/joystick`), and nobody has checked
+        either on an LZ100 (https://github.com/mmaudet/nebi/issues/122). A number that is no gear is still a `ValueError`.
+        """
+        chosen = SpeedGear(int(gear))
+        if chosen in REFUSED_GEARS:
+            raise NebiError(
+                "SPEED_GEAR_UNSUPPORTED",
+                SPEED_GEAR_REFUSAL_REASON,
+                stage="motion",
+                recoverable=False,
+                hint="Use Standard (`nebi gear standard`, or SpeedGear.STANDARD in the library). Default is sent as Standard.",
+                details={"gear": chosen.name.lower()},
+            )
+        self.joystick.speed_gear = chosen
         self.forget_kinematics()
         return self.send_joystick_once()
 
@@ -810,13 +846,37 @@ class MotionController(DomainController):
     async def start_companion_mode(self) -> dict[str, Any]:
         return await self.set_mission(MissionId.PET, int(PetSubMode.COMPANION))
 
-    async def return_to_dock(self) -> dict[str, Any]:
-        """Trigger autonomous ArUco + IR docking & charging (`MissionId.PET`, `PetSubMode.DOCK`)."""
-        return await self.set_mission(MissionId.PET, int(PetSubMode.DOCK))
+    async def return_to_dock(self) -> NoReturn:
+        """Always raises `NebiError(DOCK_UNSUPPORTED)`, with `DOCK_REFUSAL_REASON` as its message, and sends nothing.
 
-    async def undock(self) -> dict[str, Any]:
-        """Exit charging dock (`MissionId.PET`, `PetSubMode.UNDOCK`)."""
-        return await self.set_mission(MissionId.PET, int(PetSubMode.UNDOCK))
+        It refuses before the check of the pause, because nothing would be sent after it. nebi sent the Pet mission with
+        sub-mode 1 (`PetSubMode.DOCK`), and Mondo's reference lists sub-modes 0 and 2 for it, 2 being the return to the base
+        and the docking (https://github.com/Mondo-Robotics/Beni-SDK, `protocol-reference.en.md`, `/cmd/mission/request`).
+        Nobody has checked a docking on an LZ100 with a base (https://github.com/mmaudet/nebi/issues/122). A later change
+        sends 2 once somebody has.
+        """
+        raise self._dock_refused("dock")
+
+    async def undock(self) -> NoReturn:
+        """Always raises `NebiError(DOCK_UNSUPPORTED)`, with `DOCK_REFUSAL_REASON` as its message, and sends nothing.
+
+        nebi sent the Pet mission with sub-mode 2 (`PetSubMode.UNDOCK`), which Mondo's reference calls the return to the base
+        and the docking, and it says nothing of leaving a dock, so the request may send a robot that is off its dock back to
+        it (inferred).
+        """
+        raise self._dock_refused("undock")
+
+    @staticmethod
+    def _dock_refused(request: str) -> NebiError:
+        return NebiError(
+            "DOCK_UNSUPPORTED",
+            DOCK_REFUSAL_REASON,
+            stage="motion",
+            recoverable=False,
+            hint="Nothing in nebi sends the robot to its dock or away from it yet. To charge it, fold it and ask a person "
+            "to plug in the charging cable.",
+            details={"request": request},
+        )
 
     async def start_self_calibration(self) -> dict[str, Any]:
         return await self.set_mission(MissionId.SELF_CALIBRATION, 0)

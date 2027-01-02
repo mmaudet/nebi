@@ -337,5 +337,5 @@ def test_schema_and_guide_mention_force() -> None:
     assert "`mission_id` 3 and `sub_mode` 1 or 2" in " ".join(hatch.split())  # what `nebi dock` and `nebi undock` are refused for
     assert all("sub_mode 1 or 2" in S.schema_dict(name)["commands"][0]["notes"] for name in ("pub", "req"))
     assert "mission_id 3 with sub_mode 1 or 2" in S.schema_dict("topics")["commands"][0]["notes"]
-    rule = guide.split("10. Only pass `--force`")[1].split("\n\n")[0]  # the safety rule on --force
+    rule = guide.split("11. Only pass `--force`")[1].split("\n\n")[0]  # the safety rule on --force
     assert "destructive" in rule and "exactly that operation" in rule and "self-calibration" in rule

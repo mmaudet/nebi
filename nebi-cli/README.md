@@ -82,6 +82,18 @@ the simulator, and it is not checked on an LZ100: `nebi-lib/src/nebi/latch.py` r
 [protocol](../docs/protocol/passive-recording.md) starts with this precondition, and says how to record and what to do with
 the file.
 
+Once the first heartbeat is sent, `nebi tools status`, `nebi tools tap` and `nebi setup-wifi` print on stderr one line that says
+what it carried: bit 59 (stand or fold) and bit 58 (the pause) as sent, and where each comes from. For bit 59 that is the entry
+of this robot in the latch file and its age, another robot's entry that nebi borrowed, or none, so 0. A new session starts with
+no pause. The same facts are in the report, as `first_heartbeat` (`provision.first_heartbeats` for `nebi setup-wifi`). The
+tap also warns, once, when the first posture report of the session differs from them (FOLDED with bit 59 at 0, or BALANCING
+with it at 1): on stderr, and as `first_report_warning` in its report. The warning names both values, says what the difference
+can mean for where bit 59 came from (the robot may have been changed outside nebi, or bit 59 was a guess that nebi had no entry
+of its own for), changes no bit and sends nothing. It only helps if a robot reports its posture before it acts on the first
+heartbeat, which nobody has checked on an LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10)). The line comes after
+the heartbeat, so it does not replace the precondition. The `nebi up` that makes a session, and `nebi status`, give the same
+facts and the warning (`first_heartbeat`, `first_report_warning`).
+
 The recording settles the six points of https://github.com/mmaudet/nebi/issues/75 that depend on what an LZ100 sends: the
 unit of a box, the kind flag (only with an animal in view), the function status, the recording version, the severity of a
 fault (only if a fault is active) and the lost entry (only if the robot keeps one while nothing is selected). After

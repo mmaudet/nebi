@@ -27,17 +27,23 @@ class SessionCommands(CommandGroup):
         super().__init__(rt)
         self.target: str | None = None  # "sim" | "host:<ip>" | "flow:<name>" of the current connection
 
-    def _status_core(self) -> dict[str, Any]:
+    def _status_core(self, *, with_first_heartbeat: bool = True) -> dict[str, Any]:
+        """The state of the link. The first heartbeat of the session and its warning are news for the call that made the session,
+        and data for `nebi status`: a later `nebi up` of the same session leaves them out (`with_first_heartbeat`)."""
         conn = self.manager.connection_summary()
-        return {
+        core = {
             "connected": bool(conn.get("connected")),
             "flow": conn.get("flow"),
             "stage": conn.get("stage"),
             "host": conn.get("host"),
             "md_ts_active": conn.get("md_ts_active"),
-            "last_error": conn.get("last_error"),
-            "cockpit_url": f"http://127.0.0.1:{self.rt.port}/",
         }
+        if with_first_heartbeat:
+            core["first_heartbeat"] = conn.get("first_heartbeat")  # what the first heartbeat carried, and from where
+            core["first_report_warning"] = conn.get("first_report_warning")  # set when the first posture report disagreed with it
+        core["last_error"] = conn.get("last_error")
+        core["cockpit_url"] = f"http://127.0.0.1:{self.rt.port}/"
+        return core
 
     def _carried_source_reply(self, a: Args) -> dict[str, Any]:
         """`nebi up --carried-source`, or `--no-carried-source` (which sends False): turn nebi's own carried-state source on, and
@@ -63,6 +69,14 @@ class SessionCommands(CommandGroup):
         when that is not known) and the words of the source, or why it is not known."""
         carried, detail = await self.rt.safety.carried_state()
         return {"source": self.rt.hooks.owner_of("carried"), "carried": carried, "detail": detail}
+
+    def _warn_of_first_report(self, a: Args) -> None:
+        """The reply of `nebi up` carries the warning that the client made of the session's first posture report, if it made
+        one (`AsyncNebiClient.first_report_warning`, see `nebi.first_heartbeat`). The settling time of `connect` waits for the
+        report."""
+        c = self.manager.client
+        if c is not None and c.first_report_warning:
+            warn_once(a["_warnings"], c.first_report_warning)
 
     def _refuse_while_paused(self) -> None:
         """A new session starts with the stop's bit at 0, so ending this one may release the pause. A robot out of reach has
@@ -90,12 +104,19 @@ class SessionCommands(CommandGroup):
         carried_source = self._carried_source_reply(a)
         c = self.manager.client
         if c is not None and c.connected and self.target == target and not a.get("reconnect"):
-            return {"target": target, "already_connected": True, **carried_source, **self._status_core()}
+            # The session is not a new one: its first heartbeat and its warning were in the reply of the call that made it
+            return {
+                "target": target,
+                "already_connected": True,
+                **carried_source,
+                **self._status_core(with_first_heartbeat=False),
+            }
         self._refuse_while_paused()
         self.motion.new_epoch()
         self.target = target
         await self.manager.switch_connection(body)
         await asyncio.sleep(CONNECT_SETTLE_S)
+        self._warn_of_first_report(a)
         self.events.emit("connected", target=target)
         return {"target": target, "already_connected": False, **carried_source, **self._status_core()}
 

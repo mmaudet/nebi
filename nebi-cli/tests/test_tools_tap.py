@@ -139,7 +139,7 @@ def is_the_hold_word(state: JoystickState, *, latch: bool = False) -> bool:
     """Sticks centred, nothing triggered, no pause, and the stand or fold bit at the value of the latch.
 
     The hold word keeps the level bits of the word before it, and the first word of a session comes from the latch of the
-    robot's address (`apply_latch` in `nebi.transport.ucp`). The simulator's address has no latch (`latch_key_for_host` gives
+    robot's address (`read_latch` in `nebi.latch`). The simulator's address has no latch (`latch_key_for_host` gives
     None for loopback), so bit 59 is 0 there, which is the default. A test that gives the simulator a latch, as a robot's address
     has one, says the value of that latch."""
     return (
@@ -741,6 +741,13 @@ def test_the_tool_is_listed_and_its_help_says_what_it_sends_what_it_settles_and_
         "Seen on the simulator, not checked on an LZ100",
         "Read the protocol, which starts with a precondition, before you run it",
         tap.NOTE_URL,
+        # what it says of the first heartbeat (issue 123)
+        "It prints the line of that first heartbeat on stderr: bits 59 and 58 as sent",
+        "where each comes from (the latch entry of this robot and its age, another robot's entry, or none)",
+        "It warns, once, when the first posture report differs from it (FOLDED with bit 59 at 0, BALANCING with it at 1)",
+        "the robot may have been changed outside nebi, or bit 59 was a guess that nebi had no entry of its own for. The report "
+        "has both. It changes no bit. The warning only helps if a robot reports its posture before it acts on the first "
+        "heartbeat, which nobody has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10).",
         # the six points of issue 75 that depend on what an LZ100 sends, each with its condition
         "the unit of a box",
         "the kind flag (only with an animal in view)",
@@ -769,6 +776,17 @@ def test_the_docstring_says_what_it_sends_what_it_settles_and_what_it_cannot() -
         "the stand or fold bit at the value that nebi last sent to this robot",
         "connecting can stand it up, fold it or release the pause",
         "Nobody checked it on an LZ100",
+        # what it says of the first heartbeat (issue 123)
+        "What it says of that first heartbeat.",
+        "The report has the same facts, as `first_heartbeat`",
+        "BALANCING with it at 1): on stderr, and as `first_report_warning` in the report",
+        "The warning names both values and says what the difference can mean for where bit 59 came from: that the robot may have "
+        "been changed outside nebi since nebi last sent to it, or that bit 59 was a guess, because nebi had no entry of its own "
+        "for this robot.",
+        "It changes no bit and sends nothing.",
+        "It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an "
+        "LZ100 (https://github.com/mmaudet/nebi/issues/10)",
+        "the simulator obeys the first heartbeat before its first report reaches the client",
         "2026-11-16",
         "2026-11-17",
         "bytes` field is in hex (the first 256 bytes of a longer one",
@@ -816,6 +834,14 @@ def test_the_readme_lists_every_local_tool_and_says_what_the_tap_sends_what_it_s
         "the lost entry (only if the robot keeps one while nothing is selected)",
         "https://github.com/mmaudet/nebi/issues/113",
         "as the tool says when it ends",  # a pointer to the warning, which the test above pins once
+        # what it says of the first heartbeat (issue 123)
+        "print on stderr one line that says what it carried: bit 59 (stand or fold) and bit 58 (the pause) as sent",
+        "The same facts are in the report, as `first_heartbeat` (`provision.first_heartbeats` for `nebi setup-wifi`)",
+        "as `first_report_warning` in its report",
+        "or bit 59 was a guess that nebi had no entry of its own for",
+        "It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an "
+        "LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10))",
+        "so it does not replace the precondition",
     ):
         assert phrase in readme, phrase
 
@@ -823,12 +849,12 @@ def test_the_readme_lists_every_local_tool_and_says_what_the_tap_sends_what_it_s
 # --- known hazards of the transport ----------------------------------------------------------------------------------------
 #
 # A session that sends no frame of its own still sends joystick words: the heartbeats of the transport carry bit 59 at the value
-# of the latch of the robot's address, and bit 58 at 0, from the first one, before any posture report is read (`apply_latch` and
-# `prepare_new_session` in `nebi.transport.ucp`). A robot that something else changed since nebi last sent to it is therefore
-# changed again by connecting, with `nebi tools tap` or with any other tool. The simulator models the three cases below
-# (`apply_joystick_state` in `nebi.sim.robot`: a falling edge of bit 59 stands a folded robot up, a rising edge folds it, a
-# change of bit 58 toggles the pause). Nobody checked them on an LZ100, where the code records two stand-ups at a reconnect (the
-# docstring of `nebi.latch`, a comment in `nebi.transport.ucp`).
+# of the latch of the robot's address, and bit 58 at 0, from the first one, before any posture report is read (`read_latch` in
+# `nebi.latch` and `prepare_new_session` in `nebi.transport.ucp`). A robot that something else changed since nebi last sent to
+# it is therefore changed again by connecting, with `nebi tools tap` or with any other tool. The simulator models the three
+# cases below (`apply_joystick_state` in `nebi.sim.robot`: a falling edge of bit 59 stands a folded robot up, a rising edge
+# folds it, a change of bit 58 toggles the pause). Nobody checked them on an LZ100, where the code records two stand-ups at a
+# reconnect (the docstring of `nebi.latch`, a comment in `nebi.transport.ucp`).
 #
 # These tests pin what the transport does today, so that a later change of the transport turns them over: when a heartbeat no
 # longer changes the posture or the pause of a robot, assert the opposite in each, and drop "known_hazard" from its name and from

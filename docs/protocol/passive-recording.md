@@ -23,9 +23,15 @@ the address that you give to `--robot-ip` and read its `stand_up_fold`. It is th
 robot: `false` for a stand, `true` for a fold. It has to agree with the robot as it is now, `true` for a folded
 robot and `false` for a standing one. When it does not, something else changed the robot since, so do not run the tool.
 When the file has no entry for that address, nebi starts from the entry that it saved last for another address, and from
-`false` when there is none, so the file says nothing about this robot. (code, `latch_key_for_host` and `load_latch` in
+`false` when there is none, so the file says nothing about this robot. (code, `latch_key_for_host` and `read_latch` in
 [`latch.py`](../../nebi-lib/src/nebi/latch.py)) The latch says nothing of the pause. The robot's status reports it, but
 reading the status takes a session, and the session is what the precondition is about: ask whoever used the robot last.
+
+Once it is connected, the tool says the same on stderr, in one line that begins `[nebi] First heartbeat to`: bit 59 and bit 58
+as its first heartbeat sent them, and where bit 59 comes from, the entry of this robot in the latch file and its age, another
+robot's entry that nebi borrowed, or none. The line comes after the heartbeat, so it does not take the place of the
+precondition: it tells you, afterwards, which value went out. (code, `first_heartbeat` in
+[`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py); ran on the simulator, 2027-01-01; [issue 123][i123])
 
 ## What a session sends when it drives nothing
 
@@ -43,7 +49,7 @@ reading the status takes a session, and the session is what the precondition is 
   before the robot has reported any posture. The word is the hold word: the sticks centred, the pause bit (58) at 0 in a
   new process, and the stand or fold bit (59) at the last value that nebi sent to this robot, from the latch. (code,
   `connect`, `send_heartbeat_probe` and `prepare_new_session` in
-  [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py), `apply_latch` in [`latch.py`](../../nebi-lib/src/nebi/latch.py);
+  [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py), `read_latch` in [`latch.py`](../../nebi-lib/src/nebi/latch.py);
   ran on the simulator, 2026-12-31; [issue 112][i112])
 - So connecting changes a robot whose posture or pause something else changed since nebi last sent to it. The
   simulator does all three, and the tests named `known_hazard` in
@@ -59,6 +65,21 @@ reading the status takes a session, and the session is what the precondition is 
   recorded) A pause did not survive a reconnection either, and whether the end of the session or the new bit released it
   is not known. (observed, LZ100 V26.11.19.01, 2026-12-20, [issue 10][i10]; see
   [the pause](joystick-word.md#the-emergency-stop-bit-58))
+- The tool warns, once, when the first posture report of the session that reads FOLDED or BALANCING differs from what the
+  heartbeats carried: FOLDED with bit 59 at 0, or BALANCING with it at 1. It prints the warning on stderr, after
+  `[nebi] warning:`, and the report of the command has it as `first_report_warning`, next to the facts of the first
+  heartbeat (`first_heartbeat`). The warning names both values, and says that the robot may have been changed outside
+  nebi since nebi last sent to it when bit 59 came from the entry of this robot, and that bit 59 was a guess, not a value
+  that nebi sent to this robot, when it was borrowed or when there was no entry. It changes no bit and sends nothing, and
+  it cannot tell a change before the session from a change by the first heartbeat itself. The simulator obeys a joystick
+  word at once, so when the app changed the robot with words, the simulator obeys the first heartbeat before the first
+  report reaches the client, and the report agrees with it: no warning. It warns on the simulator for a robot whose
+  posture was set without a word, which is how the tests model a button of the robot. (code, `first_report_warning` in
+  [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `record` in
+  [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py); ran on the simulator, 2027-01-01, `test_first_heartbeat.py`
+  in [nebi-cli](../../nebi-cli/tests/test_first_heartbeat.py); [issue 123][i123]) Whether an LZ100 acts on the first
+  heartbeat before its first status arrives is not checked ([issue 10][i10]), and the warning only helps if a robot
+  reports its posture before it acts on the first heartbeat.
 - The robot is said to publish each of these words as `/cmd/rc/joystick`, which the docstring of `send_heartbeat_probe`
   says. (assumption) Nobody checked it on an LZ100.
 - `nebi tools status` has the same session, and with a flow other than `direct` it also connects with the video and the
@@ -169,6 +190,10 @@ Those checks stay on [issue 10][i10].
 - Whether the hold words of such a session stand up, fold or unpause an LZ100 whose posture or pause something else
   changed, as the simulator does.
 - Whether the robot publishes the joystick words of the transport as `/cmd/rc/joystick`.
+- Whether the first status report of an LZ100 reaches nebi before or after the robot acts on the first heartbeat, so
+  whether the warning above can tell a robot that something else changed from one that the heartbeat changed: it only
+  helps if a robot reports its posture before it acts on the first heartbeat (after [issue 123][i123] and
+  [issue 10][i10]).
 - What the LZ100 sends for any of the six points above. That is what the recording is for.
 - Whether the file holds what the command warns about when it ends.
 
@@ -181,3 +206,4 @@ Those checks stay on [issue 10][i10].
 [i112]: https://github.com/mmaudet/nebi/issues/112
 [i113]: https://github.com/mmaudet/nebi/issues/113
 [i115]: https://github.com/mmaudet/nebi/issues/115
+[i123]: https://github.com/mmaudet/nebi/issues/123

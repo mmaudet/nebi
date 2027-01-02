@@ -23,6 +23,7 @@ from nebi.ble import NebiBleClient
 from nebi.client import AsyncNebiClient
 from nebi.domains.motion import STOP_TAKEN_BACK, STOP_WAITS
 from nebi.exceptions import NebiError, NebiNotConnectedError
+from nebi.first_heartbeat import KeptStop
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST, ConnectionFlow, ConnectionStage
 from nebi_cockpit.errors import http_status_for_nebi_error
@@ -167,8 +168,21 @@ class NebiServerManager:
         self.client = client
         self.active_flow = client.flow
         if kept := self._stops_kept_for(client):
+            # The session's first heartbeat carried no pause: a client that is new starts with the bit at 0. The connection told
+            # the client that a stop is kept, so the line of that heartbeat says it, and the facts of the session say that it goes
+            # out now and then that it went out (`first_heartbeat` of the answer and of the status).
+            client.note_kept_stop(KeptStop.WAITING)
             await client.motion.emergency_stop()
+            client.note_kept_stop(KeptStop.SENT)
             self._kept_stops -= kept  # not before: a newer connection request may cancel this one
+        else:
+            # No stop for this robot: what the client was told before it connected, if any, is taken back
+            client.note_kept_stop(None)
+
+    def _kept_stop_note(self) -> KeptStop | None:
+        """What a new client is told before it connects: a stop is kept. Whether the robot that answers is the one that it is
+        meant for is known once that robot has said which one it is (its serial number), so `_attach` says what became of it."""
+        return KeptStop.WAITING if self._kept_stops else None
 
     async def _drop_client(self) -> None:
         if self.client is not None:
@@ -210,7 +224,9 @@ class NebiServerManager:
                 return dict(STOP_TAKEN_BACK)
             client = self.require_client()
         self._kept_stops -= self._stops_kept_for(client)
-        return await client.motion.resume()
+        result = await client.motion.resume()
+        client.note_kept_stop(None)  # the stop is over: the facts of the session say nothing of it any more
+        return result
 
     # ------------------------------------------------------------------ lifecycle
 
@@ -295,6 +311,7 @@ class NebiServerManager:
             simulator=sim,
             auto_reconnect=body.auto_reconnect,
             on_stage=self.record_stage,
+            kept_stop=self._kept_stop_note(),
         )
 
     async def _connect_direct(self, body: ConnectionSwitchBody) -> AsyncNebiClient:
@@ -310,6 +327,7 @@ class NebiServerManager:
             auto_reconnect=body.auto_reconnect,
         )
         client.add_stage_listener(self.record_stage)
+        client.note_kept_stop(self._kept_stop_note())
         try:
             await client.connect(timeout=CONNECT_TIMEOUT_S)
         except BaseException:
@@ -336,6 +354,7 @@ class NebiServerManager:
             auto_reconnect=body.auto_reconnect,
             simulator=use_sim,
             on_stage=self.record_stage,
+            kept_stop=self._kept_stop_note(),
         )
 
     async def provision_home_wifi_via_ble(self, body: BleProvisionHomeWifiBody) -> dict[str, Any]:
@@ -351,6 +370,8 @@ class NebiServerManager:
             use_sim = await self.ensure_simulator_started()
             store = MdTsIdentityStore(in_memory=True)
         sec = body.security if body.security is not None else (2 if body.password else 0)
+        # The clients that this builds are not told of a kept stop before they connect, so the line of their first heartbeat does
+        # not say it: the facts of the client that `_attach` keeps do.
         try:
             summary, lan_client = await AsyncNebiClient.pair_ble_and_provision_home_wifi(
                 body.ssid,
@@ -487,6 +508,8 @@ class NebiServerManager:
             "degraded": False,
             "reconnect_attempt": 0,
             "rx_silence_ms": 0,
+            "first_heartbeat": None,
+            "first_report_warning": None,
             "last_error": self.last_error,
             "stage_history": self.stage_history,
             "ble_credentials": masked_credentials(self.last_ble_credentials),
@@ -498,7 +521,10 @@ class NebiServerManager:
         c = self.client
         if c is not None:
             lnk = c.telemetry.link
+            facts = c.first_heartbeat
             summary.update(
+                first_heartbeat=facts.to_dict() if facts is not None else None,
+                first_report_warning=c.first_report_warning,
                 connected=c.connected,
                 flow=c.flow,
                 stage=lnk.stage,

@@ -127,6 +127,8 @@ domains/                           one controller per robot area (motion, camera
 client  flows  onboarding          AsyncNebiClient facade (session lifecycle, reconnect, listeners), connection
 telemetry                          strategies (@register_flow), BLE onboarding, topic decoders (@topic_decoder)
 tts  intercom                      pluggable TTS engines (`nebi say`), full-duplex Opus intercom
+first_heartbeat                    the facts of a session's first heartbeat (bits 59 and 58, where they come from), the
+                                   warning for a first posture report that differs, and `shown_on_stderr` for commands
 extension_loader  extensions       generic extension discovery (entry points / PYNEBI_EXTENSIONS) and loading; the
                                    hosts of the hooks are nebi-cli (agent) and nebi-cockpit (server/UI)
 sim/                               MockNebiRobot and robot-side peers (UcpServer, MD-TS authority, mock BLE, topics,
@@ -150,6 +152,19 @@ nebi-cockpit, 3–5 here):
 3. `MotionController` expires stick axes after 0.5 s.
 4. The UCP heartbeat falls back to a hold word after 0.25 s: sticks neutral, triggers cleared, latch kept.
 5. Every session starts from the hold word plus the persisted bit-59 latch.
+
+A session says what its first heartbeat carries, and changes nothing by it: `client.first_heartbeat` has bit 59 and bit 58 as
+sent and where bit 59 comes from (the entry of this robot in the latch file and its age, another robot's entry that was
+borrowed, or none), and the logger `nebi.first_heartbeat` logs it at INFO as one line. A program that keeps an emergency stop for
+a robot out of reach and sends it once the session is up tells its client (`note_kept_stop()`, or `kept_stop=` of
+`connect_flow()` before the connection), so that the same line says that a stop is kept, and `first_heartbeat` then says that it
+went out. `client.first_report_warning` holds the warning that the client makes, once per session, when the first posture report
+says FOLDED with bit 59 at 0, or BALANCING with it at 1: it names both values, says what the difference can mean for where bit 59
+came from (a value that nebi sent to this robot can be out of date, and an entry of another robot, or none, was a guess) and sets
+no bit. It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100
+([#10](https://github.com/mmaudet/nebi/issues/10)): the simulator obeys the first heartbeat before its first report. The library
+sets up no logging, so a program that wants the lines sets the level of that logger, or runs inside
+`nebi.first_heartbeat.shown_on_stderr`.
 
 A timed turn (`turn()`, and `turn_around()` for 180°) sets the yaw stick again every 40 ms, for its own duration only. It ends
 at once, with the sticks centred, on an emergency stop, on `neutral()`, when somebody else pushes a stick, when the link is

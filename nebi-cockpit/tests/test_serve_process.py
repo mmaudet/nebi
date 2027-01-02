@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import json
 import os
 import signal
 import socket
@@ -92,3 +93,23 @@ def test_serve_with_the_simulator_says_where_to_open_the_page_and_keeps_its_log(
     # What the simulator's server would show of its own: its start, and the request that the cockpit passed on to it
     assert sum("Started server process" in line for line in lines) == 1
     assert not any('"GET /media/stats ' in line for line in lines)
+
+
+def test_serve_with_the_simulator_says_the_first_heartbeat_in_its_log_and_in_its_status(tmp_path) -> None:
+    """Issue 123. The line reaches the log of the process, which is not set up for the logger of nebi's library, and no latch
+    file is written under the home folder of the process."""
+    with cockpit_process(tmp_path, "--sim") as (server, port, log):
+        connection = open_get(port, "/api/status")
+        try:
+            facts = json.loads(connection.getresponse().read())["connection"]["first_heartbeat"]
+        finally:
+            connection.close()
+        server.send_signal(signal.SIGINT)
+        assert server.wait(timeout=10.0) == 0
+    line = (
+        f"First heartbeat to {facts['target']}: bit 59 at 0 (stand), no latch is kept for a loopback address or the simulator, "
+        "so it starts at 0; bit 58 at 0 (not paused), a new session starts with no pause"
+    )
+    assert facts["line"] == line and facts["target"].startswith("127.0.0.1:")
+    assert f"[nebi-cockpit] {line}" in log.read_text().splitlines()
+    assert not (tmp_path / "home" / ".config" / "pynebi" / "stand_fold_latch.json").exists()  # a simulator has no latch to write

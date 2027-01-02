@@ -17,7 +17,7 @@ from nebi.domains._mission import dock_refusal, refuse_dock_request, request_mis
 from nebi.domains._pause import PauseSwitch
 from nebi.domains.system import param_values
 from nebi.exceptions import NebiError, NebiRobotPausedError
-from nebi.latch import load_latch, save_latch
+from nebi.latch import latch_for_posture, load_latch, save_latch
 from nebi.types import (
     CameraSubMode,
     JoystickState,
@@ -242,8 +242,8 @@ class MotionController(DomainController):
         ts = getattr(tel, "robot_state_ts", 0.0)
         if not ts or time.monotonic() - ts > 1.0:
             return
-        want = tel.robot_state == int(RobotPostureState.FOLDED)
-        if tel.robot_state in (int(RobotPostureState.FOLDED), int(RobotPostureState.BALANCING)):
+        want = latch_for_posture(tel.robot_state)  # None: a posture that says nothing about the latch
+        if want is not None:
             self.joystick.stand_up_fold = want
             save_latch(self.latch_key, want)
             self._latch_reconciled = True

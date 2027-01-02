@@ -17,6 +17,7 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
     from nebi.extension_loader import ENV_DISABLE
+    from nebi.first_heartbeat import shown_on_stderr
 
     if args.no_extensions:
         os.environ[ENV_DISABLE] = "1"
@@ -44,7 +45,10 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         announce_token(args.host, args.port, token)
     else:  # uvicorn's own line names the address that it binds, and a log level may hide it
         print(f"[nebi-cockpit] Open  {page_url(args.host, args.port)}", file=sys.stderr, flush=True)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
+    # The first heartbeat of each connection and the warning of the first posture report are lines of the log: uvicorn's logging
+    # shows only its own, so these go to stderr as well.
+    with shown_on_stderr("[nebi-cockpit] "):
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=SHUTDOWN_GRACE_S)
 
 
 def build_parser() -> argparse.ArgumentParser:

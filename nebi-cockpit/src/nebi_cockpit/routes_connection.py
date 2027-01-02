@@ -58,6 +58,15 @@ async def api_status(manager: ManagerDep) -> dict[str, Any]:
     """Everything the cockpit page shows. `/ws/control` pushes the same object about 15 times a second.
 
     - `connected`, and `connection`: the link, with its stage, its last error and the robot's address.
+      `connection.first_heartbeat` says what the first heartbeat of the session in force carried: bit 59 (stand or fold) and
+      bit 58 (the pause) as sent, where each came from (for bit 59 the latch entry of this robot, another robot's, or none, and
+      how old it is), and `kept_stop`, about the emergency stop that the cockpit keeps for a robot out of reach and sends once
+      its session is up: "waiting" while it is kept for this session, "sent" once it went out, and null when there is none and
+      after Resume. The whole object is null before a heartbeat was sent.
+      `connection.first_report_warning` is a text when the first posture report of the session disagreed with it (FOLDED with
+      bit 59 at 0, or BALANCING with it at 1), and null otherwise. It says whether bit 59 was a value that nebi sent to this
+      robot or a guess, and it only helps if a robot reports its posture before it acts on the first heartbeat, which nobody
+      has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10).
     - `telemetry`: what the robot reports. Null when no robot was connected. Two of its fields come from the robot's scheduler
       status. `ego_active` is true or false: whether the robot's own interaction is on, apart from the mission.
       `obstacle_avoidance_flags` is a number, as the robot sends it: nebi does not read its bits. Each is null, and not false
@@ -113,9 +122,10 @@ async def api_ble_provision_home_wifi(body: BleProvisionHomeWifiBody, manager: M
 
 @router.post("/connection", tags=["connection"], responses=error_responses(*_CONNECT_ERRORS))
 async def api_switch_connection(body: ConnectionSwitchBody, manager: ManagerDep) -> dict[str, Any]:
-    """Close the current link and connect another way. The answer is the one of `/api/status`. After a connection over Bluetooth,
-    it also holds the name and password of the robot's hotspot (`ble_credentials`). A newer request takes over: the older one
-    then answers `LINK_OP_CANCELLED`."""
+    """Close the current link and connect another way. The answer is the one of `/api/status`, whose `connection.first_heartbeat`
+    says what the first heartbeat of the new session carried. After a connection over Bluetooth, it also holds the name and
+    password of the robot's hotspot (`ble_credentials`). A newer request takes over: the older one then answers
+    `LINK_OP_CANCELLED`."""
     return await manager.switch_connection(body)
 
 

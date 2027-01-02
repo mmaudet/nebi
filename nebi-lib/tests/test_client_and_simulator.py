@@ -248,8 +248,8 @@ def test_latch_is_per_robot_and_skips_simulator(tmp_path, monkeypatch) -> None:
     latch.save_latch("192.0.2.10", True)
     latch.save_latch(latch.latch_key_for_host("127.0.0.1"), False)    # simulator: no-op
     assert latch.load_latch("192.0.2.10") is True
-    assert latch.apply_latch(0, "192.0.2.10") == latch.BIT59
-    assert latch.apply_latch(latch.BIT59, None) == 0
+    assert latch.read_latch("192.0.2.10").apply(0) == latch.BIT59
+    assert latch.read_latch(None).apply(latch.BIT59) == 0
 
 
 @pytest.mark.asyncio

@@ -110,7 +110,9 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   between runs. (code, `read_latch` in [`latch.py`](../../nebi-lib/src/nebi/latch.py)) To fold, it raises the bit and
   keeps it. To stand, it lowers the bit, after raising it for a moment when it was already 0, so that the robot sees a
   change. (code, `sit` and `stand` in [`motion.py`](../../nebi-lib/src/nebi/domains/motion.py)) The dead-man layers and
-  this latch are described in the [nebi README](../../nebi-lib/README.md#architecture).
+  this latch are described in the [nebi README](../../nebi-lib/README.md#architecture). Since [issue 124][i124], a person
+  who says whether the robot is seated or standing puts that answer in the first heartbeat in place of the value of the
+  file, which [a session that does not drive](#a-session-that-does-not-drive) sets out.
 
 ## A session that does not drive
 
@@ -180,6 +182,32 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   [nebi-cli](../../nebi-cli/tests/test_first_heartbeat.py)) Whether an LZ100 acts on the first heartbeat before its first
   status arrives is not checked ([issue 10][i10]), and the warning only helps if a robot reports its posture before it acts
   on the first heartbeat.
+- Since [issue 124][i124], a person can say where the robot is, and bit 59 of the first heartbeat is then their answer, not a
+  guess from the latch: seated is 1 (fold) and standing is 0 (stand). `nebi up`, `nebi tools status` and `nebi tools tap`
+  take `--posture seated|standing`, and without it they ask on a terminal, pre-selected from the latch entry with its age
+  and where it comes from, so that Enter keeps it. The connection dialog of the cockpit asks at every connect and posts
+  `posture` in `POST /api/connection`, and a program tells its client with `AsyncNebiClient.note_posture_answer()` or
+  `connect_flow(posture=...)`. The answer is also where the joystick state of the session starts, and nebi saves it as
+  the entry of the robot when the robot has a key, so that a reconnect of the same process starts from it. The facts of
+  the first heartbeat then say `answer` as the source of bit 59. A session with no answer, because nobody was asked (a
+  script, an agent, `POST /api/connection` without `posture`, a command without a terminal), keeps the latch as before
+  and says so: "Nobody said whether the robot is seated or standing", on stderr and in the log of the cockpit, and in the
+  reply, which is `posture_warning` and `warnings` for `nebi up`, `posture_warning` in the report of the two tools, and
+  `warnings` in the answer of `POST /api/connection`. The built-in simulator is no robot and is asked nothing. A wrong
+  answer is not refused: it is sent, and the warning of the first posture report appears when that report differs, in
+  words that name the answer. The question does not cover the pause, which starts at 0 as before, nor the two routes that
+  connect to a robot for another purpose, `nebi setup-wifi` and the cockpit's wake-up over Bluetooth. (code,
+  `PostureAnswer` and `answered` in [`latch.py`](../../nebi-lib/src/nebi/latch.py), `posture_default` and
+  `unanswered_warning` in [`first_heartbeat.py`](../../nebi-lib/src/nebi/first_heartbeat.py), `connect` in
+  [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py), [`posture.py`](../../nebi-cli/src/nebi_cli/posture.py), `_connect` in
+  [`routes_connection.py`](../../nebi-cockpit/src/nebi_cockpit/routes_connection.py); ran on the simulator, 2027-01-02;
+  [issue 124][i124]) On the simulator a right answer keeps the robot where it is, whatever the latch says: the
+  app folded the robot and the latch says standing, and the answer seated keeps it folded with bit 59 at 1; the app
+  stood it up and the latch says folded, and the answer standing keeps it standing with bit 59 at 0; and when the latch
+  is right, the matching answer changes nothing. (ran on the simulator, 2027-01-02, the four cases in
+  [`test_tools_tap.py`](../../nebi-cli/tests/test_tools_tap.py)) What an LZ100 does with the first heartbeat, with an
+  answer or without one, is not checked ([issue 10][i10]), and a person's answer can be wrong. Learning the posture
+  before the first heartbeat, so that nobody has to be asked, is not part of this change ([issue 10][i10]).
 
 ## Where nebi differs
 
@@ -259,6 +287,10 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
   nebi's warning stays silent (after [issue 123][i123]). The warning only helps if a robot reports its posture before it
   acts on the first heartbeat, which nobody has checked on an LZ100 ([issue 10][i10]). The same doubt covers the pause:
   nebi says what bit 58 carried, and has no warning for a pause that something else set.
+- Whether an LZ100 keeps its posture when bit 59 of the first heartbeat is the answer of a person and the latch says
+  the opposite, as the simulator does, and what it does with a wrong answer (after [issue 124][i124] and
+  [issue 10][i10]). The answer is a better source for bit 59 than the latch, not a proof that the robot stays where it
+  is.
 - Whether the first frames of a session can change the pause, and whether a change of bit 58 releases a pause that the
   remote or the phone app set. nebi assumes both, so it listens to the robot for half a second before it sends a stop
   that waited.
@@ -278,3 +310,4 @@ differently from the [reference][joy]. nebi's own layout is the `JOY_*` constant
 [i112]: https://github.com/mmaudet/nebi/issues/112
 [i122]: https://github.com/mmaudet/nebi/issues/122
 [i123]: https://github.com/mmaudet/nebi/issues/123
+[i124]: https://github.com/mmaudet/nebi/issues/124

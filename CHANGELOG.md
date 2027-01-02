@@ -157,6 +157,17 @@ release.
 - nebi-lib: `nebi.latch.read_latch()` gives the value of bit 59 with where it came from, as a `LatchRead` with a
   `LatchSource` (`OWN`, `BORROWED` or `NONE`), and `latch_for_posture()` says which value of bit 59 a posture report
   agrees with. The motion controller reads its reports with the same function (#123).
+- nebi-lib: `PostureAnswer`, the answer of the person who connects (`seated` is bit 59 at 1, `standing` is 0), and
+  `LatchSource.ANSWER`. `AsyncNebiClient.note_posture_answer()` tells the client the answer before the connection, and
+  `connect_flow(posture=...)` and `FlowRequest.posture` do it for a flow. `nebi.first_heartbeat.posture_default()` gives
+  what a question can pre-select, the latch entry of an address with its age and source, `unanswered_warning()` and
+  `warn_unanswered()` the warning of a session that nobody answered for, and `nebi.types.usual_host()` the address that a
+  flow usually connects to (#124).
+- nebi-cockpit: `posture`, `seated` or `standing`, in the body of `POST /api/connection`, `warnings` in the answer of
+  `POST /api/connection` and of `POST /api/connection/retry`, and `GET /api/connection/latch`, which gives the entry to
+  pre-select for an address or a flow (#124).
+- nebi-cli: `--posture seated|standing` for `nebi up`, `nebi tools status` and `nebi tools tap`, and `posture_warning` in
+  the reply of `nebi up` and in the report of the two tools (#124).
 
 ### Changed
 
@@ -318,6 +329,26 @@ release.
   first heartbeat, which nobody has checked on an LZ100 (#10). Rule 9 of the guide of `nebi` and the README of
   nebi-cockpit say that between two nebi sessions nothing else should move or pause the robot, and the rules that were 9
   and 10 are now 10 and 11. Nothing on the wire changes. Tried on the simulator only (#10, #123).
+- nebi-lib, nebi-cockpit and nebi-cli: the person who connects is asked whether the robot is seated or standing, and the
+  answer is bit 59 of the first heartbeat. `nebi up`, `nebi tools status` and `nebi tools tap` take `--posture
+  seated|standing`, and without it they ask on a terminal, pre-selected from the latch entry of the robot with its age and
+  source, so that Enter keeps it. The connection dialog of the cockpit asks at every connect, pre-selected the same way, and
+  posts the answer as `posture`. The answer is bit 59 of the first heartbeat and where the joystick state of the session
+  starts, the facts of the first heartbeat say `answer` as its source, and nebi saves it as the latch entry of the robot
+  when the robot has a key, so that a reconnect of the same process starts from it. With no answer and no terminal (a
+  script, an agent, a `POST /api/connection` without `posture`), nothing is asked and bit 59 comes from the latch as
+  before, and the command, the answer and the log say so, with the value that the first heartbeat carried, where it came
+  from, and that a robot that is not where that says may be stood up or folded by it (not checked on an LZ100):
+  `posture_warning` of `nebi up`, `nebi tools status` and `nebi tools tap`, and `warnings` of `nebi up` and of the
+  answer of the cockpit. The `nebi up` that another command runs when the daemon is not running follows the same rule.
+  A wrong answer is not refused: the warning of the first posture report says so when it differs. A `nebi up` of a session
+  that is up already asks nothing, since its first heartbeat was sent, and says that `--posture` is ignored (`--reconnect`
+  makes a new session). The built-in simulator is no robot: it is asked nothing and warns of nothing. `nebi setup-wifi`
+  and the cockpit's wake-up over Bluetooth do not ask. Rule 9 of the guide of `nebi`, the READMEs of nebi-lib, nebi-cockpit
+  and nebi-cli, and the notes on the joystick word and on passive recording say so. On the simulator a right answer keeps
+  the robot where it is, whatever the latch says, in the four cases of the known hazards; with no answer the hazards
+  stay, and what an LZ100 does with the first heartbeat is not checked (#10). Learning the posture before the first
+  heartbeat, so that nobody is asked, is not part of this change (#10, #124).
 
 ### Removed
 

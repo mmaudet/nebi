@@ -27,6 +27,19 @@ When the file has no entry for that address, nebi starts from the entry that it 
 [`latch.py`](../../nebi-lib/src/nebi/latch.py)) The latch says nothing of the pause. The robot's status reports it, but
 reading the status takes a session, and the session is what the precondition is about: ask whoever used the robot last.
 
+Since [issue 124][i124] the tool asks as well. `--posture seated` or `--posture standing` says where the robot is now, and
+bit 59 of the first heartbeat is then your answer and not the value of the latch file. Without the option, on a terminal,
+the tool asks "Is Nebi seated or standing right now?" on stderr, pre-selected from the latch entry with its age and where
+it comes from, and Enter keeps it. Look at the robot before you answer: a wrong answer is not refused, and it is sent. With
+no option and no terminal, as in a script, nothing is asked and bit 59 comes from the latch as before, and the tool warns,
+on stderr and as `posture_warning` in its report, that nobody said where the robot is. On the simulator a right answer
+keeps a robot where it is whatever the latch says. Nobody checked what an LZ100 does with the first heartbeat, so the
+answer is a better source for bit 59 and does not replace the precondition: condition 1 stays what makes a run safe, and
+condition 2, the pause, is not part of the question. (code, `choose` in
+[`posture.py`](../../nebi-cli/src/nebi_cli/posture.py), `record` in [`tap.py`](../../nebi-cli/src/nebi_cli/tap.py); ran on
+the simulator, 2027-01-02, `test_tools_tap.py` in [nebi-cli](../../nebi-cli/tests/test_tools_tap.py); [issue 124][i124],
+[issue 10][i10])
+
 Once it is connected, the tool says the same on stderr, in one line that begins `[nebi] First heartbeat to`: bit 59 and bit 58
 as its first heartbeat sent them, and where bit 59 comes from, the entry of this robot in the latch file and its age, another
 robot's entry that nebi borrowed, or none. The line comes after the heartbeat, so it does not take the place of the
@@ -50,14 +63,19 @@ precondition: it tells you, afterwards, which value went out. (code, `first_hear
   new process, and the stand or fold bit (59) at the last value that nebi sent to this robot, from the latch. (code,
   `connect`, `send_heartbeat_probe` and `prepare_new_session` in
   [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py), `read_latch` in [`latch.py`](../../nebi-lib/src/nebi/latch.py);
-  ran on the simulator, 2026-12-31; [issue 112][i112])
+  ran on the simulator, 2026-12-31; [issue 112][i112]) When a person said where the robot is, bit 59 is that answer in
+  place of the latch, from the first heartbeat ([issue 124][i124], above).
 - So connecting changes a robot whose posture or pause something else changed since nebi last sent to it. The
   simulator does all three, and the tests named `known_hazard` in
   [`test_tools_tap.py`](../../nebi-cli/tests/test_tools_tap.py) pin them: a robot that the app folded stands up when the
   latch says 0, a robot that the app stood up folds when the latch says 1, and a pause that another controller set is
   released, since the simulator toggles the pause at each change of bit 58. (code, `apply_joystick_state` in
   [`robot.py`](../../nebi-lib/src/nebi/sim/robot.py); ran on the simulator, 2026-12-31; [issue 112][i112]) The same test
-  file shows that a robot that nothing else changed keeps its posture, which is what the latch is for.
+  file shows that a robot that nothing else changed keeps its posture, which is what the latch is for. With no answer,
+  these hazards stay. With the answer of a person, the same file shows the robot kept where it is on the simulator
+  whatever the latch says: the app folded it and the latch says standing, so seated keeps it folded; the app stood it up
+  and the latch says folded, so standing keeps it standing; and when the latch is right, the matching answer changes
+  nothing. (ran on the simulator, 2027-01-02; [issue 124][i124])
 - Nobody checked it on an LZ100 with a session that sends no frame. The code records two stand-ups of a real robot at a
   reconnect: the docstring of [`latch.py`](../../nebi-lib/src/nebi/latch.py) says that a new session stood a folded
   robot up (seen 2026-11-16), and a comment in [`ucp.py`](../../nebi-lib/src/nebi/transport/ucp.py) says that a
@@ -194,6 +212,9 @@ Those checks stay on [issue 10][i10].
   whether the warning above can tell a robot that something else changed from one that the heartbeat changed: it only
   helps if a robot reports its posture before it acts on the first heartbeat (after [issue 123][i123] and
   [issue 10][i10]).
+- Whether an LZ100 keeps its posture when bit 59 of the first heartbeat is the answer of a person and the latch says
+  the opposite, as the simulator does, and what it does with a wrong answer (after [issue 124][i124] and
+  [issue 10][i10]).
 - What the LZ100 sends for any of the six points above. That is what the recording is for.
 - Whether the file holds what the command warns about when it ends.
 
@@ -207,3 +228,4 @@ Those checks stay on [issue 10][i10].
 [i113]: https://github.com/mmaudet/nebi/issues/113
 [i115]: https://github.com/mmaudet/nebi/issues/115
 [i123]: https://github.com/mmaudet/nebi/issues/123
+[i124]: https://github.com/mmaudet/nebi/issues/124

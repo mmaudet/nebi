@@ -91,20 +91,33 @@ Bit 59 of the joystick word, a latched switch and not a button: a 0 to 1 edge fo
 up, and the robot keeps the last value it received across client sessions. nebi saves the last value it sent to each
 robot host and starts every session from it, because a reconnect that began at 0 can stand a folded robot up. `read_latch`
 gives the value with its source: the entry of this robot's own key, the entry that was saved last when there is none for the
-key (borrowed), or no entry, so 0 (`latch.py`, `types.py`).
+key (borrowed), or no entry, so 0 (`latch.py`, `types.py`). The answer of a person takes its place for the first heartbeat
+of a session (**Posture answer**), and is saved as the entry of the robot.
 
 **First heartbeat**:
 The heartbeat that a UCP session sends as soon as its handshake ends, before the robot has reported any posture. It carries
 the hold word: the sticks centred, bit 59 (the stand/fold latch) at the last value that nebi sent to this robot, and bit 58
 (the pause) at 0, or at 1 when the same client reconnects with its pause on. nebi says what it carried, in one line of the log
 and in the reply of each entry point (`FirstHeartbeat`), with where bit 59 came from: the entry of this robot in the latch
-file (own), another robot's entry (borrowed) or none. A program that keeps an emergency stop for the robot, which it sends
+file (own), another robot's entry (borrowed), none, or the answer of the person who connected (answer). A program that keeps
+an emergency stop for the robot, which it sends
 once the session is up, tells its client, and the line says so. The client also warns, once per session, when the first
 posture report says FOLDED with bit 59 at 0 or BALANCING with it at 1: with an entry of nebi's own the robot may have been
 changed outside nebi, and with any other source bit 59 was a guess. The warning only helps if a robot reports its posture
 before it acts on the first heartbeat, which nobody has checked on an LZ100
 ([issue 10](https://github.com/mmaudet/nebi/issues/10)). The line and the warning change no bit and send nothing
 (`first_heartbeat.py`, `client.py`, `transport/ucp.py`, `docs/protocol/joystick-word.md`).
+
+**Posture answer**:
+What the person who connects says of the robot in front of them: seated (bit 59 at 1, fold) or standing (0, stand). `nebi up`,
+`nebi tools status` and `nebi tools tap` take it as `--posture` and ask for it at a terminal, and the connection dialog of the
+cockpit asks at every connect, pre-selected from the latch entry of the robot with its age and source. The first heartbeat
+carries the answer as bit 59 (`latch_source` is `answer`), and nebi saves it as the entry of the robot when the robot has a
+key. With no answer and no terminal, nothing is asked: bit 59 comes from the latch, as before, and the command and the
+cockpit warn that nobody said where the robot is. A wrong answer is not refused, and the warning of the first posture report
+says so when it differs. What an LZ100 does with the first heartbeat is not checked
+([issue 10](https://github.com/mmaudet/nebi/issues/10)) (`latch.py`, `first_heartbeat.py`, `nebi_cli/posture.py`,
+`routes_connection.py`, `docs/protocol/joystick-word.md`).
 
 **Dead-man**:
 The five independent layers of the joystick path that stop the robot when its controller falls silent. The cockpit

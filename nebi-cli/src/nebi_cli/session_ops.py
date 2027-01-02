@@ -8,9 +8,10 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from nebi_cli import spec as S
-from nebi_cli.errors import AgentError
+from nebi_cli.errors import AgentError, bad_arg
 from nebi_cli.extensions import extension_report
 from nebi_cli.motion import neutral
+from nebi_cli.posture import SAY_IT
 from nebi_cli.registry import Args, CommandGroup, command
 from nebi_cli.safety_ops import robot_paused
 from nebi_cli.util import warn_once
@@ -89,14 +90,17 @@ class SessionCommands(CommandGroup):
     async def connect(self, a: Args) -> dict[str, Any]:
         sim, host, flow = bool(a.get("sim")), a.get("host") or "", a.get("flow") or ""
         iface = a.get("interface") or ""
+        posture = a.get("posture")  # the answer to "is Nebi seated or standing?", or None: the CLI asked, or was told
+        if posture not in (None, "seated", "standing"):
+            raise bad_arg(f"`posture` is seated or standing, not {posture!r}.", hint="nebi up --posture seated | standing")
         if sim:
-            body = ConnectionSwitchBody(mode="simulator")
+            body = ConnectionSwitchBody(mode="simulator", posture=posture)
             target = "sim"
         elif host:
-            body = ConnectionSwitchBody(mode="robot", host=host, bind_interface=iface)
+            body = ConnectionSwitchBody(mode="robot", host=host, bind_interface=iface, posture=posture)
             target = f"host:{host}"
         elif flow:
-            body = ConnectionSwitchBody(mode=flow, flow=flow, bind_interface=iface)
+            body = ConnectionSwitchBody(mode=flow, flow=flow, bind_interface=iface, posture=posture)
             target = f"flow:{flow}"
         else:
             raise AgentError("NO_TARGET", "Say what to connect to.", hint="nebi up --sim | --host <ip> | --flow auto", exit_code=S.EXIT_USAGE)
@@ -104,6 +108,12 @@ class SessionCommands(CommandGroup):
         carried_source = self._carried_source_reply(a)
         c = self.manager.client
         if c is not None and c.connected and self.target == target and not a.get("reconnect"):
+            if posture:  # the answer is bit 59 of a first heartbeat, and this session sent its own long ago
+                warn_once(
+                    a["_warnings"],
+                    f"--posture {posture} ignored: the session to {target} is up already, and its first heartbeat was sent. "
+                    "`nebi up --reconnect --posture ...` makes a new session that carries it.",
+                )
             # The session is not a new one: its first heartbeat and its warning were in the reply of the call that made it
             return {
                 "target": target,
@@ -117,8 +127,17 @@ class SessionCommands(CommandGroup):
         await self.manager.switch_connection(body)
         await asyncio.sleep(CONNECT_SETTLE_S)
         self._warn_of_first_report(a)
+        unanswered = self.manager.unanswered_posture_warning(body, say_it=SAY_IT)  # None for an answer and for the simulator
+        if unanswered:
+            warn_once(a["_warnings"], unanswered)
         self.events.emit("connected", target=target)
-        return {"target": target, "already_connected": False, **carried_source, **self._status_core()}
+        return {
+            "target": target,
+            "already_connected": False,
+            **carried_source,
+            **self._status_core(),
+            "posture_warning": unanswered,
+        }
 
     @command("disconnect")
     async def disconnect(self, a: Args) -> dict[str, Any]:

@@ -94,6 +94,19 @@ heartbeat, which nobody has checked on an LZ100 ([issue 10](https://github.com/m
 the heartbeat, so it does not replace the precondition. The `nebi up` that makes a session, and `nebi status`, give the same
 facts and the warning (`first_heartbeat`, `first_report_warning`).
 
+To put the guess out of the first heartbeat, say where the robot is. `nebi up`, `nebi tools status` and `nebi tools tap` take
+`--posture seated` or `--posture standing`: bit 59 of the first heartbeat and of the joystick state is then your answer
+(seated 1, standing 0), the line on stderr says `the answer of the person who connected`, and nebi saves the answer as the last
+value that it sent to this robot, so that a reconnect of the same process starts from it. Without the flag, on a terminal, each
+asks the same question on stderr, pre-filled from the latch with its age and where it comes from, and Enter keeps it; where the
+latch has no entry to pre-fill, you have to say it. Without the flag and without a terminal, which is how a script or an agent
+runs them, nothing is asked and nothing is guessed: they keep the latch as before and warn, on stderr and in the reply
+(`warnings` and `posture_warning` for `nebi up`, `posture_warning` in the report of the two tools). The `nebi up` that another
+command makes when the daemon is not running asks and warns the same way. A session that is up already keeps its first
+heartbeat, so `--posture` without `--reconnect` says that it is ignored. `nebi up --sim` asks nothing, since the simulator is no
+robot, and `nebi setup-wifi` is not covered. A wrong answer is not refused: the warning of the first posture report appears when
+it differs. What an LZ100 does with the first heartbeat is not checked ([issue 10](https://github.com/mmaudet/nebi/issues/10)).
+
 The recording settles the six points of https://github.com/mmaudet/nebi/issues/75 that depend on what an LZ100 sends: the
 unit of a box, the kind flag (only with an animal in view), the function status, the recording version, the severity of a
 fault (only if a fault is active) and the lost entry (only if the robot keeps one while nothing is selected). After

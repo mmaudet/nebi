@@ -53,6 +53,15 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
             Arg("interface", "str", "Bind robot sockets to this OS interface (e.g. en7)."),
             Arg("reconnect", "bool", "Force a fresh connection even if already connected to the same target."),
             Arg(
+                "posture",
+                "str",
+                "Whether Nebi is seated or standing right now. The first heartbeat of the session carries it as bit 59 "
+                "(seated 1, standing 0), and nebi then saves it as the last value that it sent to this robot. Without it, "
+                "`nebi up` asks at a terminal, pre-filled from that last value, and without a terminal it keeps that value "
+                "and warns. Not asked for --sim.",
+                choices=("seated", "standing"),
+            ),
+            Arg(
                 "carried_source",
                 "bool",
                 "Turn on nebi's own carried-state source: it tells from the robot's pitch, roll and speed when the robot is "
@@ -71,6 +80,7 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         (
             "nebi up --sim",
             "nebi up --host 192.0.2.10",
+            "nebi up --host 192.0.2.10 --posture seated    # the robot is folded now: bit 59 of the first heartbeat is 1",
             "nebi up --flow auto",
             "nebi up            # reuse the last target, and the choice of --carried-source",
             "nebi up --sim --carried-source",
@@ -85,7 +95,14 @@ CORE_COMMANDS: tuple[Cmd, ...] = (
         "differs from it, `warnings` and `first_report_warning` say so (safety rule 9 of `nebi guide`), and that only helps if a "
         "robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100 "
         "(https://github.com/mmaudet/nebi/issues/10). A later `nebi up` of the same session does not repeat them, and "
-        "`nebi status` gives them.",
+        "`nebi status` gives them. "
+        "That first heartbeat carries the answer to `--posture` as bit 59 when there is one (`latch_source` is `answer`). "
+        "Without it, `nebi up` asks at a terminal, pre-filled from the last value that nebi sent to this robot with its age, "
+        "and without a terminal it keeps that value and says so in `warnings` and `posture_warning`, and on stderr: a robot "
+        "that is not where that value says may be stood up or folded by the connect, which nobody has checked on an LZ100 "
+        "(https://github.com/mmaudet/nebi/issues/10). The `nebi up` that other commands run on their own asks and warns the "
+        "same way. A session that is up already keeps its first heartbeat, so `--posture` with no `--reconnect` is ignored, "
+        "and says so. The simulator is no robot: `--sim` asks nothing and warns of nothing.",
         local=True,
         timeout_s=90.0,
     ),

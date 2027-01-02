@@ -39,6 +39,7 @@ from nebi.catalog.registry import CATALOG
 from nebi.catalog.topics import TOPICS
 from nebi.client import AsyncNebiClient
 from nebi.exceptions import NebiHandshakeError
+from nebi.latch import PostureAnswer
 from nebi.md_ts import MdTsIdentityStore
 from nebi.simulator import MockNebiRobot
 from nebi.transport.ucp import UcpEndpointSession
@@ -748,6 +749,12 @@ def test_the_tool_is_listed_and_its_help_says_what_it_sends_what_it_settles_and_
         "the robot may have been changed outside nebi, or bit 59 was a guess that nebi had no entry of its own for. The report "
         "has both. It changes no bit. The warning only helps if a robot reports its posture before it acts on the first "
         "heartbeat, which nobody has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10).",
+        # what it asks (issue 124)
+        "--posture seated|standing says where the robot is, and bit 59 of the heartbeats is then your answer (seated 1, standing "
+        "0), saved as the last value that nebi sent to this robot. Without it, on a terminal, the command asks, pre-filled from "
+        "the latch with its age; without a terminal it keeps the latch and warns, on stderr and as posture_warning in the "
+        "report. A wrong answer is not refused: the warning of the first posture report says so. What an LZ100 does with the "
+        "first heartbeat is not checked (https://github.com/mmaudet/nebi/issues/10).",
         # the six points of issue 75 that depend on what an LZ100 sends, each with its condition
         "the unit of a box",
         "the kind flag (only with an animal in view)",
@@ -787,6 +794,20 @@ def test_the_docstring_says_what_it_sends_what_it_settles_and_what_it_cannot() -
         "It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an "
         "LZ100 (https://github.com/mmaudet/nebi/issues/10)",
         "the simulator obeys the first heartbeat before its first report reaches the client",
+        # what it asks (issue 124)
+        "What it asks. Bit 59 of that first heartbeat is a guess until somebody says where the robot is, so the command asks, "
+        "as `nebi up` does (`nebi_cli.posture`): is Nebi seated or standing right now? `--posture seated` or "
+        "`--posture standing` answers it.",
+        "the line on stderr says `the answer of the person who connected`, and nebi saves the answer as the last value that it "
+        "sent to this robot",
+        "With a right answer the heartbeats change nothing on the simulator, whatever the latch said and whatever changed the "
+        "robot since (`tests/test_tools_tap.py`); what an LZ100 does with the first heartbeat is not checked (issue 10 above)",
+        "Without the flag, on a terminal, the command asks on stderr and reads the answer from stdin, pre-filled from the latch "
+        "with its age and where it comes from, and Enter keeps it",
+        "Without the flag and without a terminal, which is how a script runs it, it keeps the latch as before and warns: on "
+        "stderr, and as `posture_warning` in the report",
+        "A wrong answer is not refused: the warning of the first posture report says so when it differs",
+        "The answer changes bit 59 of the heartbeats and nothing else: the command still sends no frame of the motion layer.",
         "2026-11-16",
         "2026-11-17",
         "bytes` field is in hex (the first 256 bytes of a longer one",
@@ -842,6 +863,8 @@ def test_the_readme_lists_every_local_tool_and_says_what_the_tap_sends_what_it_s
         "It only helps if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an "
         "LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10))",
         "so it does not replace the precondition",
+        # what it asks (issue 124)
+        "`nebi up`, `nebi tools status` and `nebi tools tap` take `--posture seated` or `--posture standing`",
     ):
         assert phrase in readme, phrase
 
@@ -862,11 +885,15 @@ def test_the_readme_lists_every_local_tool_and_says_what_the_tap_sends_what_it_s
 # `docs/protocol/passive-recording.md`.
 
 
-async def tap_session(sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch) -> tuple[list[int], list[JoystickState]]:
+async def tap_session(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch, posture: PostureAnswer | None = None
+) -> tuple[list[int], list[JoystickState]]:
     """A recording of 1 s on `sim`: the frames that the motion layer sent (none, for a tap session) and the words that the
-    simulator received (those of the transport's heartbeats)."""
+    simulator received (those of the transport's heartbeats). `posture` is the answer of the person who connected, if there is
+    one (issue 124): bit 59 of the heartbeats is then the answer, and not what the latch says."""
     words = watch_joystick_words(sim, monkeypatch)
     robot = AsyncNebiClient(**sim.client_kwargs(), auto_reconnect=False)
+    robot.note_posture_answer(posture)
     frames = watch_motion_frames(robot, monkeypatch)
     await tap.record(robot, io.StringIO(), duration=1.0)
     return frames, words
@@ -950,3 +977,90 @@ async def test_known_hazard_a_pause_that_another_controller_set_is_released_by_a
     assert frames == []
     assert words and not any(word.estop for word in words)
     assert not sim.paused  # released
+
+
+# --- the answer of the person who connected (issue 124) ------------------------------------------------------------------------
+#
+# The hazards above come from bit 59 being a guess: the latch says what nebi last sent, not where the robot is. A person who looks
+# at the robot says it, and the heartbeats carry the answer whatever the latch says: the robot stays where it is. Cases A and B
+# are the hazards with the right answer, and C and D are the control: the latch is right, so the matching answer changes nothing.
+# This is the simulator, which takes the first word of a session as a baseline and then obeys each edge of bit 59. What an LZ100
+# does with the first heartbeat is not checked (https://github.com/mmaudet/nebi/issues/10).
+
+ANSWERS = [
+    pytest.param(True, False, PostureAnswer.SEATED, True, id="A: the app folded the robot, the latch says standing, seated"),
+    pytest.param(False, True, PostureAnswer.STANDING, False, id="B: the app stood the robot up, the latch says folded, standing"),
+    pytest.param(False, False, PostureAnswer.STANDING, False, id="C: the robot stands, the latch says standing, standing"),
+    pytest.param(True, True, PostureAnswer.SEATED, True, id="D: the robot is folded, the latch says folded, seated"),
+]
+
+
+def put_the_robot_where_the_app_left_it(sim: MockNebiRobot, *, folded: bool) -> RobotPostureState:
+    """The app's first word is a baseline (standing), and a second one folds the robot, as in the hazards above."""
+    sim.apply_joystick_state(JoystickState(stand_up_fold=False), from_ucp_wire=True)
+    if folded:
+        sim.apply_joystick_state(JoystickState(stand_up_fold=True), from_ucp_wire=True)
+    where = RobotPostureState.FOLDED if folded else RobotPostureState.BALANCING
+    assert sim.posture_state == where
+    return where
+
+
+@pytest.mark.parametrize(("folded", "latch", "answer", "bit"), ANSWERS)
+async def test_the_answer_is_bit_59_of_every_heartbeat_whatever_the_latch_says_and_the_robot_stays_where_it_is(
+    sim: MockNebiRobot, monkeypatch: pytest.MonkeyPatch, folded: bool, latch: bool, answer: PostureAnswer, bit: bool
+) -> None:
+    latch_file = give_the_simulator_a_latch(monkeypatch, stand_up_fold=latch)
+    where = put_the_robot_where_the_app_left_it(sim, folded=folded)
+
+    frames, words = await tap_session(sim, monkeypatch, answer)
+
+    assert frames == []  # the answer is bit 59 of the transport's heartbeats, not a frame of the motion layer
+    assert words and all(is_the_hold_word(word, latch=bit) for word in words)
+    assert words[0].stand_up_fold is bit  # the first heartbeat
+    assert sim.posture_state == where
+    assert json.loads(latch_file.read_text())["robots"][LATCH_KEY]["stand_up_fold"] is bit  # the answer is the latch entry now
+
+
+@pytest.mark.parametrize(("folded", "latch", "answer", "bit"), ANSWERS)
+async def test_nebi_tools_tap_with_the_flag_keeps_the_robot_where_it_is_and_says_that_the_answer_was_given(
+    on_the_simulator: MockNebiRobot,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    folded: bool,
+    latch: bool,
+    answer: PostureAnswer,
+    bit: bool,
+) -> None:
+    give_the_simulator_a_latch(monkeypatch, stand_up_fold=latch)
+    where = put_the_robot_where_the_app_left_it(on_the_simulator, folded=folded)
+    words = watch_joystick_words(on_the_simulator, monkeypatch)
+
+    code, report, said = await tap_command(
+        capsys, "--duration", "1", "-o", str(tmp_path / "rec.jsonl"), "--posture", answer.value
+    )
+
+    assert code == 0 and report is not None
+    assert words and all(is_the_hold_word(word, latch=bit) for word in words)
+    assert on_the_simulator.posture_state == where
+    facts = report["first_heartbeat"]
+    assert (facts["bit_59"], facts["latch_source"]) == (int(bit), "answer")
+    assert report["first_report_warning"] is None and report["posture_warning"] is None  # a right answer: nothing to warn of
+    assert f"the answer of the person who connected ({answer.value})" in said and "Nobody said" not in said
+
+
+async def test_known_hazard_without_the_flag_or_a_terminal_the_command_stands_up_a_robot_that_the_app_folded_and_says_so(
+    on_the_simulator: MockNebiRobot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Case A without the answer, which is how a script runs the command: it behaves as before (the latch says standing, so the
+    heartbeats carry 0 and stand the folded robot up), and the warning says that nobody said where the robot is."""
+    give_the_simulator_a_latch(monkeypatch, stand_up_fold=False)
+    put_the_robot_where_the_app_left_it(on_the_simulator, folded=True)
+
+    code, report, said = await tap_command(capsys, "--duration", "1", "-o", str(tmp_path / "rec.jsonl"))
+
+    assert code == 0 and report is not None
+    assert on_the_simulator.posture_state == RobotPostureState.BALANCING  # stood up, as before
+    assert (report["first_heartbeat"]["bit_59"], report["first_heartbeat"]["latch_source"]) == (0, "own")
+    assert report["posture_warning"].startswith("Nobody said whether the robot is seated or standing, so the first heartbeat to ")
+    assert f"warning: {report['posture_warning']}" in said

@@ -1,6 +1,7 @@
 """`nebi tools tap`: record what the robot sends by itself. It sends no command of its own, but its session is like any other.
 
-    nebi tools tap [--duration SECONDS] [--output FILE] [the connection options of `nebi tools status`, except --flow]
+    nebi tools tap [--duration SECONDS] [--output FILE] [--posture seated|standing]
+                   [the connection options of `nebi tools status`, except --flow]
 
 It connects as `nebi tools status` does, over the direct link, with no joystick stream and no video, and writes one JSON line for
 every message that the robot publishes and that nebi lists:
@@ -48,6 +49,20 @@ that bit 59 was a guess, because nebi had no entry of its own for this robot. It
 if a robot reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100
 (https://github.com/mmaudet/nebi/issues/10): the simulator obeys the first heartbeat before its first report reaches the client,
 so there the report agrees with it, unless something that sends no joystick word changed the robot.
+
+What it asks. Bit 59 of that first heartbeat is a guess until somebody says where the robot is, so the command asks, as `nebi up`
+does (`nebi_cli.posture`): is Nebi seated or standing right now? `--posture seated` or `--posture standing` answers it. The
+heartbeats then carry 1 (seated) or 0 (standing) as bit 59, the line on stderr says `the answer of the person who connected`,
+and nebi saves the answer as the last value that it sent to this robot, which a reconnect of the same process starts from. With a
+right answer the heartbeats change nothing on the simulator, whatever the latch said and whatever changed the robot since
+(`tests/test_tools_tap.py`); what an LZ100 does with the first heartbeat is not checked (issue 10 above). Without the flag, on a
+terminal, the command asks on stderr and reads the answer from stdin, pre-filled from the latch with its age and where it comes
+from, and Enter keeps it; where the latch has no entry to pre-fill, the person has to say it. Without the flag and without a
+terminal, which is how a script runs it, it keeps the latch as before and warns: on stderr, and as `posture_warning` in the
+report, with the value that the first heartbeat carried, where it came from, and that a robot that is not where that says may be
+stood up or folded by it (not checked on an LZ100). A wrong answer is not refused: the warning of the first posture report says
+so when it differs, and the report has the same facts. The answer changes bit 59 of the heartbeats and nothing else: the
+command still sends no frame of the motion layer.
 
 What the recording can settle, if the protocol is followed: the six points of https://github.com/mmaudet/nebi/issues/75 that
 depend on what an LZ100 sends.
@@ -101,6 +116,7 @@ from google.protobuf.message import Message
 
 from nebi.client import AsyncNebiClient
 from nebi.types import ConnectionStage
+from nebi_cli import posture
 from nebi_cli.settings import CACHE_DIR
 
 DEFAULT_DURATION_S = 600.0
@@ -138,6 +154,15 @@ it (the official app, a button), connecting can stand it up, fold it or
 release the pause. Seen on the simulator, not checked on an LZ100. Read the
 protocol, which starts with a precondition, before you run it:
 {NOTE_URL}
+
+--posture seated|standing says where the robot is, and bit 59 of the
+heartbeats is then your answer (seated 1, standing 0), saved as the last value
+that nebi sent to this robot. Without it, on a terminal, the command asks,
+pre-filled from the latch with its age; without a terminal it keeps the latch
+and warns, on stderr and as posture_warning in the report. A wrong answer is
+not refused: the warning of the first posture report says so. What an LZ100
+does with the first heartbeat is not checked
+(https://github.com/mmaudet/nebi/issues/10).
 
 It prints the line of that first heartbeat on stderr: bits 59 and 58 as sent,
 and where each comes from (the latch entry of this robot and its age, another
@@ -265,6 +290,9 @@ class TapResult:
     # first posture report gave rise to, if it did. None when no heartbeat was sent.
     first_heartbeat: dict[str, Any] | None = None
     first_report_warning: str | None = None
+    # The warning of a session that opened with no answer to "is Nebi seated or standing?" (`nebi_cli.posture.warn`): the latch
+    # gave bit 59, and this says which value and where it came from. None when the command had an answer.
+    posture_warning: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -283,7 +311,11 @@ class TapResult:
             "received": self.counts,
             "sent": self.sent,
             **(
-                {"first_heartbeat": self.first_heartbeat, "first_report_warning": self.first_report_warning}
+                {
+                    "first_heartbeat": self.first_heartbeat,
+                    "first_report_warning": self.first_report_warning,
+                    "posture_warning": self.posture_warning,
+                }
                 if self.first_heartbeat is not None
                 else {}
             ),
@@ -322,9 +354,11 @@ async def record(
         client.add_publish_listener(lambda topic, _message: sent.update([topic])),
     ]
     waiting: list[asyncio.Future[Any]] = []
+    unanswered: str | None = None
     try:
         await client.connect(start_joystick_stream=False, auto_start_video=False)
         connected = time.monotonic()
+        unanswered = posture.warn(client.first_heartbeat)  # said at once: the first heartbeat is sent, and the recording starts
         forget.append(client.add_stage_listener(lambda stage, detail, _error: _on_stage(stage, detail, end)))
         if not client.connected:
             end(Stopped.LINK_LOST, "the link was lost as the connection was made")
@@ -356,6 +390,7 @@ async def record(
         dict(sorted(sent.items())),
         facts.to_dict() if facts is not None else None,
         client.first_report_warning,
+        unanswered,
     )
 
 

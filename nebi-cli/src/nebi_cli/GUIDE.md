@@ -64,7 +64,13 @@ gimbal camera, onboard person/pet detection, LED eyes, a speaker and a charging 
 9. Between two nebi sessions, nothing else should move or pause the robot: not the official app, not a button of the robot or
    of its remote. A new session starts with a heartbeat that carries the stand or fold value that nebi last sent to this robot,
    and no pause, so if something changed the robot meanwhile, the next connect can stand it up, fold it or release the pause
-   (not checked on an LZ100, [issue 10](https://github.com/mmaudet/nebi/issues/10)). The `nebi up` that makes a session, and
+   (not checked on an LZ100, [issue 10](https://github.com/mmaudet/nebi/issues/10)). If a person can tell you whether the
+   robot is seated or standing, pass it: `nebi up --posture seated` or `--posture standing` makes bit 59 of the first heartbeat
+   that answer (`latch_source` is `answer`), and nebi saves it as the last value that it sent to this robot. On a terminal,
+   `nebi up` asks, pre-filled from that value and its age. Without the flag and without a terminal, which is how you run it,
+   nothing is asked and nothing is guessed: it keeps that value and says so in `warnings` and `posture_warning`, and so does
+   the `nebi up` that another command runs when the daemon is not running. A session that is up already keeps its first
+   heartbeat (`--reconnect` makes a new one), and `--sim` asks nothing. The `nebi up` that makes a session, and
    `nebi status`, give what that heartbeat carried as `first_heartbeat`: `bit_59`, `bit_58`, and where bit 59 comes from
    (`latch_source`, `latch_entry`, `latch_age_s`). When the robot's first posture report differs from it (folded with bit 59 at
    0, standing with it at 1), `warnings` and `first_report_warning` name both values: the robot is not where nebi left it, or

@@ -34,6 +34,7 @@ from nebi_cli.daemon import create_agent_app
 KEY = "robot-under-test"
 NEW_SESSION = "bit 58 at 0 (not paused), a new session starts with no pause"
 KEYLESS = "bit 59 at 0 (stand), no latch is kept for a loopback address or the simulator, so it starts at 0"
+NOBODY_SAID = "Nobody said whether the robot is seated or standing"  # the warning of a session that nobody answered for
 OTHER_ROBOT = "192.0.2.20"  # a documentation address (RFC 5737)
 WARNING = (
     "The first posture report of this session from 127.0.0.1:{port} says {report}, but the heartbeats carried bit 59 at {bit} "
@@ -112,7 +113,9 @@ def heartbeat_lines(stderr: list[str]) -> list[str]:
 
 
 def warnings(stderr: list[str]) -> list[str]:
-    return [line for line in stderr if line.startswith("[nebi] warning: ")]
+    """The warnings of a first posture report that differs. These tests give no answer to "is Nebi seated or standing?", so each
+    command also warns of that: it is left out here, and `test_posture_answer.py` pins it."""
+    return [line for line in stderr if line.startswith("[nebi] warning: ") and NOBODY_SAID not in line]
 
 
 # --- nebi tools status ------------------------------------------------------------------------------------------------------

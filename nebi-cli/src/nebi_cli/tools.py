@@ -31,10 +31,11 @@ from nebi.ble import NebiBleClient
 from nebi.client import AsyncNebiClient
 from nebi.exceptions import NebiError
 from nebi.first_heartbeat import shown_on_stderr
+from nebi.latch import PostureAnswer
 from nebi.md_ts import DEFAULT_IDENTITY_STORE
 from nebi.network import discover_robots, get_current_wifi_ssid, list_network_interfaces
 from nebi.types import SOFTAP_HOST, ConnectionStage
-from nebi_cli import tap
+from nebi_cli import posture, tap
 
 FLOW_CHOICES = ["direct", "auto", "lan_sta", "usb_ncm", "softap", "ble_bootstrap"]
 BUTTON_PROMPT = ">>> ACTION REQUIRED: {} <<<"
@@ -102,9 +103,22 @@ def _add_link_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--media-port", type=int, default=8084)
 
 
+def _add_posture_option(parser: argparse.ArgumentParser) -> None:
+    """`--posture`: the answer to "is Nebi seated or standing right now?". `nebi_cli.posture` says what happens without it."""
+    parser.add_argument(
+        "--posture",
+        choices=[answer.value for answer in PostureAnswer],
+        default=None,
+        help="Whether Nebi is seated or standing right now: the first heartbeat carries it as bit 59 (seated 1, standing 0) and "
+        "nebi saves it as the last value that it sent to this robot. Without it, the command asks at a terminal, pre-filled from "
+        "that last value, and without a terminal it keeps that value and warns",
+    )
+
+
 def _direct_client(args: argparse.Namespace, **kwargs: Any) -> AsyncNebiClient:
-    """The client for the link options: it connects over UDP to the address of `--robot-ip` and joins no network."""
-    return AsyncNebiClient(
+    """The client for the link options: it connects over UDP to the address of `--robot-ip` and joins no network. It carries the
+    answer of `--posture`, or of the question, for the first heartbeat of its session (`args.posture_answer`)."""
+    client = AsyncNebiClient(
         host=args.robot_ip or SOFTAP_HOST,
         ucp_port=args.ucp_port,
         config_port=args.config_port,
@@ -112,6 +126,8 @@ def _direct_client(args: argparse.Namespace, **kwargs: Any) -> AsyncNebiClient:
         bind_interface=args.interface or None,
         **kwargs,
     )
+    client.note_posture_answer(getattr(args, "posture_answer", None))
+    return client
 
 
 async def _run_status(args: argparse.Namespace) -> None:
@@ -120,21 +136,24 @@ async def _run_status(args: argparse.Namespace) -> None:
             args.flow,
             host=args.robot_ip or None,
             bind_interface=args.interface or None,
+            posture=getattr(args, "posture_answer", None),
         )
     else:
         robot = _direct_client(args)
         await robot.connect(start_joystick_stream=False, auto_start_video=False)
 
     try:
+        facts = robot.first_heartbeat  # what the first heartbeat of the session carried: the same line is on stderr
+        unanswered = posture.warn(facts)  # no answer: the latch was kept, and this says so, here and on stderr
         ping = await robot.system.ping()
         await asyncio.sleep(0.35)
-        facts = robot.first_heartbeat  # what the first heartbeat of the session carried: the same line is on stderr
         _print_json(
             {
                 "ping": ping,
                 "telemetry": robot.telemetry.to_dict(),
                 "first_heartbeat": facts.to_dict() if facts is not None else None,
                 "first_report_warning": robot.first_report_warning,
+                "posture_warning": unanswered,
             }
         )
     finally:
@@ -287,13 +306,18 @@ def _seconds(text: str) -> float:
 
 
 def _async(
-    fn: Callable[[argparse.Namespace], Any], *, show_first_heartbeat: bool = False
+    fn: Callable[[argparse.Namespace], Any], *, show_first_heartbeat: bool = False, asks_posture: bool = False
 ) -> Callable[[argparse.Namespace], None]:
     """The command as the parser runs it. With `show_first_heartbeat`, it also prints on stderr the line of each session that it
-    opens (the bits of the first heartbeat and where they come from), and the warning of a first posture report that disagrees."""
+    opens (the bits of the first heartbeat and where they come from), and the warning of a first posture report that disagrees.
+    With `asks_posture`, the command has `--posture`: before anything connects, the answer to "is Nebi seated or standing right
+    now?" is the flag, or what the person says at a terminal, or none, and `args.posture_answer` holds it for the client
+    (`nebi_cli.posture.choose`)."""
 
     def run(args: argparse.Namespace) -> None:
         with shown_on_stderr("[nebi] ") if show_first_heartbeat else contextlib.nullcontext():
+            if asks_posture:
+                args.posture_answer = posture.choose(args.posture, host=args.robot_ip, flow=getattr(args, "flow", ""))
             asyncio.run(fn(args))
 
     return run
@@ -314,7 +338,8 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
     p_stat = sub.add_parser("status", help="Connect to a Nebi robot via any local flow and print JSON telemetry")
     p_stat.add_argument("--flow", default="direct", choices=FLOW_CHOICES)
     _add_link_options(p_stat)
-    p_stat.set_defaults(func=_async(_run_status, show_first_heartbeat=True))
+    _add_posture_option(p_stat)
+    p_stat.set_defaults(func=_async(_run_status, show_first_heartbeat=True, asks_posture=True))
 
     p_tap = sub.add_parser(
         "tap",
@@ -338,7 +363,8 @@ def build_parser(prog: str = "nebi tools") -> argparse.ArgumentParser:
         help="The file to write: new, readable by you only, never replacing another (default: taps/ in ~/.cache/pynebi)",
     )
     _add_link_options(p_tap)
-    p_tap.set_defaults(func=_async(_run_tap, show_first_heartbeat=True))
+    _add_posture_option(p_tap)
+    p_tap.set_defaults(func=_async(_run_tap, show_first_heartbeat=True, asks_posture=True))
 
     p_disc = sub.add_parser("discover", help="Scan USB-NCM, Home Wi-Fi LAN, SoftAP, and BLE for Nebi robots")
     p_disc.add_argument("--timeout", type=float, default=2.0)

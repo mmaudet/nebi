@@ -23,6 +23,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from nebi_cli import posture
 from nebi_cli import spec as S
 from nebi_cli.errors import AgentError
 from nebi_cli.extensions import ensure_agent_spec, extension_guides
@@ -149,8 +150,36 @@ def _target_args(target: dict[str, Any]) -> dict[str, Any]:
     return {k: target.get(k) for k in ("sim", "host", "flow", "interface") if target.get(k)}
 
 
+def _session_is_up(port: int, target: dict[str, Any]) -> bool:
+    """Whether the daemon has a session to `target`: a `connect` to it makes no new one, so its first heartbeat is long sent."""
+    if not daemon_alive(port):
+        return False
+    result = call(port, "status", {}, timeout=10.0).get("result") or {}
+    label = "sim" if target.get("sim") else f"host:{target['host']}" if target.get("host") else f"flow:{target.get('flow')}"
+    return bool(result.get("connected")) and result.get("target") == label  # `SessionCommands.target`
+
+
+def _posture_answer(port: int, target: dict[str, Any], flag: str | None = None, *, reconnect: bool = False) -> str | None:
+    """The answer to "is Nebi seated or standing?" that the `connect` to `target` carries: the flag, else what the person says at
+    a terminal (pre-filled from the latch), else None, and the daemon then keeps the latch and warns (`nebi_cli.posture`). The
+    simulator is no robot, and a session that is up already keeps its first heartbeat: nothing is asked for either."""
+    if flag or target.get("sim"):
+        return flag or None
+    if not posture.at_a_terminal() or (not reconnect and _session_is_up(port, target)):
+        return None
+    answer = posture.choose(None, host=str(target.get("host") or ""), flow=str(target.get("flow") or ""))
+    return answer.value if answer else None
+
+
+def _say_posture_warning(env: dict[str, Any]) -> None:
+    """The warning of a connect that had no answer, on stderr: it is `posture_warning` in the reply of the daemon."""
+    if text := (env.get("result") or {}).get("posture_warning"):
+        print(f"[nebi] warning: {text}", file=sys.stderr, flush=True)
+
+
 def ensure_daemon(port: int, warnings: list[str]) -> None:
-    """Make sure a daemon is running; auto-`up` with the saved target if it is not."""
+    """Make sure a daemon is running; auto-`up` with the saved target if it is not. The session that this makes asks "is Nebi
+    seated or standing?" at a terminal, and warns without one, as `nebi up` does."""
     if daemon_alive(port):
         return
     cfg = load_config()
@@ -162,11 +191,14 @@ def ensure_daemon(port: int, warnings: list[str]) -> None:
             hint="Run `nebi up --sim` (simulator) or `nebi up --host <robot-ip>` / `nebi up --flow auto`; `nebi discover` finds robots.",
             exit_code=S.EXIT_UNAVAILABLE,
         )
-    spawn_daemon(port)
     args = _target_args(target)
+    answer = _posture_answer(port, target)  # before the daemon starts: nothing is left behind if the person gives up
+    spawn_daemon(port)
     carried_source = bool(cfg.get("carried_source"))  # saved by `nebi up --carried-source`
     if carried_source:
         args["carried_source"] = True
+    if answer:
+        args["posture"] = answer
     env = call(port, "connect", args, timeout=90.0)
     if not env.get("ok"):
         err = env.get("error") or {}
@@ -178,6 +210,9 @@ def ensure_daemon(port: int, warnings: list[str]) -> None:
         )
     with_source = " with nebi's carried-state source (saved)" if carried_source else ""
     warnings.append(f"Daemon was not running; auto-started it and connected to saved target {_target_args(target)}{with_source}.")
+    if unanswered := (env.get("result") or {}).get("posture_warning"):  # the session was made without an answer
+        warnings.append(unanswered)
+        _say_posture_warning(env)
 
 
 # =============================================================================== argv parsing
@@ -300,6 +335,7 @@ def overview_text() -> str:
         "  nebi setup-wifi | pair-ble | sim    nebi tools status | discover | say | tap",
         "  nebi tools tap records what the robot sends by itself. It sends no command of its own, but connecting can stand up,",
         "  fold or unpause a robot that something else changed since nebi last sent to it: read `nebi tools tap --help`",
+        "  nebi up, nebi tools status and nebi tools tap take --posture seated|standing, and ask at a terminal without it",
     ]
     return "\n".join(lines)
 
@@ -343,13 +379,19 @@ def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, 
                 exit_code=S.EXIT_USAGE,
             )
         target = cfg["target"]
+    reconnect = bool(getattr(ns, "reconnect", False))
+    # The answer is never saved: each connect asks. It comes before the daemon starts, so that nothing is left behind if the
+    # person gives up.
+    answer = _posture_answer(port, target, getattr(ns, "posture", None), reconnect=reconnect)
     spawned = False
     if not daemon_alive(port):
         spawn_daemon(port)
         spawned = True
     args = _target_args(target)
-    if getattr(ns, "reconnect", False):
+    if reconnect:
         args["reconnect"] = True
+    if answer:
+        args["posture"] = answer
     if turn_off:
         args["carried_source"] = False  # the daemon warns when its source is on: it stays on until the daemon ends
     elif turn_on or cfg.get("carried_source"):  # the choice is saved with the target, so a bare `nebi up` keeps it
@@ -357,6 +399,7 @@ def cmd_up(ns: argparse.Namespace, port: int, warnings: list[str]) -> dict[str, 
     env = call(port, "connect", args, timeout=120.0)
     env["command"] = "up"
     if env.get("ok"):
+        _say_posture_warning(env)
         cfg["target"] = _target_args(target)
         if getattr(ns, "port", None):
             cfg["port"] = port

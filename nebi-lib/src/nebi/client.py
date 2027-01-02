@@ -49,7 +49,7 @@ from nebi.flows import FlowRequest, StageCallback, infer_flow, troubleshooting_h
 from nebi.flows import connect_flow as _run_connect_flow
 from nebi.http.clients import ConfigHttpClient, MediaHttpClient, OtaHttpClient
 from nebi.intercom import Intercom
-from nebi.latch import latch_key_for_host
+from nebi.latch import PostureAnswer, latch_key_for_host
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.network import discover_robots, resolve_interface_ip
 from nebi.onboarding import pair_ble_and_provision_home_wifi as _run_onboarding
@@ -274,6 +274,18 @@ class AsyncNebiClient:
         if session.first_heartbeat is not None:
             session.first_heartbeat = replace(session.first_heartbeat, kept_stop=state)
 
+    def note_posture_answer(self, answer: PostureAnswer | None) -> None:
+        """A program that asked the person who connects whether the robot is seated or standing tells its client the answer,
+        before the connection: bit 59 of the first heartbeat of the session, and the start of the joystick state, are then the
+        answer (`seated` is 1, fold; `standing` is 0, stand), not what the latch store gives. The answer is saved as the entry of
+        a robot that has a key, once the heartbeat is sent, so a reconnect of this client starts from it; a reconnect builds new
+        transports and a new session, which does not have the answer itself, and a robot that has no key starts it at 0 as before.
+
+        None (the default) leaves bit 59 to the store. Nothing here infers an answer, and a wrong one is not refused: the warning
+        of `first_report_warning` says so when the first posture report differs. It has no effect on a session that is up
+        already."""
+        self.ucp.session.posture_answer = answer
+
     async def switch_wifi_to_ap(self) -> dict[str, Any]:
         """Send Nebi back to its SoftAP (192.168.7.1) and reflect that in telemetry."""
         res = await self.system.switch_wifi_to_ap()
@@ -370,11 +382,14 @@ class AsyncNebiClient:
         mock_ble: BlePeripheralLink | None = None,
         on_stage: StageCallback | None = None,
         kept_stop: KeptStop | None = None,
+        posture: PostureAnswer | None = None,
     ) -> AsyncNebiClient:
         """Create and connect an `AsyncNebiClient` using any supported local flow (excluding Cloud).
 
         `kept_stop` is for a program that keeps an emergency stop for a robot out of reach: `note_kept_stop` is called on the
-        new client before it connects, so that the line of its first heartbeat says so."""
+        new client before it connects, so that the line of its first heartbeat says so. `posture` is for a program that asked
+        the person whether the robot is seated or standing: `note_posture_answer` is called on the new client before it
+        connects, so that bit 59 of its first heartbeat is the answer. With None, bit 59 comes from the latch store."""
         req = FlowRequest(
             host=host,
             bind_interface=bind_interface,
@@ -390,6 +405,7 @@ class AsyncNebiClient:
             mock_ble=mock_ble,
             on_stage=on_stage,
             kept_stop=kept_stop,
+            posture=posture,
         )
         return await _run_connect_flow(cls, flow, req)
 
@@ -681,7 +697,7 @@ class AsyncNebiClient:
         if not self._connected:
             return  # the link was lost meanwhile: no session to prepare, and a joystick stream would have no robot
         self.motion.latch_key = latch_key_for_host(self.host)
-        self.motion.reset_session_state()
+        self.motion.reset_session_state(self.ucp.session.posture_answer)  # the answer of this session, if it has one
         if self._start_joystick_cfg or self.motion.stop_asked:  # a stop that waits goes out with the frames of the stream
             await self.motion.start_joystick_stream(hz=JOYSTICK_STREAM_HZ)
 

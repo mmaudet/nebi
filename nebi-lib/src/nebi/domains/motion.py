@@ -17,7 +17,7 @@ from nebi.domains._mission import dock_refusal, refuse_dock_request, request_mis
 from nebi.domains._pause import PauseSwitch
 from nebi.domains.system import param_values
 from nebi.exceptions import NebiError, NebiRobotPausedError
-from nebi.latch import latch_for_posture, load_latch, save_latch
+from nebi.latch import PostureAnswer, latch_for_posture, load_latch, save_latch
 from nebi.types import (
     CameraSubMode,
     JoystickState,
@@ -180,8 +180,11 @@ class MotionController(DomainController):
         """No robot takes the frames, until `reset_session_state()`."""
         self._pause.session_ended()
 
-    def reset_session_state(self) -> None:
-        """Reset per-session state when establishing a new UCP session (keeps bits 58 and 59, height, gear)."""
+    def reset_session_state(self, answer: PostureAnswer | None = None) -> None:
+        """Reset per-session state when establishing a new UCP session (keeps bits 58 and 59, height, gear).
+
+        Bit 59 of the joystick state starts from the answer of the person who connected, when the session has one (it is the value
+        that its first heartbeat carried, whether or not the robot has a key in the store), and from the store otherwise."""
         self._pause.new_session()
         self._end_turn("link_lost")
         self._kinematics = None
@@ -191,7 +194,7 @@ class MotionController(DomainController):
         self._last_stunt = None
         self.joystick.lx = self.joystick.ly = self.joystick.rx = self.joystick.ry = 0.0  # never resume old motion
         self.joystick.posture = PostureCmd.HOLD
-        self.joystick.stand_up_fold = load_latch(self.latch_key)
+        self.joystick.stand_up_fold = load_latch(self.latch_key) if answer is None else answer.stand_up_fold
         self._latch_reconciled = False
 
     def neutral(self) -> int:

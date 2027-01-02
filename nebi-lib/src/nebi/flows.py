@@ -43,6 +43,7 @@ from nebi.types import (
 if TYPE_CHECKING:
     from nebi.client import AsyncNebiClient
     from nebi.first_heartbeat import KeptStop
+    from nebi.latch import PostureAnswer
     from nebi.simulator import MockNebiRobot
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,7 @@ class FlowRequest:
     mock_ble: BlePeripheralLink | None = None
     on_stage: StageCallback | None = None
     kept_stop: KeptStop | None = None
+    posture: PostureAnswer | None = None
 
     @property
     def ble_peripheral(self) -> BlePeripheralLink | None:
@@ -152,6 +154,8 @@ class FlowRequest:
             client.add_stage_listener(self.on_stage)
         if self.kept_stop is not None:  # told before the first heartbeat, so that the line of it says so
             client.note_kept_stop(self.kept_stop)
+        if self.posture is not None:  # told before the first heartbeat, which carries it as bit 59
+            client.note_posture_answer(self.posture)
         return client
 
 

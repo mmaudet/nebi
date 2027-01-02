@@ -272,7 +272,7 @@ def test_read_latch_says_own_for_the_key_that_has_an_entry_borrowed_for_one_that
 
 
 def test_the_sources_of_a_latch_read_are_the_words_that_the_facts_and_the_json_have() -> None:
-    assert [source.value for source in LatchSource] == ["own", "borrowed", "none"]
+    assert [source.value for source in LatchSource] == ["own", "borrowed", "none", "answer"]
     assert [source.value for source in PauseSource] == ["new_session", "kept_by_client"]
     assert [state.value for state in KeptStop] == ["waiting", "sent"]
 

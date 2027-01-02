@@ -3,8 +3,10 @@
 Every UCP session of nebi opens with a heartbeat that carries a joystick word (`nebi.transport.ucp`), before nebi has read any
 posture report of the robot. Two of its bits are level bits, and nebi has to choose them without knowing the robot's state:
 
-- Bit 59, stand or fold: the last value that nebi sent to this robot, from the latch store (`nebi.latch`). With no entry for the
-  robot's key it is the entry saved last, which may be another robot's, and with no entry at all it is 0.
+- Bit 59, stand or fold: the answer of the person who connected, when a program asked them whether the robot is seated or
+  standing and told its client (`AsyncNebiClient.note_posture_answer`). Without an answer it is the last value that nebi sent to
+  this robot, from the latch store (`nebi.latch`): with no entry for the robot's key it is the entry saved last, which may be
+  another robot's, and with no entry at all it is 0. Nothing infers the answer.
 - Bit 58, the pause: 0 in a session of a new client, or 1 when the same client reconnects with its pause on.
 
 `first_heartbeat` gives these facts for one session, and `FirstHeartbeat.line` says them in one sentence: the UCP transport logs
@@ -12,6 +14,11 @@ it on the logger of this module, at INFO, each time it sends the first heartbeat
 a program that sets no logging of its own. A program that keeps an emergency stop for a robot out of reach and sends it once the
 session is up tells its client (`AsyncNebiClient.note_kept_stop`), so that the same line says it. Nothing here changes a bit or
 sends a byte.
+
+A program that asks the question offers a default from the store (`posture_default`, with the words that say where it comes
+from and how old it is), and one whose session opened without an answer warns of it (`warn_unanswered`): the first heartbeat
+carried what the latch gave, and a robot that is not where the latch says may be stood up or folded by it (not checked on an
+LZ100, see below).
 
 What the robot does with this heartbeat is not checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10): the simulator
 stands, folds or releases the pause as the bits say, and the record of two stand-ups of a real robot is in `nebi.latch`.
@@ -32,10 +39,12 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
-from nebi.latch import LatchRead, LatchSource, latch_for_posture
+from nebi.latch import LatchRead, LatchSource, PostureAnswer, latch_for_posture, latch_key_for_host, read_latch
 from nebi.types import JOY_ESTOP_BIT, JOY_STAND_FOLD_BIT
 
 logger = logging.getLogger(__name__)
+
+ISSUE_10 = "https://github.com/mmaudet/nebi/issues/10"  # what an LZ100 does with the first heartbeat is recorded there
 
 
 class PauseSource(StrEnum):
@@ -98,9 +107,18 @@ class FirstHeartbeat:
         return text
 
     def _latch_words(self) -> str:
-        if self.latch_key is None:
-            return "no latch is kept for a loopback address or the simulator, so it starts at 0"
         match self.latch_source:
+            case LatchSource.ANSWER:
+                # what it is saved as is `latch_entry`, and there is none for an address that keeps no latch
+                answer = PostureAnswer.for_latch(bool(self.bit_59))
+                if self.latch_entry is None:
+                    return (
+                        f"the answer of the person who connected ({answer}), not saved: no latch is kept for a loopback address "
+                        "or the simulator"
+                    )
+                return f"the answer of the person who connected ({answer}), saved as the entry of {self.latch_entry}"
+            case _ if self.latch_key is None:
+                return "no latch is kept for a loopback address or the simulator, so it starts at 0"
             case LatchSource.OWN:
                 return f"the last value nebi sent to {self.latch_key}{self._saved()}"
             case LatchSource.BORROWED:
@@ -189,12 +207,18 @@ def first_report_warning(facts: FirstHeartbeat, robot_state: int) -> str | None:
 
 
 def _what_it_can_mean(facts: FirstHeartbeat) -> str:
-    if facts.latch_key is None:
-        return (
-            "Nebi keeps no latch for a loopback address or the simulator, so bit 59 started at 0: a guess, not a value that nebi "
-            "sent to this robot."
-        )
     match facts.latch_source:
+        case LatchSource.ANSWER:
+            return (
+                "Bit 59 was the answer of the person who connected "
+                f"({PostureAnswer.for_latch(bool(facts.bit_59))}): the answer may have been wrong, or the robot may have changed "
+                "since it was given."
+            )
+        case _ if facts.latch_key is None:
+            return (
+                "Nebi keeps no latch for a loopback address or the simulator, so bit 59 started at 0: a guess, not a value that "
+                "nebi sent to this robot."
+            )
         case LatchSource.OWN:
             return (
                 "The robot may have been changed outside nebi since nebi last sent to it (the official app, a button of the "
@@ -210,6 +234,77 @@ def _what_it_can_mean(facts: FirstHeartbeat) -> str:
                 "Nebi had no entry for this robot, nor for any other, so bit 59 started at 0: a guess, not a value that nebi "
                 "sent to this robot."
             )
+
+
+NOT_KNOWN_YET = "the robot that answers"
+"""The key that `posture_default` asks the store for when a program does not know the address of the robot yet: one that has no
+entry, so that the store gives what it gives a robot that is new to it, and `words` name it as what it is."""
+
+
+@dataclass(frozen=True)
+class PostureDefault:
+    """What the latch store says of the robot at one address, for a program that asks the person whether it is seated or
+    standing: the answer to offer as a default, and the words that say where it comes from and how old it is."""
+
+    # The key of the robot in the store. None: no latch is kept for this address (loopback, the simulator), or it is not known
+    # yet.
+    key: str | None
+    # Where `answer` comes from: OWN, BORROWED or NONE. Never ANSWER: it is not a session.
+    source: LatchSource
+    # The key of the entry that it was read from (another robot's when borrowed). None without one.
+    entry: str | None
+    # Now minus the time that the entry was saved. None without an entry, or when it has no time.
+    age_s: float | None
+    # What to offer. None when the store has no entry to say it: nothing is guessed, and the person has to say.
+    answer: PostureAnswer | None
+    # `source`, `entry` and `age_s` in the words of the line of a first heartbeat.
+    words: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def posture_default(host: str | None, *, now: float | None = None) -> PostureDefault:
+    """What the store says of the robot at `host`, for a program that asks whether it is seated or standing.
+
+    It reads the entry that the first heartbeat of a session to `host` would carry when nobody answers (`nebi.latch.read_latch`
+    under the key of `latch_key_for_host`), and says where it comes from in the words of the line of that heartbeat. A host that
+    is None or blank is an address that is not known yet (a search of the network, Bluetooth): the entry saved last is offered,
+    as for a robot that is new to the store, and the words say that the robot may be another one. A host that keeps no latch
+    (loopback, the simulator) and a store without entries offer nothing. Nothing is read from the robot."""
+    address = (host or "").strip()
+    read = read_latch(latch_key_for_host(address or NOT_KNOWN_YET))
+    facts = first_heartbeat(read.apply(0), read, target=address, now=now)
+    return PostureDefault(
+        key=None if read.key == NOT_KNOWN_YET else read.key,
+        source=read.source,
+        entry=read.entry_key,
+        age_s=facts.latch_age_s,
+        answer=None if read.source is LatchSource.NONE else PostureAnswer.for_latch(read.stand_up_fold),
+        words=facts._latch_words(),
+    )
+
+
+def unanswered_warning(facts: FirstHeartbeat, *, say_it: str) -> str:
+    """The warning for a session that opened without an answer to "is the robot seated or standing?", and with no answer to give:
+    bit 59 of its first heartbeat is what the latch gave (`facts` say which value, and where it came from), and a robot that is
+    not where that says may be stood up or folded by it, which is not checked on an LZ100. `say_it` is how this program takes
+    an answer (its own words). The text changes no bit and sends nothing."""
+    fold = "fold" if facts.bit_59 else "stand"
+    posture = PostureAnswer.for_latch(bool(facts.bit_59))
+    return (
+        f"Nobody said whether the robot is seated or standing, so the first heartbeat to {facts.target} carried bit 59 at "
+        f"{facts.bit_59} ({fold}): {facts._latch_words()}. If the robot is not {posture} now, that heartbeat may stand it up or "
+        f"fold it (not checked on an LZ100, {ISSUE_10}). {say_it}"
+    )
+
+
+def warn_unanswered(facts: FirstHeartbeat, *, say_it: str) -> str:
+    """`unanswered_warning`, put in the log of this module at WARNING (where `shown_on_stderr` prints it, and a server's log
+    has it), and returned for the reply of the program."""
+    text = unanswered_warning(facts, say_it=say_it)
+    logger.warning("%s", text)
+    return text
 
 
 class _StderrHandler(logging.Handler):

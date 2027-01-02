@@ -31,6 +31,17 @@ class ConnectionFlow(str, Enum):
     BLE_BOOTSTRAP = "ble_bootstrap"
 
 
+def usual_host(flow: str | ConnectionFlow) -> str:
+    """The address that a flow connects to when its request names none: the hotspot's for `softap` and for `ble_bootstrap`, which
+    ends on it, and the USB-C cable's for `usb_ncm`. Empty for a flow that searches (`lan_sta`, `auto`) or has no robot."""
+    match flow.value if isinstance(flow, ConnectionFlow) else str(flow).strip().lower():
+        case ConnectionFlow.SOFTAP.value | ConnectionFlow.BLE_BOOTSTRAP.value:
+            return SOFTAP_HOST
+        case ConnectionFlow.USB_NCM.value:
+            return USB_NCM_HOST
+    return ""
+
+
 class ConnectionStage(str, Enum):
     """Fine-grained connection lifecycle & recovery stages."""
 

@@ -6,6 +6,10 @@ carry the last value we sent to THAT robot, or a reconnect can stand a folded ro
 
 Keyed by robot host. key=None (simulator / loopback) means: no persistence, latch starts at 0. A shared
 unkeyed file let the auto-started simulator overwrite the real robot's latch, which stood it up.
+
+A person who connects can say whether the robot is seated or standing (`PostureAnswer`): that answer is bit 59 of the session's
+first heartbeat instead of what the store gives (`answered`, `LatchSource.ANSWER`), and it is saved under the key once it is sent,
+so the store still holds the last value that nebi sent to the robot. Nothing here or elsewhere infers an answer.
 """
 from __future__ import annotations
 
@@ -33,6 +37,28 @@ class LatchSource(StrEnum):
     OWN = "own"  # the entry of the key that was asked for: the last value nebi sent to this robot
     BORROWED = "borrowed"  # no entry for the key: the entry saved last, another robot's or another address of this one
     NONE = "none"  # no entry at all, or no key: 0
+    ANSWER = "answer"  # the person who connected said whether the robot is seated or standing (`PostureAnswer`)
+
+
+class PostureAnswer(StrEnum):
+    """What the person who connects says of the robot in front of them: seated (folded, legs down) or standing (balancing).
+
+    The answer is the one source of bit 59 that a person gives: `seated` is bit 59 at 1 (fold) and `standing` is 0 (stand).
+    Nothing in nebi infers it, from the latch, from a report or from the simulator: a program that has no answer leaves bit 59 to
+    the store (`LatchSource.OWN`, `BORROWED` or `NONE`), and says so."""
+
+    SEATED = "seated"
+    STANDING = "standing"
+
+    @property
+    def stand_up_fold(self) -> bool:
+        """The bit-59 value of the answer: True (fold) for seated, False (stand) for standing."""
+        return self is PostureAnswer.SEATED
+
+    @classmethod
+    def for_latch(cls, stand_up_fold: bool) -> PostureAnswer:
+        """The answer that a stored bit-59 value says: seated for True (fold), standing for False (stand)."""
+        return cls.SEATED if stand_up_fold else cls.STANDING
 
 
 def latch_for_posture(robot_state: int) -> bool | None:
@@ -79,6 +105,14 @@ class LatchRead:
     def apply(self, word: int) -> int:
         """`word` with bit 59 at the value that was read."""
         return (word | BIT59) if self.stand_up_fold else (word & ~BIT59)
+
+
+def answered(key: str | None, answer: PostureAnswer) -> LatchRead:
+    """The read of a session whose bit 59 is the answer of the person who connected, not a value of the store.
+
+    Nothing is read: `entry_key` is the key that the answer is saved under once it is sent (`save_latch`), which is `key`, and
+    None for a host that keeps no latch. It has no time: the answer is new."""
+    return LatchRead(key, LatchSource.ANSWER, answer.stand_up_fold, key)
 
 
 def read_latch(key: str | None) -> LatchRead:

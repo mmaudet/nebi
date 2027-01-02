@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from nebi.first_heartbeat import FirstHeartbeat, KeptStop, PauseSource, first_heartbeat
 from nebi.first_heartbeat import logger as heartbeat_log
-from nebi.latch import LatchRead, latch_key_for_host, read_latch
+from nebi.latch import LatchRead, LatchSource, PostureAnswer, answered, latch_key_for_host, read_latch, save_latch
 from nebi.network import create_bound_udp_socket
 from nebi.transport.ucp_codec import (
     HEVC_KEYFRAME_NALS,
@@ -212,6 +212,8 @@ class UcpEndpointSession:
         self.pause_source: PauseSource = PauseSource.NEW_SESSION
         # The stop that the program keeps for this robot and sends once the session is up: the client says so before it connects.
         self.kept_stop: KeptStop | None = None
+        # The answer of the person who connects, when there is one: bit 59 of the first heartbeat is the answer, not the store's.
+        self.posture_answer: PostureAnswer | None = None
         self.first_heartbeat: FirstHeartbeat | None = None  # the facts of the first heartbeat of the last connection
         self._joystick_word_ts: float = 0.0  # monotonic time of the last fresh send_joystick_word (0 = never)
         self.link_dead: bool = False         # set when a reliable segment exceeded UCP_MAX_RETRIES
@@ -245,8 +247,12 @@ class UcpEndpointSession:
 
     def prepare_new_session(self) -> None:
         """Called before every (re)connect: never resume a stale command, and re-read the persisted latch
-        (another process may have folded/stood the robot since this session object last sent)."""
-        self._latch_read = read_latch(self.latch_key)  # one read: the word and the facts of the first heartbeat both come from it
+        (another process may have folded/stood the robot since this session object last sent). A session that has the answer of
+        the person who connects carries that instead: nothing is read, and `save_answer` keeps it once it is sent."""
+        # One read: the word and the facts of the first heartbeat both come from it
+        self._latch_read = (
+            read_latch(self.latch_key) if self.posture_answer is None else answered(self.latch_key, self.posture_answer)
+        )
         self.joystick_word = self._latch_read.apply(joystick_hold_word(self.joystick_word))
         self._joystick_word_ts = 0.0
         self.link_dead = False
@@ -260,6 +266,13 @@ class UcpEndpointSession:
             self.joystick_word, self._latch_read, target=target, pause_source=self.pause_source, kept_stop=self.kept_stop
         )
         return self.first_heartbeat
+
+    def save_answer(self) -> None:
+        """Keep the answer of the person who connected, once the first heartbeat that carries it is sent: it is now the last value
+        that nebi sent to this robot, so the store says so and a reconnect starts from it. Nothing for a session without an answer
+        (it carried a value of the store already), and for a host that keeps no latch (`save_latch` has no key)."""
+        if self._latch_read.source is LatchSource.ANSWER:
+            save_latch(self.latch_key, self._latch_read.stand_up_fold)
 
     def reset_sequence_state(self) -> None:
         """Reset ARQ sequence counters and reassembly buffers (`ucp_set_conn_state(0)` equivalent)."""
@@ -705,6 +718,7 @@ class UcpClient:
         facts = self.session.note_first_heartbeat(f"{self.host}:{self.port}")
         # Immediately announce initial una=0 + SACK + no_liveview_flag=0 (31B Channel 0 + SACK)
         self.session.send_heartbeat_probe()
+        self.session.save_answer()  # what was just sent is the last value that nebi sent to this robot
         heartbeat_log.info("%s", facts.line())
         self._maint_task = asyncio.create_task(self._maintenance_loop(), name="ucp-client-maintenance")
 

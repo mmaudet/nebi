@@ -166,6 +166,16 @@ no bit. It only helps if a robot reports its posture before it acts on the first
 sets up no logging, so a program that wants the lines sets the level of that logger, or runs inside
 `nebi.first_heartbeat.shown_on_stderr`.
 
+A program that can ask a person whether the robot is seated or standing tells its client the answer before the connection
+(`note_posture_answer()`, or `posture=` of `connect_flow()`): bit 59 of the first heartbeat, and the start of the joystick
+state, are then the answer (`PostureAnswer.SEATED` is 1, fold, and `STANDING` is 0, stand) and not the latch, `first_heartbeat`
+says `LatchSource.ANSWER`, and the answer is saved as the entry of the robot when the robot has a key, so that a reconnect of the
+same client starts from it. Nothing infers an answer, and a wrong one is not refused: the warning of the first posture report
+says so when it differs. A program that asked nobody leaves bit 59 to the latch, as before, and can say so with
+`nebi.first_heartbeat.warn_unanswered()`. `posture_default(host)` gives what a question can pre-select, the latch entry of the
+address with its age and where it comes from, and `nebi.types.usual_host(flow)` the address that a flow usually connects to.
+What an LZ100 does with the first heartbeat is not checked ([#10](https://github.com/mmaudet/nebi/issues/10)).
+
 A timed turn (`turn()`, and `turn_around()` for 180°) sets the yaw stick again every 40 ms, for its own duration only. It ends
 at once, with the sticks centred, on an emergency stop, on `neutral()`, when somebody else pushes a stick, when the link is
 lost and when its task is cancelled, and it never resumes. The result's `stopped_reason` says which. A turn asked while an

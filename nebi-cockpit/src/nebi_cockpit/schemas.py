@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from nebi.domains.audio import AudioController
+from nebi.latch import PostureAnswer
 
 
 class _Body(BaseModel):
@@ -59,6 +60,18 @@ class ConnectionSwitchBody(_Body):
     join_wifi: bool = Field(default=False, description="With `ble_bootstrap`: have this computer join the robot's hotspot.")
     wait_for_button_sec: ButtonWait = 25.0
     auto_reconnect: bool = Field(default=True, description="Connect again when the link drops.")
+    posture: Literal["seated", "standing"] | None = Field(
+        default=None,
+        description="Whether the robot is `seated` or `standing` now, as the person who connects says. The first heartbeat of "
+        "the new session then carries it as bit 59 (seated is 1, standing is 0), and nebi saves it as the last value that it "
+        "sent to this robot. Not given: the first heartbeat carries what the latch gave, and the answer has a warning. Nothing "
+        "infers it. `GET /api/connection/latch` says what the latch holds.",
+    )
+
+    @property
+    def posture_answer(self) -> PostureAnswer | None:
+        """`posture`, as the library takes it."""
+        return None if self.posture is None else PostureAnswer(self.posture)
 
 
 class DiscoveryScanBody(_Body):

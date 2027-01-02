@@ -41,7 +41,10 @@ Open **`http://127.0.0.1:8000`**:
 - **Off until a robot checks them** (hover a control for its reason): **Auto dock**, **Undock**, the **Soft** and **Sport** speed gears and the **Roll tilt** switch. Mondo's reference reads what they send differently from nebi, and nobody has checked them on an LZ100 ([issue 10](https://github.com/mmaudet/nebi/issues/10) records the checks on a robot, [issue 122](https://github.com/mmaudet/nebi/issues/122) is the refusal). **Standard** is the one gear that the page sends. The HTTP API sends nothing for them either: `POST /api/motion/dock` and `/undock` answer `501` with the code `DOCK_UNSUPPORTED`, and so does `POST /api/motion/mission` for the Pet mission (`mission_id` 3) with `sub_mode` 1 or 2, which is what the dock and the undock would send (`sub_mode` 0 still goes out), and `POST /api/motion/speed_gear` answers `501` with `SPEED_GEAR_UNSUPPORTED` for 1 (soft) and 3 (sport). The System tab's mission form goes through the same route, so it shows that refusal too. The `roll_mode` field of `/ws/control` stays, and the page sends it as false.
 - **E-STOP pauses the robot until you click Resume**: the button, or **Esc** twice, pauses it, and pressing again changes nothing. While the robot is paused, or has not confirmed the stop, every page shows a red banner with the **Resume** button. **While the stop holds, nothing that moves the robot goes through**: Stand up, Fold, the jumps and flips, the 180° turn, a switch to any mission or sub-mode other than Camera Manual (the pet mode, Spotlight) and a game are refused, with a message on the page that names Resume and, on the HTTP API, a `409` with the code `ROBOT_PAUSED`. The sticks, the height and the game input that a page sends on `/ws/control` are dropped without an answer, and the socket goes on; its half-turn is answered with `ok: false` and the same error. Resume starts nothing by itself, because nothing was sent. Over HTTP, `POST /api/motion/estop` and `POST /api/motion/resume` answer with what the robot reports (`is_paused`), and `GET /api/status` has it in `telemetry.is_paused`, with `estop_unconfirmed` for a stop that the robot has not confirmed, and `estop_waiting` for one that waits for a robot. **A stop pressed while the robot is out of reach waits for it**: the banner says so, also while another robot is connected, the cockpit goes on trying to reconnect, however long that takes, and the stop goes out as soon as the same robot is connected again, unless Resume takes it back first. It is lost when the cockpit itself ends. The `nebi` command can stop the robot (`nebi estop`) but not release it.
 - **Jump and the four flips ask twice**: the first click (or the first press of the gamepad's **A**, which jumps) arms the control for 2 seconds, and the second one sends it. The HTTP API asks as well: `POST /api/motion/jump` and `POST /api/motion/flip` answer `400` with the code `CONFIRM_REQUIRED` unless the JSON body has `"confirm": true`, whether or not a robot is connected. The `nebi` command is not affected and keeps its own rules (`nebi flip` needs `--force`).
-- Click the **connection chip** (e.g. `DISCONNECTED`) in the top bar to open **Connect to Nebi**, a plain-language menu (default: the flow used last from this browser, else Home Wi-Fi):
+- Click the **connection chip** (e.g. `DISCONNECTED`) in the top bar to open **Connect to Nebi**, a plain-language menu
+  (default: the flow used last from this browser, else Home Wi-Fi). Every way that reaches a robot also asks **whether Nebi
+  is seated or standing right now**, because the first heartbeat carries the answer (see *Safety invariants* below). It is
+  pre-selected from what nebi last sent to that address, with its age, and you change it when Nebi is not there:
   - **Home Wi-Fi** (default): Nebi is already on your Wi-Fi. Enter its IP address, or leave it blank to search your network.
   - **Wake up over Bluetooth and connect to Home Wi-Fi**: use this after every power-on, because Nebi does not rejoin your Wi-Fi by itself. Keep
     Nebi near the computer and enter your Wi-Fi name and password (the first time, hold Nebi's button for 3–5 seconds
@@ -112,18 +115,35 @@ Disconnecting from the robot, or connecting anew, may release the pause too, bec
 robot.
 
 Between two nebi sessions, nothing else should move or pause the robot: not the official app, not a button of the robot or of
-its remote. The first heartbeat of a session carries bit 59 at the value that nebi last sent to this robot (from the latch
-file) and bit 58 at 0, before the robot has reported anything, so if something else changed the robot meanwhile, the next
-connect can stand it up, fold it or release the pause. The simulator does all three, and it is not checked on an LZ100
-([#10](https://github.com/mmaudet/nebi/issues/10), `docs/protocol/joystick-word.md`). The answer of `POST /api/connection`,
-`/api/status` (`connection.first_heartbeat`) and the log of the server say what that heartbeat carried: bit 59 and bit 58 as
-sent, where bit 59 comes from (the entry of this robot in the latch file and its age, another robot's entry that nebi
-borrowed, or none, so 0), and `kept_stop` when the server keeps a stop for a robot out of reach and sends it once the session
-is up (`waiting`, then `sent`, and null after Resume; the line in the log says it too). When the first posture report of the
-session differs from it (FOLDED with bit 59 at 0, or BALANCING with it at 1), `connection.first_report_warning` and the log
-say so, once, and name both values, and whether bit 59 was a value that nebi sent to this robot or a guess. The warning changes
-no bit and sends nothing, and it only helps if a robot reports its posture before it acts on the first heartbeat, which nobody
-has checked on an LZ100 ([#10](https://github.com/mmaudet/nebi/issues/10)): the simulator obeys the heartbeat first.
+its remote. The first heartbeat of a session carries bit 59 (stand or fold) and bit 58 (the pause, at 0) before the robot has
+reported anything, so if something else changed the robot meanwhile, the next connect can stand it up, fold it or release the
+pause. The simulator does all three, and it is not checked on an LZ100
+([#10](https://github.com/mmaudet/nebi/issues/10), `docs/protocol/joystick-word.md`).
+
+So **a connection asks whether the robot is seated or standing**, and the answer is bit 59 of that heartbeat (seated is 1,
+standing is 0). The Connect dialog of the page asks at every connect, for each way that reaches a robot: Home Wi-Fi, the
+hotspot, the hotspot via Bluetooth, the USB-C cable and *Try everything automatically*. The answer starts from what nebi last
+sent to the target (the latch entry of that address), with the entry's age and where it comes from beside it, and the person
+changes it. When there is no entry to start from, nothing is pre-selected and the person has to say. The built-in simulator is
+no robot and is not asked, and neither is *Wake up over Bluetooth and connect to Home Wi-Fi*, which goes through another route
+(`POST /api/ble/provision_home_wifi`) that takes no answer yet. The page posts the answer as `posture` (`seated` or `standing`)
+in `POST /api/connection`, which `POST /api/connection/retry` repeats, answer included, and `GET /api/connection/latch` gives
+what the dialog pre-selects for an address. The answer is saved as the latch entry of the robot, so that a reconnect in the
+same process starts from it. A request that carries no `posture`, such as a script, keeps the old rule, and says so: bit 59 is
+the value that nebi last sent to this robot (from the latch file; or another robot's entry that it borrows, or 0 when there is
+none), and the answer has `warnings` with a text that names the value and where it came from, which the log has as well.
+
+The answer of `POST /api/connection`, `/api/status` (`connection.first_heartbeat`) and the log of the server say what that
+heartbeat carried: bit 59 and bit 58 as sent, where bit 59 comes from (the answer of the person who connected, the entry of this
+robot in the latch file and its age, another robot's entry that nebi borrowed, or none, so 0), and `kept_stop` when the server
+keeps a stop for a robot out of reach and sends it once the session is up (`waiting`, then `sent`, and null after Resume; the
+line in the log says it too). A wrong answer is not refused. When the first posture report of the session differs from it
+(FOLDED with bit 59 at 0, or BALANCING with it at 1), `connection.first_report_warning` and the log say so, once, and name both
+values, and whether bit 59 was the answer of the person who connected, a value that nebi sent to this robot or a guess. The
+warning changes no bit and sends nothing, and it only helps if a robot reports its posture before it acts on the first
+heartbeat, which nobody has checked on an LZ100 ([#10](https://github.com/mmaudet/nebi/issues/10)): the simulator obeys the
+heartbeat first. That the robot follows its first heartbeat as the simulator does, and what it does with a wrong answer, are not
+checked either.
 
 **Follow watchdog.** A lock, Spotlight or follow requested through this server (a page, the REST API, the embedded
 `nebi` agent API, a raw `pub`) lasts only while a control client is alive: a `/ws/control` page that answered within 2 s,

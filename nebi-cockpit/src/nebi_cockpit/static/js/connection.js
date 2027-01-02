@@ -389,7 +389,9 @@ function defaultFlow() {
 function selectFlow(flow) {
   $("conn-mode-select").value = flow;
   $$(".flow-card").forEach((el) => el.classList.toggle("active", el.dataset.flow === flow));
+  postureTouched = false; // another way to connect is another target: the answer starts again from what nebi last sent there
   syncConnModalFields();
+  refreshPostureQuestion();
 }
 on("flow-cards", "click", (e) => {
   const b = e.target.closest("[data-flow]");
@@ -426,6 +428,7 @@ function syncConnModalFields() {
   $("ble-softap-row").classList.toggle("hidden", flow !== "ble_bootstrap");
   $("ble-home-wifi-box").classList.toggle("hidden", flow !== "ble_home_wifi");
   $("conn-ip-fields").classList.toggle("hidden", !["lan_sta", "softap", "usb_ncm"].includes(flow));
+  $("conn-posture-box").classList.toggle("hidden", !ASKS_POSTURE.includes(flow));
   const HOST_UI = {
     softap: ["Hotspot IP address (optional)", "192.168.7.1"],
     usb_ncm: ["Robot USB IP address (optional)", "192.168.123.1"],
@@ -451,6 +454,58 @@ function rememberFlow(flow, host) {
   if (flow === "lan_sta" && host) storeSet(LAST_HOST_KEY, host);
 }
 
+// ---------------------------------------------------------------- the question: is Nebi seated or standing?
+
+// Every connection that reaches a robot asks it. The first heartbeat carries the answer as its bit 59 (seated is 1, standing
+// is 0), and a robot that is not where that bit says may be stood up or folded by it (https://github.com/mmaudet/nebi/issues/10).
+// The answer is pre-selected from what nebi last sent to that robot, with where that comes from beside it, and it is the
+// person's to change. The simulator is no robot, and "Wake up & connect" goes through another route, which takes no answer.
+const ASKS_POSTURE = ["lan_sta", "softap", "usb_ncm", "ble_bootstrap", "auto"];
+let postureTouched = false; // the person chose: a change of address does not take the choice back
+let postureLookup = 0; // the lookup that counts: a slower answer to an older one is dropped
+
+const postureButtons = () => $$("#conn-posture [data-posture]");
+const postureChoice = () => postureButtons().find((b) => b.classList.contains("active"))?.dataset.posture || "";
+
+function choosePosture(posture) {
+  postureButtons().forEach((b) => {
+    const chosen = b.dataset.posture === posture;
+    b.classList.toggle("active", chosen);
+    b.setAttribute("aria-checked", String(chosen));
+  });
+}
+
+on("conn-posture", "click", (e) => {
+  const b = e.target.closest("[data-posture]");
+  if (!b) return;
+  postureTouched = true;
+  choosePosture(b.dataset.posture);
+});
+
+/** The address that the latch is read for: the one that is typed, for the flows that take one. Blank: the server uses the usual
+ * address of the flow, if it has one. */
+const latchHost = (flow) => (["lan_sta", "softap"].includes(flow) ? $("conn-host").value.trim() : "");
+
+/** Pre-select the answer from the latch entry of the target, and say where it comes from. Nothing to pre-select: the person has
+ * to say. */
+async function refreshPostureQuestion() {
+  const flow = currentFlow();
+  if (!ASKS_POSTURE.includes(flow) || $("conn-modal").classList.contains("hidden")) return;
+  const lookup = ++postureLookup;
+  let known = null;
+  try {
+    known = await api(`/api/connection/latch?flow=${encodeURIComponent(flow)}&host=${encodeURIComponent(latchHost(flow))}`);
+  } catch (_) {
+    // no default to offer: the person has to say
+  }
+  if (lookup !== postureLookup) return;
+  if (!postureTouched) choosePosture(known?.answer || "");
+  $("conn-posture-hint").textContent = known?.answer
+    ? `Pre-selected: ${known.words}.`
+    : "Nebi has no record of this robot to pre-select from, so say it: the first heartbeat carries your answer.";
+}
+on("conn-host", "change", refreshPostureQuestion);
+
 on("btn-fill-sim-ble", "click", () => {
   $("conn-ble-addr").value = "SIM-BLE-LZ110-01";
   $("conn-host").value = "127.0.0.1";
@@ -465,6 +520,8 @@ on("btn-conn-modal", "click", async () => {
   if (state.connection) renderConnStatus(state.connection, $("conn-dot").className);
   renderStageHistory(state.connection?.stage_history || []);
   openModal("conn-modal");
+  postureTouched = false; // it asks again at every connect, from what nebi last sent
+  refreshPostureQuestion();
   await refreshInterfacesDropdown();
   syncConnModalFields();
 });
@@ -502,6 +559,7 @@ on("btn-scan-robots", "click", async () => {
       const r = list[Number(b.dataset.pickIdx)];
       selectFlow(r.flow === "ble_bootstrap" ? "ble_home_wifi" : r.flow);
       $("conn-host").value = r.flow === "simulator" ? "" : r.host || "";
+      refreshPostureQuestion(); // the address is the robot's now
       if (r.ble_address) $("conn-ble-addr").value = r.ble_address;
       if (r.interface) $("conn-iface-select").value = r.interface;
       toast(`Selected ${r.name}`, "info");
@@ -586,6 +644,11 @@ on("btn-conn-disconnect", "click", () => post("/api/connection/disconnect", {}, 
 
 async function connectWith(flow) {
   $("conn-modal-error").classList.add("hidden");
+  const posture = ASKS_POSTURE.includes(flow) ? postureChoice() : "";
+  if (ASKS_POSTURE.includes(flow) && !posture) {
+    showModalError(new Error("Say whether Nebi is seated or standing: the first heartbeat carries your answer."));
+    return;
+  }
   state.dismissedErrorKey = "";
   const btn = $("btn-conn-apply");
   btn.disabled = true;
@@ -596,6 +659,7 @@ async function connectWith(flow) {
       mode: flow,
       flow,
       host,
+      ...(posture ? { posture } : {}),
       bind_interface: $("conn-iface-select").value,
       ble_address: $("conn-ble-addr").value.trim(),
       country_code: countryCode(),
@@ -626,4 +690,9 @@ on("btn-conn-apply", "click", () => {
   if (flow === "ble_home_wifi") return wakeUpOverBluetooth();
   return connectWith(flow);
 });
-on("btn-conn-auto", "click", () => connectWith("auto"));
+on("btn-conn-auto", "click", () => {
+  if (ASKS_POSTURE.includes(currentFlow())) return connectWith("auto");
+  // The question is not on the page for the way that is selected (the simulator, or waking Nebi up): show it for this one first.
+  selectFlow("auto");
+  toast("Say whether Nebi is seated or standing, then press it again", "info");
+});

@@ -764,6 +764,15 @@
           <div id="ble-creds-box" class="notice hidden"></div>
         </div>
 
+        <div class="field hidden" id="conn-posture-box">
+          <label id="conn-posture-label">Is Nebi seated or standing right now?</label>
+          <div class="segmented" id="conn-posture" role="radiogroup" aria-labelledby="conn-posture-label">
+            <button type="button" role="radio" aria-checked="false" data-posture="seated">Seated</button>
+            <button type="button" role="radio" aria-checked="false" data-posture="standing">Standing</button>
+          </div>
+          <p class="hint" id="conn-posture-hint"></p>
+        </div>
+
         <details class="advanced">
           <summary>Advanced</summary>
           <div class="field">

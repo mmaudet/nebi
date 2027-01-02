@@ -325,7 +325,7 @@ def test_the_readme_has_the_paragraph_after_its_safety_invariants() -> None:
         "`connection.first_heartbeat`",
         "`kept_stop` when the server keeps a stop for a robot out of reach and sends it once the session is up",
         "`connection.first_report_warning` and the log say so, once, and name both values",
-        "whether bit 59 was a value that nebi sent to this robot or a guess",
+        "whether bit 59 was the answer of the person who connected, a value that nebi sent to this robot or a guess",
         "The warning changes no bit and sends nothing, and it only helps if a robot reports its posture before it acts on the "
         "first heartbeat, which nobody has checked on an LZ100 ([#10](https://github.com/mmaudet/nebi/issues/10))",
     ):

@@ -40,14 +40,15 @@ Everything the cockpit page shows. `/ws/control` pushes the same object about 15
 
 - `connected`, and `connection`: the link, with its stage, its last error and the robot's address.
   `connection.first_heartbeat` says what the first heartbeat of the session in force carried: bit 59 (stand or fold) and
-  bit 58 (the pause) as sent, where each came from (for bit 59 the latch entry of this robot, another robot's, or none,
-  and how old it is), and `kept_stop`, about the emergency stop that the cockpit keeps for a robot out of reach and
-  sends once its session is up: "waiting" while it is kept for this session, "sent" once it went out, and null when
-  there is none and after Resume. The whole object is null before a heartbeat was sent.
-  `connection.first_report_warning` is a text when the first posture report of the session disagreed with it (FOLDED
-  with bit 59 at 0, or BALANCING with it at 1), and null otherwise. It says whether bit 59 was a value that nebi sent to
-  this robot or a guess, and it only helps if a robot reports its posture before it acts on the first heartbeat, which
-  nobody has checked on an LZ100 (https://github.com/mmaudet/nebi/issues/10).
+  bit 58 (the pause) as sent, where each came from (for bit 59 `latch_source`: the `answer` of the person who connected,
+  or else the latch entry of this robot, another robot's, or none, and how old it is), and `kept_stop`, about the
+  emergency stop that the cockpit keeps for a robot out of reach and sends once its session is up: "waiting" while it is
+  kept for this session, "sent" once it went out, and null when there is none and after Resume. The whole object is null
+  before a heartbeat was sent. `connection.first_report_warning` is a text when the first posture report of the session
+  disagreed with it (FOLDED with bit 59 at 0, or BALANCING with it at 1), and null otherwise. It says whether bit 59 was
+  the answer of the person who connected, a value that nebi sent to this robot or a guess, and it only helps if a robot
+  reports its posture before it acts on the first heartbeat, which nobody has checked on an LZ100
+  (https://github.com/mmaudet/nebi/issues/10).
 - `telemetry`: what the robot reports. Null when no robot was connected. Two of its fields come from the robot's
   scheduler status. `ego_active` is true or false: whether the robot's own interaction is on, apart from the mission.
   `obstacle_avoidance_flags` is a number, as the robot sends it: nebi does not read its bits. Each is null, and not
@@ -125,12 +126,40 @@ Errors:
 - 409: `BLE_AUTH_REQUIRED`, `ZENOH_AUTH_REQUIRED`, `LINK_OP_CANCELLED`
 - 502: `LAN_ROBOT_NOT_FOUND`, `NO_ROBOT_FOUND`, `USB_NETWORK_NOT_FOUND`, `BLE_DEVICE_NOT_FOUND`, `UCP_HANDSHAKE_TIMEOUT`
 
+### `GET /api/connection/latch`
+
+What nebi last sent to the robot at `host` for its stand or fold bit, for the question that a connection asks: is the
+robot seated or standing? The Connect dialog of the page offers `answer` as the default, with `words` beside it. Empty
+`host`: the usual address of the `flow` stands for it (the hotspot's for `softap` and `ble_bootstrap`, the USB-C cable's
+for `usb_ncm`), and for any other flow the robot's address is not known yet, so the entry saved last is offered, and the
+words say that the robot may be another one.
+
+- `answer`: `seated` or `standing`, the value of that entry. Null when nebi has no entry to say it, and then nothing is
+  offered: the person has to say. Nothing is read from the robot, and nothing is guessed.
+- `source`: `own` (the entry of this robot), `borrowed` (another robot's, the latest) or `none`. `entry` is the key of
+  the entry that `answer` comes from, `key` the robot's own key (null for an address that keeps no latch, such as the
+  simulator's, and while the address is not known), and `age_s` how many seconds ago the entry was saved.
+- `words`: these in a sentence, the way the line of a first heartbeat says them.
+
+Query:
+
+- `host`: string, default `""`.
+- `flow`: string, default `""`.
+
 ### `POST /api/connection`
 
 Close the current link and connect another way. The answer is the one of `/api/status`, whose
 `connection.first_heartbeat` says what the first heartbeat of the new session carried. After a connection over
 Bluetooth, it also holds the name and password of the robot's hotspot (`ble_credentials`). A newer request takes over:
 the older one then answers `LINK_OP_CANCELLED`.
+
+`posture` is the answer to "is the robot seated or standing?": the first heartbeat then carries it as bit 59 (seated is
+1, standing is 0), `connection.first_heartbeat.latch_source` is `answer`, and nebi saves it as the last value that it
+sent to this robot. Without it, nothing is guessed: the first heartbeat carries what the latch gave, as before, and the
+answer has `warnings`, a list with a text that says which value that was and where it came from. The same text is in the
+log. A robot that is not where bit 59 says may be stood up or folded by that heartbeat, which nobody has checked on an
+LZ100 (https://github.com/mmaudet/nebi/issues/10). The built-in simulator is no robot: it gets no warning. The route
+`/api/connection/retry` repeats the request with its `posture`.
 
 Body:
 
@@ -151,6 +180,10 @@ Body:
 - `join_wifi`: boolean, default `false`. With `ble_bootstrap`: have this computer join the robot's hotspot.
 - `wait_for_button_sec`: number, default `25.0`. How many seconds to wait for somebody to hold the robot's button.
 - `auto_reconnect`: boolean, default `true`. Connect again when the link drops.
+- `posture`: string or null, default `null`. Whether the robot is `seated` or `standing` now, as the person who connects
+  says. The first heartbeat of the new session then carries it as bit 59 (seated is 1, standing is 0), and nebi saves it
+  as the last value that it sent to this robot. Not given: the first heartbeat carries what the latch gave, and the
+  answer has a warning. Nothing infers it. `GET /api/connection/latch` says what the latch holds.
 
 Errors:
 
@@ -167,7 +200,8 @@ Errors:
 
 ### `POST /api/connection/retry`
 
-Connect again the way that was last asked. When nothing was asked yet, that is the simulator.
+Connect again the way that was last asked, with the `posture` that it carried. When nothing was asked yet, that is the
+simulator.
 
 Errors:
 

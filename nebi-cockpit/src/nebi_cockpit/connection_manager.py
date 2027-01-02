@@ -23,7 +23,7 @@ from nebi.ble import NebiBleClient
 from nebi.client import AsyncNebiClient
 from nebi.domains.motion import STOP_TAKEN_BACK, STOP_WAITS
 from nebi.exceptions import NebiError, NebiNotConnectedError
-from nebi.first_heartbeat import KeptStop
+from nebi.first_heartbeat import KeptStop, warn_unanswered
 from nebi.md_ts import DEFAULT_IDENTITY_STORE, MdTsIdentityStore
 from nebi.types import SOFTAP_HOST, USB_NCM_HOST, ConnectionFlow, ConnectionStage
 from nebi_cockpit.errors import http_status_for_nebi_error
@@ -312,6 +312,7 @@ class NebiServerManager:
             auto_reconnect=body.auto_reconnect,
             on_stage=self.record_stage,
             kept_stop=self._kept_stop_note(),
+            posture=body.posture_answer,
         )
 
     async def _connect_direct(self, body: ConnectionSwitchBody) -> AsyncNebiClient:
@@ -328,6 +329,7 @@ class NebiServerManager:
         )
         client.add_stage_listener(self.record_stage)
         client.note_kept_stop(self._kept_stop_note())
+        client.note_posture_answer(body.posture_answer)  # the first heartbeat carries it as bit 59
         try:
             await client.connect(timeout=CONNECT_TIMEOUT_S)
         except BaseException:
@@ -355,7 +357,21 @@ class NebiServerManager:
             simulator=use_sim,
             on_stage=self.record_stage,
             kept_stop=self._kept_stop_note(),
+            posture=body.posture_answer,
         )
+
+    def unanswered_posture_warning(self, body: ConnectionSwitchBody, *, say_it: str) -> str | None:
+        """The warning for the connection that `body` asked for, when it carried no answer to "is the robot seated or standing?":
+        the first heartbeat of its session carried what the latch gave (`nebi.first_heartbeat.warn_unanswered` says which value
+        and where it came from, and puts the text in the log). `say_it` is how the caller takes an answer, in its own words. None
+        when the request carried an answer, when it is for the built-in simulator, which is no robot to misplace, and when it is
+        not the request of the session in force (a newer one took over, or no heartbeat was sent)."""
+        if body.posture is not None or resolve_flow(body) == ConnectionFlow.SIMULATOR.value:
+            return None
+        if self.last_conn_request is not body:
+            return None
+        facts = self.client.first_heartbeat if self.client is not None else None
+        return None if facts is None else warn_unanswered(facts, say_it=say_it)
 
     async def provision_home_wifi_via_ble(self, body: BleProvisionHomeWifiBody) -> dict[str, Any]:
         """Run one-shot BLE `MD-TS` pairing + SoftAP -> Home Wi-Fi (`STA`) cutover and attach the `LAN_STA` client."""
